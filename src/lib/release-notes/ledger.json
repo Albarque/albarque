@@ -2,6 +2,25 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "0.2.1",
+      "date": null,
+      "title": {
+        "en": "Desktop maintenance",
+        "zh-CN": "桌面版维护更新",
+        "ja": "デスクトップ版のメンテナンス"
+      },
+      "highlights": [
+        {
+          "kind": "improvement",
+          "text": {
+            "en": "The desktop app is now built and checked through a new release process for Windows, macOS and Linux.",
+            "zh-CN": "Windows、macOS 和 Linux 桌面版现已采用新的发布流程进行构建和验证。",
+            "ja": "Windows、macOS、Linux 向けデスクトップ版のビルドと検証に、新しいリリース手順を採用しました。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.2.0",
       "date": "2026-12-13",
       "title": {
