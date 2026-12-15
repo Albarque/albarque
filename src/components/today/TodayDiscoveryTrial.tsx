@@ -1,6 +1,6 @@
 "use client";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { discoveryLimits, type DiscoveryApproval, type DiscoveryDecision, type DiscoveryIdea, type DiscoveryReceipt, type DiscoveryOption, type DiscoveryReview, type DiscoveryRecord, type DiscoveryRecordRef, type DiscoverySelection, type DiscoverySource, type DiscoveryTransport } from "@/lib/discovery";
 import { TodayDetailWindow } from "./TodayDetailWindow";
 import { DiscoveryNoteReview } from "./DiscoveryNoteReview";
@@ -26,8 +26,10 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
   const [sources, setSources] = useState<DiscoverySource[]>([]);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<DiscoveryRecord[]>();
-  const [initialTitle, setInitialTitle] = useState<string>();
-  const [records, setRecords] = useState<DiscoveryRecordRef[]>(initialRecord ? [initialRecord] : []);
+  const selectedTitleId = useId();
+  const [pickedRecords, setPickedRecords] = useState<Array<DiscoveryRecordRef & { title?: string }>>(initialRecord ? [initialRecord] : []);
+  const records = pickedRecords.map(({ source, id }) => ({ source, id }));
+  const availableMatches = matches?.filter(item => !pickedRecords.some(record => record.source === item.source && record.id === item.id));
   const [review, setReview] = useState<DiscoveryReview>();
   const [selected, setSelected] = useState<DiscoverySelection[]>([]);
   const [result, setResult] = useState<DiscoveryDecision>();
@@ -78,7 +80,9 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
       });
     } else if (initialRecord && api.findRecords) {
       void run(signal => api.review([initialRecord.source], signal, [initialRecord]), packet => {
-        setInitialTitle(packet.excerpts[0]?.title);
+        setPickedRecords(current => current.map(record =>
+          record.source === initialRecord.source && record.id === initialRecord.id
+            ? { ...record, title: packet.excerpts[0]?.title } : record));
         receiveRecordReview(packet);
       });
     } else if (!api.findRecords) void run(signal => api.options(signal), setOptions);
@@ -233,20 +237,21 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
                 maxLength={120} disabled={busy} onChange={event => { setQuery(event.target.value); setMatches(undefined); }} />
               <button className="om-button om-button-secondary" type="submit" disabled={busy || !query.trim()}>{t("searchItemsButton")}</button>
             </form>
-            {initialRecord && initialTitle && records.some(record => record.id === initialRecord.id && record.source === initialRecord.source) &&
-              <div className="om-discovery-reset"><strong>{initialTitle}</strong><button type="button" className="om-button om-button-secondary"
-                disabled={busy} onClick={() => setRecords(records.filter(record => record.id !== initialRecord.id || record.source !== initialRecord.source))}>{t("removeItem")}</button></div>}
+            {pickedRecords.map((item, index) => {
+              const titleId = selectedTitleId + "-" + index;
+              return <div key={item.source + ":" + item.id} className="om-discovery-reset">
+                <span><strong id={titleId}>{item.title || label(item.source)}</strong>{item.title && <><br />{label(item.source)}</>}</span>
+                <button type="button" className="om-button om-button-secondary" aria-describedby={titleId} disabled={busy}
+                  onClick={() => setPickedRecords(current => current.filter(record => record !== item))}>{t("removeItem")}</button>
+              </div>;
+            })}
             {matches?.length === 0 && <p role="status">{t("noMatchingItems")}</p>}
-            {matches && <div className="om-discovery-list">
-              {matches.map(item => {
-                const checked = records.some(record => record.source === item.source && record.id === item.id);
-                return <article key={item.source + ":" + item.id}><label>
-                  <input type="checkbox" checked={checked} disabled={busy || (!checked && records.length >= 2)} onChange={() => {
-                    setRecords(checked ? records.filter(record => record.source !== item.source || record.id !== item.id) : [...records, { source: item.source, id: item.id }]);
-                  }} />
-                  <span><strong>{item.title}</strong><br />{label(item.source)}</span>
-                </label></article>;
-              })}
+            {!!availableMatches?.length && <div className="om-discovery-list">
+              {availableMatches.map(item => <article key={item.source + ":" + item.id}><label>
+                <input type="checkbox" checked={false} disabled={busy || records.length >= 2}
+                  onChange={() => setPickedRecords(current => [...current, item])} />
+                <span><strong>{item.title}</strong><br />{label(item.source)}</span>
+              </label></article>)}
             </div>}
             <div className="om-discovery-actions">
               <button className="om-button om-button-secondary" type="button" onClick={onClose}>{t("modeCancel")}</button>
