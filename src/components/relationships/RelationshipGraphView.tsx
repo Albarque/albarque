@@ -129,7 +129,7 @@ export function RelationshipGraphView() {
       <ReactFlow<MapNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} nodesDraggable nodesConnectable={false} edgesFocusable={false} elementsSelectable
         minZoom={.08} maxZoom={1.6} fitView fitViewOptions={{padding:.22,maxZoom:1,minZoom:.08}} onInit={setFlow}
         ariaLabelConfig={{"controls.zoomIn.ariaLabel":(locale === "ja" ? "ズームイン" : zh?"放大":"Zoom in"),"controls.zoomOut.ariaLabel":(locale === "ja" ? "ズームアウト" : zh?"缩小":"Zoom out")}}
-        onNodesChange={changes=>{const moves=changes.filter(change=>change.type==="position"&&change.position);if(moves.length)setPositions(current=>{const next={...current};for(const change of moves)if(change.type==="position"&&change.position)next[change.id]=change.position;return next;});}}
+        onNodesChange={changes=>{const moves=[...changes].filter(change=>change.type==="position"&&change.position);if(moves.length)setPositions(current=>{const next={...current};for(const change of moves)if(change.type==="position"&&change.position)next[change.id]=change.position;return next;});}}
         onNodeClick={(_event,node)=>navigateClient(`/relationships/${node.id}`)}>
         <Background gap={24} size={1} color="var(--line)"/><Controls showInteractive={false} showFitView={false}/>
       </ReactFlow>

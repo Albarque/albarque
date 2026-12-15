@@ -17,10 +17,12 @@ function SampleEmailButton({ subject, dateTime, dateLabel, disabled, onClick }: 
   disabled: boolean;
   onClick: () => void;
 }) {
+  const subjectId = useId();
+  const dateId = useId();
   return (
-    <button type="button" className={styles.emailRow} disabled={disabled} aria-haspopup="dialog" onClick={onClick}>
-      <span className={styles.subject}>{subject}</span>
-      {dateTime && <time dateTime={dateTime}>{dateLabel}</time>}
+    <button type="button" className={styles.emailRow} disabled={disabled} aria-labelledby={subjectId} aria-describedby={dateTime ? dateId : undefined} aria-haspopup="dialog" onClick={onClick}>
+      <span id={subjectId} className={styles.subject}>{subject}</span>
+      {dateTime && <time id={dateId} dateTime={dateTime}>{dateLabel}</time>}
       <ChevronRight className={styles.rowChevron} size={16} aria-hidden="true" />
     </button>
   );
