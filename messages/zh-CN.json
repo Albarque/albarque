@@ -4739,6 +4739,7 @@
     "modeCustom": "当前设置：自定义",
     "modeCustomize": "自定义",
     "modeCancel": "取消",
+    "modeResetOptions": "选择「推荐」或「所有来源」会关闭「参考过往记录」和「在关键时间点后再查看一次」。",
     "modeDisclosure": "{name} 可能会自动将{sources}中的标题和摘录发送给 AI 服务商，可能包含私人信息并产生费用。照片不会发送。",
     "modes": {
       "off": {
@@ -4803,6 +4804,7 @@
     "revisitPending": "已安排一次后续检查。关闭此选项并保存即可取消。",
     "attempts": "过去 24 小时的后台 AI 调用尝试 · {count} / 6 次",
     "revisited": "“{title}”的预定时间（{time}）已过，因此再次查看。仅凭时间无法确认是否已完成。",
+    "watchUnavailableSources": "部分已保存的来源已不可用。保存后，设置中会移除这些来源。",
     "watchReset": "保存更改会清空待处理的建议。更改来源或关闭后台建议还会取消后续检查并停止关注笔记。可在各篇笔记的聊天中重新关注。已保存的内容仍在资料库中。",
     "watchStart": "开启建议",
     "watchStop": "关闭建议",

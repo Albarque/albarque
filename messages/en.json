@@ -4739,6 +4739,7 @@
     "modeCustom": "Current setting: Custom",
     "modeCustomize": "Customize",
     "modeCancel": "Cancel",
+    "modeResetOptions": "Recommended and All sources turn off “Use earlier context” and “Check again after a milestone”.",
     "modeDisclosure": "{name} may automatically send titles and excerpts from {sources} to your AI provider. This can include private details and may cost money. Photos are excluded.",
     "modes": {
       "off": {
@@ -4803,6 +4804,7 @@
     "revisitPending": "One later check is planned. Turn off this option and save to cancel it.",
     "attempts": "Background AI attempts in the last 24 hours · {count} of 6",
     "revisited": "Checked again after “{title}” reached its scheduled time on {time}. This timing alone does not confirm completion.",
+    "watchUnavailableSources": "Some saved sources are no longer available. Saving will remove them from these settings.",
     "watchReset": "Saving changes clears pending suggestions. Changing sources or turning suggestions off also cancels later checks and stops following notes. You can follow them again from their chats. Saved work stays in Library.",
     "watchStart": "Turn on suggestions",
     "watchStop": "Turn off",

@@ -1,6 +1,6 @@
 "use client";
 import { startBackoffPolling } from "@/lib/visible-polling";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { discoveryLimits, type DiscoveryOption, type DiscoverySource, type DiscoveryTransport, type DiscoveryWatch } from "@/lib/discovery";
 import { TodayDetailWindow } from "./TodayDetailWindow";
@@ -25,6 +25,7 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
   const t = useTranslations("todayDiscovery");
   const language = useLocale();
   const locale = language === "ja" || language === "zh-CN" ? language : "en";
+  const modeOptionsId = useId();
   const [settings, setSettings] = useState<DiscoveryWatch>();
   const [options, setOptions] = useState<DiscoveryOption[]>([]);
   const [sources, setSources] = useState<DiscoverySource[]>([]);
@@ -98,6 +99,7 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
     return item ? [item] : [];
   }).sort((a, b) => a.at - b.at);
   const enabled = !!settings?.sources.length;
+  const hasUnavailableSources = settings?.sources.some(source => !options.some(option => option.source === source));
   const canEnable = settings && settings.state !== "unavailable" && aiReady;
   const changed = settings && (history !== !!settings.history || allowLater !== !!settings.revisits || !sameSources(sources, settings.sources));
   return <TodayDetailWindow title={t("watchTitle")} managerName={name} onClose={onClose} closeLabel={t("close")}>
@@ -106,7 +108,7 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
         {settings && <strong role="status">{t(`watchState.${settings.state}`)}</strong>}
         {error && <p role="alert">{t("watchError")}</p>}
         {saved && !error && <p role="status">{t(enabled ? "watchSaved" : "watchStopped")}</p>}
-        {settings && <fieldset className="om-discovery-modes" disabled={busy}>
+        {settings && <fieldset className="om-discovery-modes" aria-describedby={modeOptionsId} disabled={busy}>
           <legend className="om-discovery-mode-legend">{t("modeLabel")}</legend>
           {modes.map(value => <label key={value} className="om-discovery-mode">
             <input type="radio" name="discovery-mode" checked={value === mode}
@@ -115,6 +117,7 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
             <span><strong>{t(`modes.${value}.title`)}</strong><span>{t(`modes.${value}.hint`)}</span></span>
           </label>)}
           {mode === "custom" && <p role="status">{t("modeCustom")}</p>}
+          <p id={modeOptionsId} className="om-discovery-hint">{t("modeResetOptions")}</p>
         </fieldset>}
         {settings && <details className="om-discovery-customize">
           <summary>{t("modeCustomize")}</summary>
@@ -176,6 +179,7 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
         </details>}
         {!aiReady && <p>{t("noAi")}</p>}
         {sources.length > 0 && <p>{t("modeDisclosure", { name, sources: selectedNames })}</p>}
+        {hasUnavailableSources && <p role="status">{t("watchUnavailableSources")}</p>}
         {enabled && changed && <p className="om-discovery-hint">{t("watchReset")}</p>}
         <div className="om-discovery-actions">
           <button type="button" className="om-button om-button-secondary" onClick={onClose}>{t("modeCancel")}</button>

@@ -28,6 +28,8 @@ it("omits a saved source that is no longer offered when resaving suggestions", a
   </NextIntlClientProvider>);
 
   const save = await screen.findByRole("button", { name: "Save settings" });
+  expect(screen.getByText(messages.todayDiscovery.watchUnavailableSources)).toBeVisible();
+  expect(screen.getByText(messages.todayDiscovery.modeResetOptions)).toBeVisible();
   await user.click(screen.getByText("Customize"));
   expect(screen.queryByRole("checkbox", { name: "Extension" })).not.toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: "Calendar" })).toBeChecked();
