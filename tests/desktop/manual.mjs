@@ -49,6 +49,7 @@ try {
   await page.evaluate(async () => {
     for (const mutation of [
       { kind: "create_note", title: "Seminar checklist", folderPath: "Notes", noteType: "user", bodyMd: "Carry spare pens." },
+      { kind: "create_plan", plan: { title: "Seminar series", kind: "project", status: "active", goalIds: [], summary: "Plan next sessions" } },
       { kind: "create_contact", contact: { label: "Jules Stone", kind: "collaborator", entityType: "person", status: "active" } },
     ]) {
       const response = await fetch("/api/workspace/mutations", { method: "POST",
@@ -66,7 +67,12 @@ try {
       await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
       await expect(page.getByRole("button", { name: /^Suggestions/ })).toHaveCount(0);
     }
-    if (["knowledge", "calendar", "relationships"].includes(route)) {
+    if (route === "knowledge") await expect(page.getByRole("button", { name: "AI", exact: true })).toHaveCount(0);
+    if (route === "projects") {
+      await page.getByText("Seminar series", { exact: true }).first().click();
+      await expect(page.getByText("Seminar series", { exact: true }).last()).toBeVisible();
+    }
+    if (["knowledge", "calendar", "relationships", "projects"].includes(route)) {
       await expect(page.getByRole("button", { name: /^Chat with / })).toHaveCount(0);
     }
     if (route === "projects") {

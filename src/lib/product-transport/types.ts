@@ -122,7 +122,7 @@ export type ProductTransport = {
   approvalsApi: OperationsOf<typeof import("@/lib/api/approvals")>;
   workApi: OperationsOf<typeof import("@/lib/api/work")>;
   calendarApi: OperationsOf<typeof import("@/lib/api/calendar")>;
-  projectChat: ProjectChatTransport;
+  projectChat?: ProjectChatTransport;
   scheduleReview: ScheduleReviewTransport;
   calendarReview: CalendarReviewTransport;
 };

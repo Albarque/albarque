@@ -290,7 +290,7 @@ export function NoteEditor({ note, assistantName, linkedItems, onLinked, onAppli
     }
   }
   async function askAI(action: NoteAiAction) {
-    if (aiRequest.current) return;
+    if (aiRequest.current || !workspaceOps.notes.assist) return;
     const range = selection.current;
     const picked = edit && range.end > range.start;
     const context = picked ? body.slice(range.start, range.end) : body;
@@ -345,7 +345,7 @@ export function NoteEditor({ note, assistantName, linkedItems, onLinked, onAppli
             const range = rememberSelection();
             setConversation(edit && range.end > range.start && !canSave ? { selection: range } : {});
           }}><MessageCircle size={16} aria-hidden />{chat("chat", { name: assistantName })}</button>}
-        <button type="button" className="om-note-ai-button" aria-pressed={aiOpen} disabled={applying} ref={aiButton} onClick={toggleAI}><Sparkles size={16} aria-hidden />{t("ai")}</button>
+        {workspaceOps.notes.assist && <button type="button" className="om-note-ai-button" aria-pressed={aiOpen} disabled={applying} ref={aiButton} onClick={toggleAI}><Sparkles size={16} aria-hidden />{t("ai")}</button>}
         <button type="button" title={t("download")} aria-label={t("download")} onClick={() => downloadNote(note.title, body, download)}><Download size={16} aria-hidden /></button>
         {onArchive && <button type="button" title={library("archive")} aria-label={library("archive")}
           disabled={applying || saving || canSave} onClick={onArchive}><Archive size={16} aria-hidden /></button>}

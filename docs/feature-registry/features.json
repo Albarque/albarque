@@ -208,6 +208,7 @@
   },
   {
     "id": "project-lifecycle",
+    "coverage": ["Open a saved project without loading assistant chat"],
     "status": "active",
     "route": "/projects",
     "availability": "all",
