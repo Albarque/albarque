@@ -37,6 +37,6 @@ it("describes the rule effect and scope, and mounts the message before opening i
     "Future mail only Route to FYI and skip AI triage. Warnings and requests follow normal triage.",
   );
 
-  await user.click(screen.getByRole("button", { name: /^Sample email\b/ }));
+  await user.click(screen.getByRole("button", { name: "Sample email" }));
   expect(modalContents[1]).toContain("Preview for sample-1");
 });
