@@ -175,7 +175,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, aiReady, h
     </TodayDetailWindow>;
   }
   const step = result || receipt || creationId ? "outcome" : review ? "review" : "choose";
-  return <TodayDetailWindow title={t("title")} managerName={name} onClose={onClose} closeLabel={t("close")}>
+  return <TodayDetailWindow title={t(fromWatch ? "watchReview" : "title")} managerName={name} onClose={onClose} closeLabel={t("close")}>
     <div ref={body} className="om-discovery" aria-busy={busy}>
       <div className="om-discovery-inner">
         <div className="om-discovery-steps" aria-live="polite">
