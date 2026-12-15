@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Mail, Repeat2, X } from "lucide-react";
 import { useLocale } from "next-intl";
 import type { NotificationRuleProposal } from "@/lib/email-types";
@@ -38,6 +38,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
   const [previewId, setPreviewId] = useState<string>();
   const titleId = useId();
   const scopeId = useId();
+  const effectId = useId();
   const matchesId = useId();
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -58,10 +59,10 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
     heading.current?.focus();
   }
 
-  function openPreview(messageId: string) {
-    previewDialog.current?.showModal();
-    setPreviewId(messageId);
-  }
+  useLayoutEffect(() => {
+    const preview = previewDialog.current;
+    if (previewId && preview && !preview.open) preview.showModal();
+  }, [previewId]);
 
   function closePreview() {
     previewDialog.current?.close();
@@ -102,7 +103,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
       ref={dialog}
       className={styles.dialog}
       aria-labelledby={titleId}
-      aria-describedby={scopeId}
+      aria-describedby={`${scopeId} ${effectId}`}
       onCancel={event => { if (busy) event.preventDefault(); }}
     >
       <header className={styles.header}>
@@ -126,7 +127,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
 
         <section className={styles.effect}>
           <h3>{t("Future matches", "未来匹配的邮件", "今後一致するメール")}</h3>
-          <p>{github
+          <p id={effectId}>{github
             ? t(
               "Reuse the PR summary and preserve open reviews. Skip AI triage.",
               "复用 PR 摘要，保留待审状态并跳过 AI 分类。",
@@ -169,7 +170,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
                   dateTime={message.receivedAt}
                   dateLabel={formatDate.format(new Date(message.receivedAt))}
                   disabled={busy}
-                  onClick={() => openPreview(message.id)}
+                  onClick={() => setPreviewId(message.id)}
                 />
               </li>
             ))}
@@ -182,7 +183,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
             <SampleEmailButton
               subject={excluded.subject || noSubject}
               disabled={busy}
-              onClick={() => openPreview(excluded.id)}
+              onClick={() => setPreviewId(excluded.id)}
             />
           </section>
         )}
