@@ -9,11 +9,14 @@ export type DiscoveryExcerpt = {
   text: string;
   photo: boolean;
 };
+export type DiscoveryRecordRef = { source: "email" | "calendar"; id: string };
+export type DiscoveryRecord = DiscoveryRecordRef & { title: string };
 export type DiscoverySelection = { revision: string; includePhoto: boolean };
 export type DiscoveryRequest =
   | { action: "options" }
-  | { action: "review"; sources: DiscoverySource[] }
-  | { action: "preview"; sources: DiscoverySource[]; selected: DiscoverySelection[]; locale: "en" | "ja" | "zh-CN" };
+  | { action: "review"; sources: DiscoverySource[]; records?: DiscoveryRecordRef[] }
+  | { action: "find_records"; query: string }
+  | { action: "preview"; sources: DiscoverySource[]; selected: DiscoverySelection[]; locale: "en" | "ja" | "zh-CN"; records?: DiscoveryRecordRef[] };
 export const discoveryLimits = { sources: 8, excerpts: 12, perSource: 3, characters: 1000, photos: 2, photoBytes: 4 * 1024 * 1024 };
 export type DiscoveryReview = { excerpts: DiscoveryExcerpt[]; unavailable: DiscoverySource[] };
 export type DiscoveryTicket = { evidenceKey: string; day: string; expires: number; signature: string; batch?: string; targetId?: string; revision?: number };
@@ -64,6 +67,7 @@ export type DiscoveryTransport = {
   openWatch(signal: AbortSignal): Promise<WatchPreview>;
   approveNote(request: DiscoveryApproval, signal: AbortSignal): Promise<DiscoveryReceipt>;
   options(signal: AbortSignal): Promise<DiscoveryOption[]>;
-  review(sources: DiscoverySource[], signal: AbortSignal): Promise<DiscoveryReview>;
+  findRecords?(query: string, signal: AbortSignal): Promise<DiscoveryRecord[]>;
+  review(sources: DiscoverySource[], signal: AbortSignal, records?: DiscoveryRecordRef[]): Promise<DiscoveryReview>;
   preview(request: Extract<DiscoveryRequest, { action: "preview" }>, signal: AbortSignal): Promise<DiscoveryDecision>;
 };

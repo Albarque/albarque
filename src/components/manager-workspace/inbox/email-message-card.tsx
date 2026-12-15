@@ -40,6 +40,7 @@ import { inboxMessageDrafts, inboxDraftKind, inboxMessageDraft, fallbackUrgencyR
 import { Sparkles } from "lucide-react";
 import { createPortal } from "react-dom";
 import { ActionMenu } from "./action-menu";
+import { useRecordSuggestion } from "@/components/today/RecordSuggestionAction";
 import { MoveToFolderDialog, moveTargets } from "./move-to-folder-dialog";
 import { NotificationRuleSuggestion } from "./notification-rule-suggestion";
 import { useMailFolders } from "@/lib/mail-folders-client";
@@ -176,6 +177,7 @@ export function EmailMessageCard({
   onTriageChange: (update: EmailTriagePatch) => Promise<RoutedEmailMessage | void>;
   replyExcludedEmails?: string[];
 }) {
+  const suggestion = useRecordSuggestion("email", message.id);
   const { mailTriageRules } = useProductTransport();
   const { mailMessages } = useProductTransport();
   const { emailTools } = useProductTransport();
@@ -1827,6 +1829,7 @@ export function EmailMessageCard({
           }] : []),
           ...(!sharedToolbar ? markItems : []),
           ...muteItems,
+          ...(isReadingPane && suggestion.action ? [suggestion.action] : []),
           {
             key: "start-project",
             label: tProject("startFromEmail"),
@@ -1879,6 +1882,7 @@ export function EmailMessageCard({
           ...dangerItems,
         ]}
       />
+      {suggestion.dialog}
       {isReadingPane && !sharedToolbar && !compactInboxLayout && responseActions}
       {folderTargets.length ? <MoveToFolderDialog open={moveFolderOpen} accountId={message.accountId} messageIds={[message.id]} onClose={() => setMoveFolderOpen(false)} /> : null}
     </div>

@@ -38,9 +38,9 @@ export function permissionCopy(permission: ExtensionPermission | string, copy: C
     };
     case "context.read": return {
       title: copy("Searchable in chat and Today", "可在聊天与今天中搜索", "チャットと今日で検索可能"),
-      detail: copy("Chat can send matching text from records marked for sharing with your assistant to your AI provider. Background suggestions require a separate selection in Today.",
-        "聊天时可将标记为与助手分享的记录中的相关文字发送给 AI 服务商。后台建议还需在「今天」中选择此来源。",
-        "アシスタントと共有する設定の記録から、関連する文章をチャットで AI プロバイダーに送信できます。バックグラウンドの提案には「今日」での選択が必要です。"),
+      detail: copy("Chat can send matching text from records marked for sharing with your assistant to your AI provider. To include this source in automatic suggestions, select it under “Suggest automatically” in Today.",
+        "聊天时可将标记为与助手分享的记录中的相关文字发送给 AI 服务商。如需自动提供有关此来源的建议，请在「今天」的「自动提供建议」中选择此来源。",
+        "アシスタントと共有する設定の記録から、関連する文章をチャットで AI プロバイダーに送信できます。このソースを自動提案に含めるには、「今日」の「自動で提案する」で選択してください。"),
     };
     case "workspace.propose": return {
       title: copy("Suggests calendar events, contacts and memories", "建议日历事件、联系人和记忆", "カレンダーの予定、連絡先、メモリーを提案"),

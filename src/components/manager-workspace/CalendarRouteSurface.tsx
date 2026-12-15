@@ -3,6 +3,7 @@ import { useLocale } from "next-intl";
 import { contactNames } from "@/lib/contact-names";
 import { localizedCopy } from "@/lib/preferences";
 import { relationshipFollowUpDate } from "@/lib/relationship-follow-ups";
+import { CalendarSuggestionAction } from "@/components/today/RecordSuggestionAction";
 import { CalendarDeleteAction } from "./CalendarDeleteAction";
 import { SourceNoteLink } from "./NoteActions";
 import { useManagerWorkspace } from "./ManagerWorkspaceProvider";
@@ -35,6 +36,7 @@ export function CalendarRouteSurface() {
       onEdit={manager.editCalendarItem}
       editor={(eventColors, scheme) => (
         <>
+          {editing && <CalendarSuggestionAction id={editing.id} />}
           <SourceNoteLink item={editing} notes={manager.workspaceContentState === "loaded" ? manager.workspace.notes : undefined} />
           {manager.editingCalendarItemId ? <CalendarDeleteAction
             key={manager.editingCalendarItemId}

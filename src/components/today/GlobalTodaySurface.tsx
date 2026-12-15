@@ -664,9 +664,9 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
               viewportAnchor="end"
               items={[
                 ...(productTransport.discovery ? [{ key: "discovery", className: "om-button om-button-quiet",
-                  label: l("Preview a suggestion", "预览建议", "提案をプレビュー"), onSelect: () => setDiscoveryOpen("manual") },
+                  label: l("Try a suggestion once", "试用一次建议", "提案を一度試す"), onSelect: () => setDiscoveryOpen("manual") },
                   { key: "discovery-settings", className: "om-button om-button-quiet",
-                    label: l("Background suggestions", "后台建议", "バックグラウンドの提案"), onSelect: () => setDiscoveryOpen("settings") }] : []),
+                    label: l("Suggest automatically", "自动提供建议", "自動で提案する"), onSelect: () => setDiscoveryOpen("settings") }] : []),
                 { key: "dismissed", className: "om-button om-button-quiet", label: `${l("Dismissed", "已移除", "非表示")}${dismissedItems.length ? ` ${dismissedItems.length}` : ""}`, onSelect: () => navigateClient("/today?view=dismissed") }
               ]}
             />

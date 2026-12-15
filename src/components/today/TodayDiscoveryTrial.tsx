@@ -1,15 +1,16 @@
 "use client";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { discoveryLimits, type DiscoveryApproval, type DiscoveryDecision, type DiscoveryIdea, type DiscoveryReceipt, type DiscoveryOption, type DiscoveryReview, type DiscoverySelection, type DiscoverySource, type DiscoveryTransport } from "@/lib/discovery";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { discoveryLimits, type DiscoveryApproval, type DiscoveryDecision, type DiscoveryIdea, type DiscoveryReceipt, type DiscoveryOption, type DiscoveryReview, type DiscoveryRecord, type DiscoveryRecordRef, type DiscoverySelection, type DiscoverySource, type DiscoveryTransport } from "@/lib/discovery";
 import { TodayDetailWindow } from "./TodayDetailWindow";
 import { DiscoveryNoteReview } from "./DiscoveryNoteReview";
 import type { DiscoveryFeedback } from "./discovery-feedback";
 import { CreationStudio } from "@/components/manager-workspace/Creations";
 import "./today-discovery.css";
-export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, aiReady, hidden, onHide, onReset, onSaved, onClose }: {
+export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRecord, aiReady, hidden, onHide, onReset, onSaved, onClose }: {
   feedback: DiscoveryFeedback;
   fromWatch?: boolean;
+  initialRecord?: DiscoveryRecordRef;
   api: DiscoveryTransport; name: string; aiReady: boolean; onClose: () => void;
   hidden: string[]; onHide: (key: string, hidden: boolean) => void; onReset: () => void;
   onSaved: () => void;
@@ -23,6 +24,12 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, aiReady, h
   const locale = language === "ja" || language === "zh-CN" ? language : "en";
   const [options, setOptions] = useState<DiscoveryOption[]>([]);
   const [sources, setSources] = useState<DiscoverySource[]>([]);
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<DiscoveryRecord[]>();
+  const selectedTitleId = useId();
+  const [pickedRecords, setPickedRecords] = useState<Array<DiscoveryRecordRef & { title?: string }>>(initialRecord ? [initialRecord] : []);
+  const records = pickedRecords.map(({ source, id }) => ({ source, id }));
+  const availableMatches = matches?.filter(item => !pickedRecords.some(record => record.source === item.source && record.id === item.id));
   const [review, setReview] = useState<DiscoveryReview>();
   const [selected, setSelected] = useState<DiscoverySelection[]>([]);
   const [result, setResult] = useState<DiscoveryDecision>();
@@ -71,9 +78,16 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, aiReady, h
         setPreview(packet.preview);
         setResult(packet.decision);
       });
-    } else void run(signal => api.options(signal), setOptions);
+    } else if (initialRecord && api.findRecords) {
+      void run(signal => api.review([initialRecord.source], signal, [initialRecord]), packet => {
+        setPickedRecords(current => current.map(record =>
+          record.source === initialRecord.source && record.id === initialRecord.id
+            ? { ...record, title: packet.excerpts[0]?.title } : record));
+        receiveRecordReview(packet);
+      });
+    } else if (!api.findRecords) void run(signal => api.options(signal), setOptions);
     return () => { pending.current?.abort(); pending.current = undefined; };
-  }, [api, run, fromWatch]);
+  }, [api, run, fromWatch, initialRecord]);
 
   // Keep reviewed material in this dialog only, including on mobile app switches.
   useEffect(() => {
@@ -105,14 +119,29 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, aiReady, h
     return title ? title[locale] ?? title.en : source.includes(":") ? t("extension") : t(source);
   }
 
+  function receiveRecordReview(packet: DiscoveryReview) {
+    setReview(packet);
+    setSelected(packet.excerpts.map(item => ({ revision: item.revision, includePhoto: false })));
+  }
+
+  function searchRecords() {
+    const findRecords = api.findRecords;
+    if (findRecords && query.trim()) void run(signal => findRecords(query.trim(), signal), setMatches);
+  }
+
   function reviewSources() {
+    if (api.findRecords) {
+      const requested = [...new Set(records.map(item => item.source))];
+      void run(signal => api.review(requested, signal, records), receiveRecordReview);
+      return;
+    }
     void run(signal => api.review(sources, signal), setReview);
   }
   function send() {
     if (!aiReady || !selected.length) return;
     const chosen = review?.excerpts.filter(item => selected.some(choice => choice.revision === item.revision)) ?? [];
     const requested = [...new Set(chosen.map(item => item.source))];
-    const input = { action: "preview" as const, locale, selected, sources: requested } satisfies DiscoveryApproval["preview"];
+    const input = { action: "preview" as const, locale, selected, sources: requested, ...(api.findRecords && !fromWatch && { records: records.filter(record => requested.includes(record.source)) }) } satisfies DiscoveryApproval["preview"];
     void run(signal => api.preview(input, signal), decision => {
       setPreview(input);
       setSelected([]);
@@ -175,12 +204,13 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, aiReady, h
     </TodayDetailWindow>;
   }
   const step = result || receipt || creationId ? "outcome" : review ? "review" : "choose";
-  return <TodayDetailWindow title={t("title")} managerName={name} onClose={onClose} closeLabel={t("close")}>
+  const recordPicker = !fromWatch && !!api.findRecords;
+  return <TodayDetailWindow title={t(fromWatch ? "watchReview" : "title")} managerName={name} onClose={onClose} closeLabel={t("close")}>
     <div ref={body} className="om-discovery" aria-busy={busy}>
       <div className="om-discovery-inner">
         <div className="om-discovery-steps" aria-live="polite">
           {(["choose", "review", "outcome"] as const).map((key, index) =>
-            <span key={key} aria-current={step === key ? "step" : undefined}>{index + 1} · {t(key)}</span>)}
+            <span key={key} aria-current={step === key ? "step" : undefined}>{index + 1} · {t(recordPicker && key === "choose" ? "pickItem" : recordPicker && key === "review" ? "reviewItems" : key, { name })}</span>)}
         </div>
         {error && <p role="alert">{t(error)}</p>}
         {busy && <p role="status">{editing ? t("saving") : review ? t("thinking", { name }) : t("checking")}</p>}
@@ -201,6 +231,35 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, aiReady, h
           </div>
         </>}
         {!review && !result && !receipt && !creationId && (!fromWatch || !busy) && <>
+          {recordPicker ? <>
+            <form className="om-discovery-search" onSubmit={event => { event.preventDefault(); searchRecords(); }}>
+              <input className="om-input" type="search" aria-label={t("searchItems")} placeholder={t("searchItems")} value={query}
+                maxLength={120} disabled={busy} onChange={event => { setQuery(event.target.value); setMatches(undefined); }} />
+              <button className="om-button om-button-secondary" type="submit" disabled={busy || !query.trim()}>{t("searchItemsButton")}</button>
+            </form>
+            {pickedRecords.map((item, index) => {
+              const titleId = selectedTitleId + "-" + index;
+              return <div key={item.source + ":" + item.id} className="om-discovery-reset">
+                <span><strong id={titleId}>{item.title || label(item.source)}</strong>{item.title && <><br />{label(item.source)}</>}</span>
+                <button type="button" className="om-button om-button-secondary" aria-describedby={titleId} disabled={busy}
+                  onClick={() => setPickedRecords(current => current.filter(record => record !== item))}>{t("removeItem")}</button>
+              </div>;
+            })}
+            {matches?.length === 0 && <p role="status">{t("noMatchingItems")}</p>}
+            {!!availableMatches?.length && <div className="om-discovery-list">
+              {availableMatches.map(item => <article key={item.source + ":" + item.id}><label>
+                <input type="checkbox" checked={false} disabled={busy || records.length >= 2}
+                  onChange={() => setPickedRecords(current => [...current, item])} />
+                <span><strong>{item.title}</strong><br />{label(item.source)}</span>
+              </label></article>)}
+            </div>}
+            <div className="om-discovery-actions">
+              <button className="om-button om-button-secondary" type="button" onClick={onClose}>{t("modeCancel")}</button>
+              <button className="om-button om-button-primary" type="button" disabled={busy || !records.length} onClick={reviewSources}>{t("reviewItemsButton", { count: records.length })}</button>
+            </div>
+            {hidden.length > 0 && <button className="om-button om-button-secondary" type="button"
+              onClick={() => { onReset(); feedback.restore(); }}>{t("reset")}</button>}
+          </> : <>
           <p>{t("intro", { name })}</p>
           <fieldset disabled={busy} className="om-discovery-sources">
             <legend>{t("choose")}</legend>
@@ -221,11 +280,12 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, aiReady, h
               ? <button className="om-button" type="button" disabled={busy} onClick={() => void run(signal => api.options(signal), setOptions)}>{t("retry")}</button>
               : <button className="om-button" type="button" disabled={busy || !sources.length} onClick={reviewSources}>{t("check")}</button>}
           </div>
+          </>}
         </>}
         {review && <>
           {review.unavailable.length > 0 && <p role="status">{t("skipped", { sources: review.unavailable.map(label).join(", ") })}</p>}
           {!review.excerpts.length ? <p>{t("empty")}</p> : <>
-            <p>{t("consent", { name })}</p>
+            <p>{t(recordPicker ? "recordConsent" : "consent", { name })}</p>
             {review.excerpts.some(item => item.photo) && <p className="om-discovery-hint">{t("photoWarning")}</p>}
             <div className="om-discovery-list">
               {review.excerpts.map(({ revision, source, title, text, photo }) => {
@@ -250,9 +310,9 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, aiReady, h
           <div className="om-discovery-actions">
             <button className="om-button om-button-secondary" type="button" disabled={busy} onClick={() => {
               setReview(undefined); setSelected([]); if (body.current) body.current.scrollTop = 0;
-            }}>{t("back")}</button>
+            }}>{t(recordPicker ? records.length < 2 ? "addItem" : "changeItems" : "back")}</button>
             {!!review.excerpts.length && <button type="button" className="om-button" disabled={busy || !aiReady || !selected.length}
-              onClick={send}>{t("send", { count: selected.length, photos })}</button>}
+              onClick={send}>{recordPicker ? t("recordSend") : t("send", { count: selected.length, photos })}</button>}
           </div>
         </>}
         {result && !editing && <>
