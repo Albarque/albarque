@@ -19,7 +19,6 @@ function SampleEmailButton({ subject, dateTime, dateLabel, disabled, onClick }: 
 }) {
   return (
     <button type="button" className={styles.emailRow} disabled={disabled} aria-haspopup="dialog" onClick={onClick}>
-      <Mail size={16} aria-hidden="true" />
       <span className={styles.subject}>{subject}</span>
       {dateTime && <time dateTime={dateTime}>{dateLabel}</time>}
       <ChevronRight className={styles.rowChevron} size={16} aria-hidden="true" />
@@ -48,7 +47,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
   const github = proposal.pattern === "github-pr";
   const title = t("Review suggested rule", "查看建议规则", "ルールの提案を確認");
   const noSubject = t("(No subject)", "（无主题）", "（件名なし）");
-  const formatDate = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
+  const formatDate = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
   const excluded = proposal.excluded;
   const matchCount = proposal.matches.length;
@@ -128,10 +127,16 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
         <section className={styles.effect}>
           <h3>{t("Future matches", "未来匹配的邮件", "今後一致するメール")}</h3>
           <p>{github
-            ? t("Reuse the PR summary and keep open review status.", "复用 PR 摘要并保留待审状态。", "PR の要約を再利用し、未完了のレビュー状態を保持します。")
-            : t("Route to FYI.", "归为知悉。", "参考に分類します。")}</p>
-          <p>{t("Skip AI triage.", "跳过 AI 分类。", "AI 仕分けを省略します。")}</p>
-          {!github && <p className={styles.note}>{t("Warnings and requests stay in normal triage.", "警告和请求仍会正常分类。", "警告や依頼は通常どおり仕分けされます。")}</p>}
+            ? t(
+              "Reuse the PR summary and preserve open reviews. Skip AI triage.",
+              "复用 PR 摘要，保留待审状态并跳过 AI 分类。",
+              "PR の要約を再利用し、レビューを未完了のままにして、AI 仕分けを省略します。",
+            )
+            : t(
+              "Route to FYI and skip AI triage. Warnings and requests follow normal triage.",
+              "归为知悉并跳过 AI 分类。警告和请求仍会正常分类。",
+              "参考に分類し、AI 仕分けを省略します。警告や依頼は通常どおり仕分けされます。",
+            )}</p>
         </section>
 
         <section>
@@ -144,7 +149,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
             {matchCount > previewLimit && (
               <button
                 type="button"
-                className="om-button om-button-secondary"
+                className="om-button om-button-quiet"
                 aria-expanded={expanded}
                 aria-controls={matchesId}
                 onClick={() => setExpanded(value => !value)}
@@ -186,7 +191,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
       <footer className={styles.footer}>
         {error && <p className={styles.error} role="alert">{error}</p>}
         <div className={styles.footerRow}>
-          <p className={styles.note} id={scopeId}>{t("Applies to future mail only.", "仅应用于未来的邮件。", "今後のメールのみに適用されます。")}</p>
+          <p className={styles.note} id={scopeId}>{t("Future mail only", "仅应用于今后的邮件", "今後のメールにのみ適用")}</p>
           <div className={styles.actions}>
             <button type="button" className="om-button om-button-secondary" disabled={busy} onClick={() => dialog.current?.close()}>{t("Cancel", "取消", "キャンセル")}</button>
             <button type="button" className="om-button om-button-primary" disabled={busy} onClick={() => void approve()}>

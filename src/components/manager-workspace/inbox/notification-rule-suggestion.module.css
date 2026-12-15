@@ -25,8 +25,8 @@
 
 .dialog {
   box-sizing: border-box;
-  width: min(40rem, calc(100% - 1.5rem));
-  max-height: min(48rem, calc(100dvh - 1.5rem));
+  width: min(37rem, calc(100% - 1.5rem));
+  max-height: min(41rem, calc(100dvh - 1.5rem));
   margin: auto;
   padding: 0;
   overflow: hidden;
@@ -50,14 +50,14 @@
 .header,
 .body,
 .footer {
-  padding-inline: clamp(var(--space-4), 4vw, var(--space-6));
+  padding-inline: clamp(var(--space-4), 4vw, var(--space-5));
 }
 
 .header {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding-block: var(--space-4);
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
   border-bottom: 1px solid var(--line);
 }
 
@@ -65,15 +65,15 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2rem;
+  height: 2rem;
   background: var(--green-soft);
   color: var(--green);
   border-radius: var(--radius-lg);
 }
 
 .header h2 {
-  font: 700 var(--text-2xl)/var(--leading-tight) var(--font-display);
+  font: 700 var(--text-xl)/var(--leading-tight) var(--font-display);
 }
 
 .header h2:focus {
@@ -92,16 +92,16 @@
 }
 
 .dialog .mailbox {
-  margin-block-start: var(--space-1);
+  font-size: var(--text-sm);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 .body {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
   min-height: 0;
-  padding-block: var(--space-4);
+  padding-block: var(--space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -110,7 +110,7 @@
   display: grid;
   grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
   gap: var(--space-1) var(--space-4);
-  margin: var(--space-2) 0 0;
+  margin: var(--space-1) 0 0;
 }
 
 .conditions dt,
@@ -130,7 +130,7 @@
 }
 
 .effect {
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-inline-start: 3px solid var(--green);
   border-radius: var(--radius-xs);
   background: var(--panel-soft);
@@ -141,17 +141,18 @@
   margin-block-end: var(--space-1);
 }
 
-.effect .note {
-  margin-block-start: var(--space-2);
-}
-
 .previewHeader {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  margin-block-end: var(--space-2);
+  gap: 0 var(--space-2);
+  margin-block-end: var(--space-1);
+}
+
+.previewHeader button {
+  min-height: 2rem;
+  padding: var(--space-1) var(--space-2);
 }
 
 .previewHeader button[aria-expanded="true"] .chevron {
@@ -172,12 +173,12 @@
 
 .emailRow {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   width: 100%;
-  min-height: 3rem;
-  padding: var(--space-2) var(--space-3);
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -237,8 +238,8 @@
 }
 
 .previewDialog {
-  width: min(36rem, calc(100% - 1.5rem));
-  max-height: min(38rem, calc(100dvh - 1.5rem));
+  width: min(33rem, calc(100% - 1.5rem));
+  max-height: min(34rem, calc(100dvh - 1.5rem));
 }
 
 .previewDialog::backdrop {
@@ -249,7 +250,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-1) var(--space-3);
   border-bottom: 1px solid var(--line);
   color: var(--muted);
 }
@@ -279,6 +280,11 @@
   color: var(--ink);
 }
 
+.previewContent > :global(.om-sheet.om-embedded-review) > :global(.om-sheet-header),
+.previewContent > :global(.om-sheet.om-embedded-review) > :global(.om-sheet-body) {
+  padding: var(--space-3);
+}
+
 .previewContent > :global(.om-sheet.om-embedded-review) > :global(.om-sheet-body) {
   overflow: visible;
 }
@@ -288,12 +294,14 @@
 }
 
 .previewContent :global(.om-sheet-header h2) {
+  margin-block: 0 var(--space-1);
   color: var(--ink);
+  font-size: var(--text-xl);
   overflow-wrap: anywhere;
 }
 
 .footer {
-  padding-block: var(--space-3);
+  padding-block: var(--space-2);
   border-block-start: 1px solid var(--line);
 }
 
@@ -313,37 +321,40 @@
   margin-inline-start: auto;
 }
 
+.footer .note {
+  font-size: var(--text-sm);
+}
+
 .footer .error {
   margin-block-end: var(--space-2);
   color: var(--red);
 }
 
 @media (max-width: 480px) {
-  .header,
-  .body {
-    padding-block: var(--space-3);
-  }
-
-  .body {
-    gap: var(--space-3);
-  }
-
   .conditions {
     grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
     column-gap: var(--space-2);
   }
 
   .emailRow {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--space-1) var(--space-2);
   }
 
   .emailRow time {
-    grid-column: 2;
+    grid-column: 1;
     grid-row: 2;
   }
 
   .emailRow .rowChevron {
     grid-row: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .previewHeader button,
+  .previewBar button,
+  .actions button {
+    min-height: 2.75rem;
   }
 }
