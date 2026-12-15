@@ -17,10 +17,10 @@ export async function listGoogleCalendarEvents(
   timeMin: string,
   timeMax: string,
   signal: AbortSignal,
-  includeDescription = false,
+  includeDetails = false,
 ): Promise<GoogleCalendarPayload | null> {
   return apiGetOrNull<GoogleCalendarPayload>(
-    "/api/calendar/google?timeMin=" + encodeURIComponent(timeMin) + "&timeMax=" + encodeURIComponent(timeMax) + (includeDescription ? "&details=1" : ""),
+    "/api/calendar/google?timeMin=" + encodeURIComponent(timeMin) + "&timeMax=" + encodeURIComponent(timeMax) + (includeDetails ? "&details=1" : ""),
     { init: { signal } },
   );
 }
