@@ -11,6 +11,10 @@ const recommendedSources: readonly DiscoverySource[] = ["calendar", "task", "pla
 const allPresetSources: readonly DiscoverySource[] = [...recommendedSources, "email", "note", "memory", "file"];
 const modes = ["off", "recommended", "all"] as const;
 
+function availableSources(sources: readonly DiscoverySource[], options: DiscoveryOption[]) {
+  return sources.filter(source => options.some(option => option.source === source));
+}
+
 function sameSources(left: DiscoverySource[], right: DiscoverySource[]) {
   return left.length === right.length && left.every(source => right.includes(source));
 }
@@ -39,7 +43,7 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
         setSettings(info);
         setRevisits(!!info.revisits);
         setHistory(!!info.history);
-        setSources(info.sources);
+        setSources(availableSources(info.sources, choices));
         setOptions(choices);
       }).catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
@@ -50,8 +54,8 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
     options.find(item => item.source === s)?.creations !== false)) &&
     sources.some(s => s === "calendar" || s === "task" || s === "plan");
   const allowLater = eligible && revisits;
-  const recommended = recommendedSources.filter(source => options.some(option => option.source === source));
-  const all = allPresetSources.filter(source => options.some(option => option.source === source));
+  const recommended = availableSources(recommendedSources, options);
+  const all = availableSources(allPresetSources, options);
   const mode = !sources.length ? "off" : history || revisits ? "custom"
     : sameSources(sources, recommended) ? "recommended" : sameSources(sources, all) ? "all" : "custom";
   const sourceLabel = (source: DiscoverySource) => {
@@ -80,7 +84,7 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
       setSettings(updated);
       setRevisits(!!updated.revisits);
       setHistory(!!updated.history);
-      setSources(updated.sources);
+      setSources(availableSources(updated.sources, options));
       setSaved(true);
     } catch {
       if (!controller.signal.aborted) setError(true);
@@ -116,7 +120,7 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
           <summary>{t("modeCustomize")}</summary>
           <fieldset className="om-discovery-sources" disabled={busy || !canEnable}>
           <legend>{t("choose")}</legend>
-          {[...new Set([...options.map(option => option.source), ...sources])].map(source => <label key={source}>
+          {Array.from(new Set(options.map(option => option.source)), source => <label key={source}>
             <input type="checkbox" checked={sources.includes(source)}
               disabled={!sources.includes(source) && sources.length >= discoveryLimits.sources}
               onChange={event => {
