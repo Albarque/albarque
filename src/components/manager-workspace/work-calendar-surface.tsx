@@ -1,10 +1,10 @@
 "use client";
+import { validCalendarRange } from "@/lib/calendar-range";
 import { WorkspacePageHeader } from "./page-header";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { localizedCopy } from "@/lib/preferences";
 import { ChevronLeft, ChevronRight, MapPin, Plus, X } from "lucide-react";
 import { CalendarSuggestionAction } from "@/components/today/RecordSuggestionAction";
-import { CalendarChat } from "./CalendarChat";
 import { CalendarColorSchemePanel } from "./calendar-color-scheme-panel";
 import { CalendarLayerMarks, CalendarLayerPreview, CalendarLayerToggles, useCalendarLayers, type CalendarLayerMark } from "./calendar-extension-layers";
 import { calendarSchemePreset, resolveCalendarSchemeEvent, resolveAlbarqueCalendarColor, type CalendarCategory, type CalendarScheme, type CalendarSchemeEvent, type SavedCalendarScheme } from "@/lib/calendar-scheme";
@@ -227,7 +227,6 @@ export function WorkCalendarSurface({ items, undatedTasks = [], editor, onCreate
           <button className="om-button om-button-secondary" type="button" onClick={() => { const now = new Date(); setCursor(startOfMonth(now)); setSelectedDay(now); }}>{t("today")}</button>
           <button className="om-button om-button-secondary" type="button" aria-label={t("nextMonth")} onClick={() => showMonth(addMonths(cursor, 1))}><ChevronRight size={16} /></button>
           <button className="om-button om-button-secondary" type="button" onClick={startNewEvent}><Plus size={16} /> {t("addEvent")}</button>
-          <CalendarChat scheme={colorScheme.scheme} eventColors={google.eventColors} existing={displayEvents.filter((event) => event.external !== "task")} onSave={onSaveDraft} />
         </>} />
       <div className="om-work-calendar-layout">
         <div className={"om-month-grid" + (compactCalendar ? " is-compact" : "")} role="grid" aria-label={title}>
@@ -535,15 +534,21 @@ export function CalendarEventEditor({
   fallbackStart.setMinutes(0, 0, 0);
   fallbackStart.setHours(Math.max(9, fallbackStart.getHours()));
   const start = localDateTimeParts(value.startsAt, fallbackStart, value.allDay);
-  const end = localDateTimeParts(value.endsAt, new Date(fallbackStart.getTime() + 60 * 60 * 1000), value.allDay);
+  const end = value.endsAt ? localDateTimeParts(value.endsAt, fallbackStart, value.allDay) : { date: "", time: "" };
+  const invalidRange = !validCalendarRange(value.startsAt || fallbackStart.toISOString(), value.endsAt, value.allDay);
+  const rangeMessage = localizedCopy(useLocale(), "The end must follow the start. All-day events can end on the same day.", "结束时间必须晚于开始时间。全天日程可以在当天结束。", "終了は開始より後にしてください。終日予定は同日でも構いません。");
 
   function setDateTime(field: "startsAt" | "endsAt", date: string, time: string) {
+    if (field === "endsAt" && (!date || (!time && !value.allDay))) {
+      onChange(field, "");
+      return;
+    }
     if (!date) return;
     onChange(field, value.allDay ? date + "T12:00:00.000Z" : new Date(date + "T" + (time || "00:00")).toISOString());
   }
 
   const notes = <label className="om-field"><span className="om-label">{t("notes")}</span><textarea className="om-input" aria-label={t("notes")} value={value.notes} onChange={(event) => onChange("notes", event.target.value)} placeholder={t("notesPlaceholder")} rows={3} disabled={disabled} /></label>;
-  return <form className="om-calendar-event-form" onSubmit={(event) => { event.preventDefault(); if (!disabled) onSubmit(); }}>
+  return <form className="om-calendar-event-form" onSubmit={(event) => { event.preventDefault(); if (!disabled && !invalidRange) onSubmit(); }}>
     <div className="om-calendar-editor-heading"><strong>{editing ? t("editTitle") : t("addTitle")}</strong><span className="quiet">{googleEvent ? tCalendar("googleManaged") : t("subtitle")}</span></div>
     <label className="om-field">
       <span className="om-label">{t("titleField")}</span>
@@ -556,10 +561,11 @@ export function CalendarEventEditor({
         {!value.allDay ? <label className="om-field"><span className="om-label">{t("startTime")}</span><input className="om-input" aria-label={t("startTime")} type="time" value={start.time} onChange={(event) => setDateTime("startsAt", start.date, event.target.value)} disabled={disabled} /></label> : null}
       </div>
       <div className="om-calendar-date-row">
-        <label className="om-field"><span className="om-label">{t("endDate")}</span><input className="om-input" aria-label={t("endDate")} type="date" value={end.date} onChange={(event) => setDateTime("endsAt", event.target.value, end.time)} disabled={disabled} /></label>
-        {!value.allDay ? <label className="om-field"><span className="om-label">{t("endTime")}</span><input className="om-input" aria-label={t("endTime")} type="time" value={end.time} onChange={(event) => setDateTime("endsAt", end.date, event.target.value)} disabled={disabled} /></label> : null}
+        <label className="om-field"><span className="om-label">{t("endDate")}</span><input className="om-input" aria-label={t("endDate")} type="date" value={end.date} onChange={(event) => setDateTime("endsAt", event.target.value, end.time || start.time)} disabled={disabled} /></label>
+        {!value.allDay ? <label className="om-field"><span className="om-label">{t("endTime")}</span><input className="om-input" aria-label={t("endTime")} type="time" value={end.time} onChange={(event) => setDateTime("endsAt", end.date || start.date, event.target.value)} disabled={disabled} /></label> : null}
       </div>
     </div>
+    {invalidRange && <p role="alert">{rangeMessage}</p>}
     <label className="om-field"><span className="om-label om-calendar-location-label"><MapPin size={14} aria-hidden="true" /> {t("location")}</span><input className="om-input" aria-label={t("location")} value={value.location} onChange={(event) => onChange("location", event.target.value)} placeholder={t("locationPlaceholder")} disabled={disabled} /></label>
     {googleEvent ? notes : <details className="om-calendar-event-options">
       <summary>{t("eventOptions")}</summary>
@@ -570,7 +576,7 @@ export function CalendarEventEditor({
         {notes}
       </div>
     </details>}
-    <button className="om-button om-button-primary" type="submit" disabled={disabled}>{submitLabel ?? (editing ? t("saveChanges") : t("addEvent"))}</button>
+    <button className="om-button om-button-primary" type="submit" disabled={disabled || invalidRange}>{submitLabel ?? (editing ? t("saveChanges") : t("addEvent"))}</button>
   </form>;
 }
 function localDateTimeParts(value: string, fallback: Date, allDay: boolean) {

@@ -209,7 +209,7 @@ export function useCalendarWorkflow(core: WorkspaceCore) {
         title,
         kind: "other" as WorkspaceCalendarItem["kind"],
         startsAt: calendarForm.startsAt || new Date().toISOString(),
-        endsAt: calendarForm.endsAt || undefined,
+        endsAt: calendarForm.endsAt || (editingCalendarItemId ? "" : undefined),
         allDay: calendarForm.allDay,
         location: calendarForm.location.trim(),
         notes: calendarForm.notes.trim() || undefined,

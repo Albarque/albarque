@@ -1,6 +1,5 @@
 "use client";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { SuggestionsPanel } from "./SuggestionsPanel";
 import { WorkspaceTabs } from "@/components/primitives/WorkspaceTabs";
 import { KnowledgeFiles } from "./KnowledgeFiles";
 import { KnowledgeLibrary } from "./KnowledgeLibrary";
@@ -174,7 +173,6 @@ export function RelationshipsRouteSurface() {
         const payload = await workspaceOps.workspace.get<typeof manager.workspace>();
         if (payload.workspace) manager.updateWorkspaceState(() => payload.workspace!);
       }}
-      chatOwner={manager.userId}
       onSave={async (id, patch) => {
         await manager.persistWorkspaceMutation({ action: "apply", mutation: { kind: "update_contact", contactId: id, patch } });
       }}
@@ -194,7 +192,6 @@ export function RelationshipsRouteSurface() {
           ]}
           onChange={showRelationshipsView} />}
         actions={<>
-          <SuggestionsPanel destination="relationships" />
           {!graphMode && !formExpanded && !manager.editingContactId ? (
             <button type="button" className="om-button om-button-primary" onClick={() => {
               manager.setContactForm((current) => ({
@@ -307,9 +304,9 @@ export function KnowledgeRouteSurface({ showManagerNoteRecovery = true }: { show
               ...current, notes: current.notes.map(note => note.id === id ? withNoteLibrary(note, result) : note),
             }))} />
         ) : activeView === "notes" ? (
-          <NotesRouteSurface requestedNoteId={searchParams.get("note")} embedded showManagerNoteRecovery={showManagerNoteRecovery} toolbarEnd={<SuggestionsPanel destination="knowledge" />} />
+          <NotesRouteSurface requestedNoteId={searchParams.get("note")} embedded showManagerNoteRecovery={showManagerNoteRecovery} />
         ) : (
-          activeView === "files" ? <KnowledgeFiles key={manager.userId}/> : <UnifiedMemoryPanel userId={manager.userId} headerActions={<SuggestionsPanel destination="knowledge" />} />
+          activeView === "files" ? <KnowledgeFiles key={manager.userId}/> : <UnifiedMemoryPanel userId={manager.userId} />
         )}
       </div>
     </>
@@ -424,16 +421,6 @@ export function ObjectRouteSurface({
                     : contact,
                 ),
               }));
-            }}
-            onPeopleAdded={relationshipEntityType === "organization" ? undefined : (saved) => {
-              manager.updateWorkspaceState((current) => {
-                const known = new Set(current.contacts.map((contact) => contact.id));
-                return { ...current, contacts: [...saved.filter((contact) => !known.has(contact.id)), ...current.contacts] };
-              });
-            }}
-            onPeopleRemoved={(contactIds) => {
-              const removed = new Set(contactIds);
-              manager.updateWorkspaceState((current) => ({ ...current, contacts: current.contacts.filter((contact) => !removed.has(contact.id)) }));
             }}
           />
         }

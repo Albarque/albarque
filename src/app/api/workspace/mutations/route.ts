@@ -1,3 +1,4 @@
+import { InvalidCalendarRange } from "@/lib/calendar-range";
 import { NextRequest, NextResponse } from "next/server";
 import { applyWorkspaceMutationAction } from "@/lib/server/workspace-mutation-store";
 import { syncAlbarqueCalendarItemToGoogle } from "@/lib/server/google-calendar";
@@ -13,7 +14,13 @@ export const POST = withRouteAuth(async (user, request: NextRequest) => {
     return NextResponse.json({ error: "Unsupported workspace mutation action." }, { status: 400 });
   }
 
-  const result = await applyWorkspaceMutationAction(user.id, payload);
+  let result;
+  try {
+    result = await applyWorkspaceMutationAction(user.id, payload);
+  } catch (error) {
+    if (error instanceof InvalidCalendarRange) return NextResponse.json({ error: error.message }, { status: 400 });
+    throw error;
+  }
   const calendarSync = payload.action === "approve"
     ? await syncApprovedProposalCalendarItems(user.id, result.appliedRefs)
     : await Promise.all(result.appliedRefs.filter((ref) => ref.objectType === "calendar_item").map(async (ref) => {

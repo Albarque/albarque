@@ -3492,7 +3492,7 @@
       },
       "calendar-events": {
         "title": "予定を管理する",
-        "body": "日付を選び、予定を開いて詳細を確認・編集します。削除時は確認画面で予定とカレンダーを確かめます。ノートから作成した予定では「元のノートを開く」で戻れます。"
+        "body": "日付を選び、予定を開いて詳細を確認・編集します。削除時は確認画面で予定とカレンダーを確かめます。ノートから作成した予定では「元のノートを開く」で戻れます。終了は省略できます。時刻を指定する場合は開始より後にし、深夜をまたぐ予定は終了日を翌日にします。終日予定は同じ日に終了できます。"
       },
       "calendar-connector": {
         "title": "外部カレンダーを接続する",
@@ -4729,7 +4729,7 @@
     "searchItems": "メールの件名や予定のタイトルを検索",
     "searchItemsButton": "検索",
     "noMatchingItems": "一致する項目はありません。",
-    "reviewItemsButton": "抜粋を確認",
+    "reviewItemsButton": "抜粋を確認（{count}件）",
     "recordSend": "AI に送信",
     "recordConsent": "「AI に送信」を押すと、選んだ抜粋が AI プロバイダーに送信されます。",
     "addItem": "項目を追加",
@@ -5478,6 +5478,7 @@
     "priceNote": "料金は定価で、実際の請求額とは異なる場合があります。",
     "advancedSome": "{count} 件のタスクが専用のモデルを使います",
     "advancedNone": "すべてのタスクが上のモデルを使います",
+    "recommendedSelected": "選択中",
     "recommendedInUse": "使用中",
     "recommendedWhy": "安くて速いモデルです。メールの整理や返信の下書きに最上位モデルは必要ありません。",
     "recommendedLabel": "おすすめ",

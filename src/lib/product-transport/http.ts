@@ -103,11 +103,6 @@ export function createHttpTransport(owner: string): ProductTransport {
     workspaceOps: createHttpWorkspaceOps(),
     relationships: createHttpRelationships(),
     todayActions: createHttpTodayActions(),
-    noteConversation: {
-      read: (noteId, signal, before) => apiGet("/api/notes/conversation?note=" + encodeURIComponent(noteId) +
-        (before ? "&before=" + before : ""), undefined, { signal, cache: "no-store" }),
-      send: (body, signal) => apiSend("/api/notes/conversation", "POST", body, undefined, { signal }),
-    },
     desk: createHttpDesk(),
     app: createHttpApp(),
     projectsApi: createHttpProjects(),

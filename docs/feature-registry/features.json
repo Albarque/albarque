@@ -226,6 +226,7 @@
   },
   {
     "id": "calendar-events",
+    "coverage": ["Validate optional, overnight and all-day event ranges"],
     "status": "active",
     "route": "/calendar",
     "availability": "all",
@@ -265,6 +266,7 @@
   },
   {
     "id": "relationship-directory",
+    "coverage": ["Browse saved people without assistant suggestions"],
     "status": "active",
     "route": "/relationships",
     "availability": "all",
@@ -309,6 +311,7 @@
   },
   {
     "id": "knowledge-notes",
+    "coverage": ["Edit saved notes without assistant actions"],
     "status": "active",
     "route": "/knowledge",
     "availability": "all",

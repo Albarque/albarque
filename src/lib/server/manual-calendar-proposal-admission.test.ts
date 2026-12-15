@@ -40,6 +40,18 @@ describe("already saved calendar proposals", () => {
     expect(matchesExistingCalendarItem(proposal, [other])).toBe(false);
   });
 
+  it.each([
+    ["changed room", { location: "Room 202" }, false],
+    ["changed duration", { endsAt: "2026-12-17T11:00:00Z" }, false],
+    ["renamed invitation", { title: "New title" }, true],
+    ["all-day instead of timed", { allDay: true }, false],
+  ] as const)("honors an invitation ID with %s", (_label, patch, expected) => {
+    const calendarItem = { ...proposal.calendarItem, icalUid: "invite", location: "Room 101" };
+    const other = { ...calendarItem, ...patch };
+    expect(calendarAlreadyContains([other], calendarItem)).toBe(expected);
+    expect(matchesExistingCalendarItem({ ...proposal, calendarItem }, [other])).toBe(expected);
+  });
+
   it("keeps overlapping invites with different UIDs separate", () => {
     const invite = { ...proposal, calendarItem: { ...proposal.calendarItem, icalUid: "invitation-1" } };
     const other = { ...saved, title: invite.calendarItem.title, icalUid: "invitation-2" };

@@ -226,7 +226,7 @@ function sameRoomAndBuilding(left = "", right = "") {
 export function calendarAlreadyContains(calendar: ActivityOccurrence[], candidate: ActivityOccurrence, timeZone?: string) {
   return calendar.some(existing => {
     if (sameProposedOccurrence(candidate, existing)) return true;
-    if (candidate.icalUid && existing.icalUid && candidate.icalUid !== existing.icalUid) return false;
+    if (candidate.icalUid && existing.icalUid) return false;
     if ((!candidate.location || !existing.location || calendarTitle(candidate.location) === calendarTitle(existing.location)) &&
         sameBookedTravelOccurrence(candidate, existing, timeZone)) return true;
     // Today also recognizes reordered titles for an identified room and building.

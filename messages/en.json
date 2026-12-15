@@ -3492,7 +3492,7 @@
       },
       "calendar-events": {
         "title": "Manage calendar events",
-        "body": "Select a date and open an event to inspect or edit its details. If removing an event, verify the event and calendar in the confirmation before continuing. For an event created from a note, choose Open source note to return to it."
+        "body": "Select a date and open an event to inspect or edit its details. If removing an event, verify the event and calendar in the confirmation before continuing. For an event created from a note, choose Open source note to return to it. An end is optional. For timed events it must be later than the start. Use the next date for an overnight event. All-day events can start and end on the same date."
       },
       "calendar-connector": {
         "title": "Connect an external calendar",
@@ -5478,6 +5478,7 @@
     "priceNote": "Prices are list prices; your bill can differ.",
     "advancedSome": "{count, plural, one {# task uses its own model} other {# tasks use their own model}}",
     "advancedNone": "All tasks use the model above",
+    "recommendedSelected": "Selected",
     "recommendedInUse": "In use",
     "recommendedWhy": "Cheap and fast. Sorting mail and drafting replies don't need a top model.",
     "recommendedLabel": "Recommended",
