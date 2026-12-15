@@ -1,0 +1,35 @@
+name: Desktop
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      ALBARQUE_DATABASE: local
+      ALBARQUE_TEMPORARY_SESSION: "1"
+      NODE_OPTIONS: --max-old-space-size=5120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check:feature-registry
+      - run: npx tsc --noEmit
+      - run: npm test -- --maxWorkers=2
+      - run: npm run desktop:build
+      - run: PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(command -v google-chrome) node tests/desktop/manual.mjs
+      - run: npm run desktop:package
+      - name: Check the portable application
+        run: |
+          test -x dist-desktop/linux-unpacked/albarque-open
+          test ! -e dist-desktop/linux-unpacked/resources/app-update.yml

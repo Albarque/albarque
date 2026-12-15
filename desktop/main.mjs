@@ -65,7 +65,7 @@ const ICON = path.join(ICONS_DIR, "albarque-256.png");
 
 app.setName("Albarque");
 app.setPath("userData", path.join(app.getPath("appData"), "Albarque-Open"));
-if (process.platform === "win32") app.setAppUserModelId("com.albarque.app");
+if (process.platform === "win32") app.setAppUserModelId("com.albarque.open");
 
 // Decide the data folder before anything reads `userData`: a profile moves
 // Chromium's own data and the single-instance lock along with the database.

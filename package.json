@@ -15,7 +15,8 @@
     "lint": "next lint",
     "test": "vitest run",
     "desktop:build": "node scripts/run-with-env.mjs ALBARQUE_DATABASE=local -- next build",
-    "desktop:start": "node scripts/run-with-env.mjs NODE_ENV=production -- electron ."
+    "desktop:start": "node scripts/run-with-env.mjs NODE_ENV=production -- electron .",
+    "desktop:package": "electron-builder --config desktop/manual-builder.cjs --dir --publish never"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
