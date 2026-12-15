@@ -1,12 +1,31 @@
 "use client";
 import { useId, useRef, useState } from "react";
-import { ChevronDown, Repeat2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Mail, Repeat2, X } from "lucide-react";
 import { useLocale } from "next-intl";
 import type { NotificationRuleProposal } from "@/lib/email-types";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useCategoryManagerCache } from "@/components/email/category-manager-cache";
+import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
+import { EmailSourcePreviewSheet } from "../EmailSourcePreviewSheet";
 import styles from "./notification-rule-suggestion.module.css";
 const previewLimit = 3;
+
+function SampleEmailButton({ subject, dateTime, dateLabel, disabled, onClick }: {
+  subject: string;
+  dateTime?: string;
+  dateLabel?: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className={styles.emailRow} disabled={disabled} aria-haspopup="dialog" onClick={onClick}>
+      <Mail size={16} aria-hidden="true" />
+      <span className={styles.subject}>{subject}</span>
+      {dateTime && <time dateTime={dateTime}>{dateLabel}</time>}
+      <ChevronRight className={styles.rowChevron} size={16} aria-hidden="true" />
+    </button>
+  );
+}
 
 export function NotificationRuleSuggestion({ proposal }: { proposal: NotificationRuleProposal }) {
   const locale = useLocale();
@@ -15,6 +34,9 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
   const { invalidate: invalidateCategoryManagerCache } = useCategoryManagerCache();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const previewDialog = useRef<HTMLDialogElement>(null);
+  const previewTitleId = useId();
+  const [previewId, setPreviewId] = useState<string>();
   const titleId = useId();
   const scopeId = useId();
   const matchesId = useId();
@@ -25,14 +47,25 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
   const [error, setError] = useState("");
   const github = proposal.pattern === "github-pr";
   const title = t("Review suggested rule", "查看建议规则", "ルールの提案を確認");
+  const noSubject = t("(No subject)", "（无主题）", "（件名なし）");
   const formatDate = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
 
+  const excluded = proposal.excluded;
   const matchCount = proposal.matches.length;
   const visibleMatches = expanded ? proposal.matches : proposal.matches.slice(0, previewLimit);
 
   function openReview() {
     dialog.current?.showModal();
     heading.current?.focus();
+  }
+
+  function openPreview(messageId: string) {
+    previewDialog.current?.showModal();
+    setPreviewId(messageId);
+  }
+
+  function closePreview() {
+    previewDialog.current?.close();
   }
 
   async function approve() {
@@ -64,7 +97,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
     <div className={styles.suggestion}>
       <Repeat2 size={18} aria-hidden="true" />
       <span>{t(matchCount + " similar notifications in 24 hours", "24 小时内有 " + matchCount + " 封类似通知", "24時間以内に同様の通知が " + matchCount + " 件")}</span>
-      <button className="om-button om-button-secondary" type="button" onClick={openReview}>{title}</button>
+      <button className="om-button om-button-secondary" type="button" aria-haspopup="dialog" onClick={openReview}>{title}</button>
     </div>
     <dialog
       ref={dialog}
@@ -126,17 +159,26 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
           <ul id={matchesId} className={styles.matches}>
             {visibleMatches.map(message => (
               <li key={message.id}>
-                <a href={"?message=" + encodeURIComponent(message.id)}>{message.subject}</a>
-                <time dateTime={message.receivedAt}>{formatDate.format(new Date(message.receivedAt))}</time>
+                <SampleEmailButton
+                  subject={message.subject || noSubject}
+                  dateTime={message.receivedAt}
+                  dateLabel={formatDate.format(new Date(message.receivedAt))}
+                  disabled={busy}
+                  onClick={() => openPreview(message.id)}
+                />
               </li>
             ))}
           </ul>
         </section>
 
-        {proposal.excluded && (
+        {excluded && (
           <section className={styles.excluded}>
             <h3>{t("Excluded example", "不匹配的示例", "対象外の例")}</h3>
-            <a href={"?message=" + encodeURIComponent(proposal.excluded.id)}>{proposal.excluded.subject}</a>
+            <SampleEmailButton
+              subject={excluded.subject || noSubject}
+              disabled={busy}
+              onClick={() => openPreview(excluded.id)}
+            />
           </section>
         )}
       </div>
@@ -154,5 +196,27 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
         </div>
       </footer>
     </dialog>
+
+    <DismissibleDialog
+      ref={previewDialog}
+      className={`${styles.dialog} ${styles.previewDialog}`}
+      aria-labelledby={previewTitleId}
+      onClose={event => { if (!event.currentTarget.open) setPreviewId(undefined); }}
+      onDismiss={closePreview}
+    >
+      <header className={styles.previewBar}>
+        <Mail size={18} aria-hidden="true" />
+        <h2 id={previewTitleId}>{t("Email preview", "邮件预览", "メールのプレビュー")}</h2>
+        <button type="button" className="om-button om-button-ghost" onClick={closePreview}>
+          <X size={16} aria-hidden="true" />
+          {t("Close", "关闭", "閉じる")}
+        </button>
+      </header>
+      {previewId && (
+        <div className={styles.previewContent}>
+          <EmailSourcePreviewSheet key={previewId} emailId={previewId} embedded onBack={closePreview} />
+        </div>
+      )}
+    </DismissibleDialog>
   </>;
 }
