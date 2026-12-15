@@ -1,5 +1,9 @@
 # Albarque repository instructions
 
+## Git commit identity
+
+Always use `SYU8384` as the commit name and `62822461+SYU8384@users.noreply.github.com` as the commit email in this repository. Verify the author and committer identity before committing.
+
 ## Threat Model Maintenance
 
 When implementing or reviewing changes that affect security, read
