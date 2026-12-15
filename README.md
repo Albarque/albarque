@@ -14,6 +14,8 @@ npm run desktop:build
 npm run desktop:start
 ```
 
+To package an unpacked application for your current OS, run `npm run desktop:package` after the build. Find Albarque Open in `dist-desktop/`. Install updates by rebuilding from the desired revision. This build has no official release feed.
+
 Choose **Open workspace**. The source build defaults to a separate `Albarque-Open` profile. Use a fresh profile for testing. Avoid pointing this preview at an existing workspace.
 
 Mail providers require separate configuration. Google uses `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Microsoft uses `MICROSOFT_CLIENT_ID`. Supply your own provider registration through the local environment. Keep those values out of Git. Mail sync, sending and other connected features can contact external services.
