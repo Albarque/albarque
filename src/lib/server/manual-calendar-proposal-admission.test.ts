@@ -34,6 +34,7 @@ describe("already saved calendar proposals", () => {
     ["the same service at a different venue", { ...saved, title: "Haircut at Pine", location: "Pine hair salon" }],
     ["an all-day entry", { ...saved, allDay: true }],
     ["a substantially different time slot", { ...saved, endsAt: "2026-12-17T21:00:00+09:00" }],
+    ["an exact title with a different end", { ...saved, title: proposal.calendarItem.title, endsAt: "2026-12-17T21:00:00+09:00" }],
   ] as const)("keeps %s separate", (_label, other) => {
     expect(calendarAlreadyContains([other], proposal.calendarItem)).toBe(false);
     expect(matchesExistingCalendarItem(proposal, [other])).toBe(false);

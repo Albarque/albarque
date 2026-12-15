@@ -25,9 +25,10 @@ export function sameProposedOccurrence(
   if (proposedLocation.size && savedLocation.size &&
       !includesAll(proposedLocation, savedLocation) && !includesAll(savedLocation, proposedLocation)) return false;
 
+  if (proposed.endsAt && saved.endsAt && Date.parse(proposed.endsAt) !== Date.parse(saved.endsAt)) return false;
   const title = calendarTitle(proposed.title);
   if (title && title === calendarTitle(saved.title)) return true;
-  if (proposed.allDay || (proposed.endsAt && saved.endsAt && Date.parse(proposed.endsAt) !== Date.parse(saved.endsAt))) return false;
+  if (proposed.allDay) return false;
 
   const proposedTitle = words(proposed.title);
   const savedTitle = words(saved.title);

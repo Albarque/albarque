@@ -12,6 +12,7 @@ export type TodayGoogleCalendarEvent = {
   location?: string;
   description?: string;
   htmlLink?: string;
+  icalUid?: string;
   albarqueEvent: boolean;
 };
 export type TodayCalendarEvent = {
