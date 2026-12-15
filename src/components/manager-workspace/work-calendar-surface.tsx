@@ -3,6 +3,7 @@ import { WorkspacePageHeader } from "./page-header";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { localizedCopy } from "@/lib/preferences";
 import { ChevronLeft, ChevronRight, MapPin, Plus, X } from "lucide-react";
+import { CalendarSuggestionAction } from "@/components/today/RecordSuggestionAction";
 import { CalendarChat } from "./CalendarChat";
 import { CalendarColorSchemePanel } from "./calendar-color-scheme-panel";
 import { CalendarLayerMarks, CalendarLayerPreview, CalendarLayerToggles, useCalendarLayers, type CalendarLayerMark } from "./calendar-extension-layers";
@@ -418,6 +419,7 @@ function GoogleCalendarEventDetail({ event, onClose, onSaved, locale, explanatio
     <p className="quiet">{formatEventDate(event, locale)}</p>
     {event.location ? <p className="quiet">{event.location}</p> : null}
     <div className="om-actions-row">
+      <CalendarSuggestionAction id={event.id} />
       {event.canEdit ? <button type="button" className="om-button om-button-primary" onClick={() => setEditing(true)}>{t("editor.editTitle")}</button> : null}
       {event.htmlLink ? <a className={`om-button ${event.canEdit ? "om-button-secondary" : "om-button-primary"}`} href={event.htmlLink} target="_blank" rel="noreferrer">{t("editInGoogle")}</a> : null}
       <button type="button" className="om-button om-button-secondary" onClick={onClose}>{t("close")}</button>

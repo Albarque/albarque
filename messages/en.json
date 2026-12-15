@@ -4722,6 +4722,38 @@
     "destination": "Suggested for “{title}”",
     "reviewAddition": "Review addition",
     "watchTitle": "Suggest automatically",
+    "calendarActions": "More event actions",
+    "askForSuggestion": "Ask {name} for a suggestion",
+    "pickItem": "Choose an item",
+    "reviewItems": "Review what {name} will see",
+    "searchItems": "Search email subjects and calendar titles",
+    "searchItemsButton": "Search",
+    "noMatchingItems": "No matching items.",
+    "reviewItemsButton": "{count, plural, one {Review excerpt} other {Review excerpts}}",
+    "recordSend": "Send to AI",
+    "recordConsent": "Your AI provider receives the selected excerpts only when you click Send to AI.",
+    "addItem": "Add an item",
+    "removeItem": "Remove",
+    "changeItems": "Change items",
+    "modeLabel": "Automatic suggestion mode",
+    "modeCustom": "Current setting: Custom",
+    "modeCustomize": "Customize",
+    "modeCancel": "Cancel",
+    "modeDisclosure": "{name} may automatically send titles and excerpts from {sources} to your AI provider. This can include private details and may cost money. Photos are excluded.",
+    "modes": {
+      "off": {
+        "title": "Off",
+        "hint": "No automatic checks."
+      },
+      "recommended": {
+        "title": "Recommended",
+        "hint": "Calendar, To-dos, and Projects."
+      },
+      "all": {
+        "title": "All sources",
+        "hint": "Also includes Email, Notes, Memory, and Files."
+      }
+    },
     "watchState": {
       "off": "Off",
       "active": "On",

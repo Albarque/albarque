@@ -4722,6 +4722,38 @@
     "destination": "建议更新「{title}」",
     "reviewAddition": "审阅追加内容",
     "watchTitle": "自动提供建议",
+    "calendarActions": "更多日程操作",
+    "askForSuggestion": "请 {name} 提供建议",
+    "pickItem": "选择项目",
+    "reviewItems": "查看 {name} 将看到的内容",
+    "searchItems": "搜索邮件主题和日程标题",
+    "searchItemsButton": "搜索",
+    "noMatchingItems": "没有匹配的项目。",
+    "reviewItemsButton": "核对摘录",
+    "recordSend": "发送给 AI",
+    "recordConsent": "点击「发送给 AI」后，所选摘录才会发送给 AI 服务商。",
+    "addItem": "添加项目",
+    "removeItem": "移除",
+    "changeItems": "更换项目",
+    "modeLabel": "自动建议模式",
+    "modeCustom": "当前设置：自定义",
+    "modeCustomize": "自定义",
+    "modeCancel": "取消",
+    "modeDisclosure": "{name} 可能会自动将{sources}中的标题和摘录发送给 AI 服务商，可能包含私人信息并产生费用。照片不会发送。",
+    "modes": {
+      "off": {
+        "title": "关闭",
+        "hint": "不自动检查。"
+      },
+      "recommended": {
+        "title": "推荐",
+        "hint": "日历、待办事项和项目。"
+      },
+      "all": {
+        "title": "所有来源",
+        "hint": "还包括邮件、笔记、记忆和文件。"
+      }
+    },
     "watchState": {
       "off": "已关闭",
       "active": "已开启",

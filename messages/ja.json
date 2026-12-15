@@ -4722,6 +4722,38 @@
     "destination": "「{title}」への提案",
     "reviewAddition": "追記案を確認",
     "watchTitle": "自動で提案する",
+    "calendarActions": "予定のその他の操作",
+    "askForSuggestion": "{name} に提案を依頼",
+    "pickItem": "項目を選ぶ",
+    "reviewItems": "{name} が参照する内容を確認",
+    "searchItems": "メールの件名や予定のタイトルを検索",
+    "searchItemsButton": "検索",
+    "noMatchingItems": "一致する項目はありません。",
+    "reviewItemsButton": "抜粋を確認",
+    "recordSend": "AI に送信",
+    "recordConsent": "「AI に送信」を押すと、選んだ抜粋が AI プロバイダーに送信されます。",
+    "addItem": "項目を追加",
+    "removeItem": "削除",
+    "changeItems": "項目を変更",
+    "modeLabel": "自動提案モード",
+    "modeCustom": "現在の設定：カスタム",
+    "modeCustomize": "カスタマイズ",
+    "modeCancel": "キャンセル",
+    "modeDisclosure": "{name} は、{sources}のタイトルと抜粋を AI プロバイダーへ自動送信する場合があります。個人情報を含む可能性があり、料金がかかることがあります。写真は送信されません。",
+    "modes": {
+      "off": {
+        "title": "オフ",
+        "hint": "自動確認を行いません。"
+      },
+      "recommended": {
+        "title": "おすすめ",
+        "hint": "カレンダー、To-do、プロジェクト。"
+      },
+      "all": {
+        "title": "すべての参照元",
+        "hint": "メール、ノート、メモリ、ファイルも含みます。"
+      }
+    },
     "watchState": {
       "off": "オフ",
       "active": "オン",
