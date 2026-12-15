@@ -1,0 +1,10 @@
+.root { margin: 0 0 12px; min-width: 0; }
+.heading h2 { font-size: 13px; margin: 0 0 8px; }
+.options { display: flex; flex-wrap: wrap; gap: 8px; }
+.queue { display: inline-flex; align-items: center; min-height: 36px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; font: inherit; text-align: left; }
+.queue:hover { background: var(--panel-soft); }
+.queue[aria-pressed=true] { border-color: var(--green); background: var(--green-soft); }
+.queue:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.name { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+.name strong { color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .queue { min-height: 44px; } }

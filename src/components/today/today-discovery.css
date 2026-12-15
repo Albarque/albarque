@@ -1,0 +1,77 @@
+.om-discovery {
+  padding: clamp(14px, 3vw, 28px);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.om-discovery-inner {
+  max-width: 44rem;
+  margin-inline: auto;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.om-discovery :is(h3, h4, p, blockquote) { margin: 0; }
+.om-discovery-steps { display: flex; gap: 12px; flex-wrap: wrap; font-size: var(--text-sm); color: var(--muted); }
+.om-discovery-steps [aria-current] { color: var(--green); font-weight: 700; border-bottom: 2px solid currentColor; }
+.om-discovery-sources {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 6px;
+}
+.om-discovery label { cursor: pointer; display: flex; gap: 10px; align-items: baseline; padding: 6px; }
+.om-discovery input { flex: none; accent-color: var(--green); width: 16px; height: 16px; margin: 0; }
+.om-discovery-hint, .om-discovery article p, .om-discovery blockquote { font-size: var(--text-sm); color: var(--muted); }
+.om-discovery-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.om-discovery article, .om-discovery-result {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.om-discovery article:has(input:checked) { border-color: var(--green); }
+.om-discovery article p { padding: 4px 6px; white-space: pre-wrap; }
+.om-discovery-result { display: grid; gap: 10px; }
+.om-discovery-result > strong { color: var(--green); }
+.om-discovery blockquote { border-inline-start: 3px solid var(--line); padding-inline-start: 12px; }
+.om-discovery-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.om-discovery-actions .om-button { max-width: 100%; white-space: normal; height: auto; }
+.om-discovery-reset { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.om-discovery-reset p { flex: 1 1 15rem; }
+.om-discovery-reset .om-button { max-width: 100%; white-space: normal; height: auto; }
+.om-discovery-note .om-sheet.om-embedded-review {
+  position: static; inset: auto; width: 100%; max-width: none; height: auto; max-height: none; min-height: 0;
+  border: 0; margin: 0; box-shadow: none; background: var(--panel); color: var(--ink); animation: none;
+}
+.om-discovery-note .om-sheet-body { overflow: visible; padding: 8px 0; }
+.om-discovery-note .om-sheet-header, .om-discovery-note .om-sheet-footer { padding: 12px 0; flex-wrap: wrap; }
+.om-discovery-note .om-sheet-header h2 { overflow-wrap: anywhere; color: var(--ink); }
+.om-discovery-editor, .om-discovery-editor label { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.om-discovery-editor label { padding: 0; cursor: auto; }
+.om-discovery-editor .om-input { width: 100%; min-width: 0; height: auto; margin: 0; }
+.om-discovery-editor textarea { resize: vertical; min-height: 12rem; line-height: 1.5; }
+.om-discovery-editor summary { cursor: pointer; }
+.om-discovery-notice {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  width: 100%; gap: 8px 16px; padding: 14px 18px; margin: 0 0 14px; cursor: pointer;
+  border: 1px solid var(--line); border-inline-start: 3px solid var(--green); border-radius: 12px;
+  background: var(--panel); color: var(--ink); text-align: start; font: inherit; overflow-wrap: anywhere;
+}
+.om-discovery-notice strong { color: var(--green); font-size: var(--text-sm); }
+.om-discovery-notice:hover { border-color: var(--green); }
+.om-discovery-feedback summary { cursor: pointer; font-weight: 600; }
+.om-discovery-feedback details > * + * { margin-top: 12px; }
+.om-discovery-feedback .om-discovery-reset { border-top: 1px solid var(--line); padding-top: 10px; }
+.om-discovery-feedback button, .om-button.om-discovery-repeats { white-space: normal; height: auto; max-width: 100%; }
+.om-button.om-discovery-repeats { color: var(--muted); margin-bottom: 12px; }
+.om-discovery-reasons { min-width: 0; padding: 0; border: 0; }
+.om-discovery-reasons legend { padding: 0; font-weight: 600; }
+.om-discovery-later summary { cursor: pointer; color: var(--green); font-weight: 600; }
+.om-discovery-later > p { margin-top: 6px; }
+.om-discovery :is(.om-discovery-later, .om-discovery-reasons) button {
+  margin: 6px 8px 6px 0; max-width: 100%; height: auto; white-space: normal;
+}
+.om-discovery-reasons button[aria-pressed="true"] { background: var(--green); color: var(--panel); border-color: var(--green); }

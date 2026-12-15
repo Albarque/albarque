@@ -1,0 +1,127 @@
+.om-library { min-width: 0; }
+.om-library-tools, .om-library-status, .om-library-meta, .om-library-kind {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.om-library-tools select.om-input { width: auto; min-width: 0; max-width: 100%; }
+.om-library-search { position: relative; min-width: 0; flex: 1 1 16rem; }
+.om-library-search svg {
+  position: absolute;
+  inset-inline-start: .8rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.om-library-search input.om-input { width: 100%; padding-inline-start: 2.3rem; }
+.om-library-layout {
+  display: flex;
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 2px;
+}
+.om-library-layout button {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  background: transparent;
+  border-radius: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+.om-library-layout button[aria-pressed=true] { color: var(--green); background: var(--green-soft); }
+.om-library-status, .om-library-meta, .om-library-kind { font-size: .82rem; color: var(--muted); }
+.om-library-status { justify-content: space-between; margin-block: .9rem; }
+.om-library-status button { color: var(--green); background: none; border: 0; text-decoration: underline; cursor: pointer; }
+.om-library-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: .8rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.om-library-results li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.om-library-results a {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1;
+  gap: .65rem;
+  padding: 1rem;
+  border-radius: inherit;
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.om-library-results a[href]:is(:hover, :focus-visible) { border-color: var(--green); background: var(--panel-soft); }
+.om-library-kind { color: var(--green); gap: .35rem; font-weight: 600; }
+.om-library-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--muted);
+  line-height: 1.55;
+  font-size: .9rem;
+}
+.om-library-meta { margin-top: auto; gap: .25rem .75rem; }
+.om-library-results[data-layout=list] { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+.om-library-results[data-layout=list] a { flex-flow: row wrap; padding-block: .75rem; align-items: center; }
+.om-library-results[data-layout=list] strong { flex: 1 1 12rem; }
+.om-library-results[data-layout=list] .om-library-meta { margin-top: 0; }
+@media (max-width: 680px) {
+  .om-library-search { flex-basis: 100%; }
+  .om-library-tools select.om-input { flex: 1 1 40%; }
+  .om-library-results[data-layout=list] .om-library-meta { flex-basis: 100%; }
+}
+
+.om-library-actions, .om-library-views, .om-library-details form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+}
+.om-library-views { margin-bottom: .75rem; }
+.om-library-views .om-input { width: auto; max-width: 100%; margin-inline-start: auto; }
+.om-library-actions, .om-library-details {
+  border-top: 1px solid var(--line);
+  padding: .45rem .6rem;
+}
+.om-library-actions button, .om-library-views button, .om-library-details button, .om-library-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .4rem .5rem;
+  color: var(--muted);
+  font: inherit;
+  font-size: .84rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.om-library-views button { font-weight: 600; font-size: .93rem; }
+.om-library-tag { cursor: default; background: var(--panel-soft); padding: .1rem .35rem; }
+.om-library-actions button:last-child { margin-inline-start: auto; }
+.om-library :is(.om-library-views, .om-library-actions, .om-library-details) button:is(:hover,[aria-pressed=true],[aria-expanded=true]) {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.om-library-details form input { flex: 1; min-width: 8rem; }
+.om-library-details label { display: block; font-size: .84rem; margin: .5rem 0; }
+.om-library-details button { color: var(--green); }
+.om-library button:disabled { opacity: .55; cursor: default; }

@@ -1,0 +1,118 @@
+{
+  "name": "albarque",
+  "version": "0.2.1-source.0",
+  "description": "Local-first email, calendar, tasks and notes",
+  "author": "Albarque contributors",
+  "license": "AGPL-3.0-only",
+  "homepage": "https://albarque.com",
+  "main": "desktop/main.mjs",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "check:feature-registry": "node scripts/check-feature-registry.mjs",
+    "lint": "next lint",
+    "test": "vitest run",
+    "desktop:build": "node scripts/run-with-env.mjs ALBARQUE_DATABASE=local -- next build",
+    "desktop:start": "node scripts/run-with-env.mjs NODE_ENV=production -- electron ."
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-pgvector": "^0.1.1",
+    "@napi-rs/canvas": "0.1.80",
+    "@supabase/ssr": "^0.10.3",
+    "@supabase/supabase-js": "^2.106.1",
+    "@types/sanitize-html": "^2.16.1",
+    "@xyflow/react": "^12.11.5",
+    "cheerio": "1.2.0",
+    "electron-updater": "6.8.11",
+    "exceljs": "^4.4.0",
+    "fast-xml-parser": "^5.11.2",
+    "ical.js": "^2.2.1",
+    "imapflow": "^2.5.2",
+    "jszip": "^3.10.2",
+    "juice": "^12.1.1",
+    "lucide-react": "^0.468.0",
+    "mdast-util-from-markdown": "^2.0.3",
+    "minimatch": "file:packages/minimatch-compat",
+    "next": "^15.5.29",
+    "next-intl": "^4.13.0",
+    "nodemailer": "^10.0.14",
+    "postal-mime": "^2.7.4",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "resend": "^6.12.3",
+    "sanitize-html": "^2.17.7",
+    "saxes": "^6.0.0",
+    "sharp": "0.35.5",
+    "unpdf": "^1.8.1",
+    "web-push": "3.6.7"
+  },
+  "devDependencies": {
+    "@formatjs/icu-messageformat-parser": "^3.5.11",
+    "@playwright/test": "^1.60.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
+    "@testing-library/user-event": "^14.5.2",
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^22.10.2",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.0.1",
+    "@types/react-dom": "^19.0.2",
+    "@types/web-push": "3.6.4",
+    "ajv": "^6.15.0",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "eslint": "^9.39.4",
+    "eslint-config-next": "^15.5.29",
+    "jsdom": "^25.0.1",
+    "knip": "^6.24.0",
+    "playwright": "^1.60.0",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "minimatch": "$minimatch",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.10"
+    },
+    "readdir-glob": {
+      "minimatch": "11.0.10"
+    },
+    "@next/eslint-plugin-next": {
+      "fast-glob": "npm:tinyglobby@0.2.17"
+    },
+    "vite": "7.3.7",
+    "next": {
+      "postcss": "8.5.28"
+    },
+    "exceljs": {
+      "uuid": "11.1.1",
+      "unzipper": "^0.12.5"
+    },
+    "archiver-utils": {
+      "glob": {
+        ".": "14.0.7",
+        "minimatch": "11.0.10"
+      }
+    },
+    "rimraf": {
+      "glob": {
+        ".": "14.0.7",
+        "minimatch": "11.0.10"
+      }
+    },
+    "node-gyp": "13.2.0",
+    "tar": "8.1.6",
+    "@electron/asar": {
+      ".": "4.3.4",
+      "minimatch": "11.0.10"
+    },
+    "css-what": "8.1.0"
+  }
+}

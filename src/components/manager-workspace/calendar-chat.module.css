@@ -1,0 +1,13 @@
+.intake { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border: 0; background: transparent; }
+.content { display: flex; flex-direction: column; min-height: 0; }
+.conversation { overflow: auto; overscroll-behavior: contain; min-height: 0; max-height: 420px; }
+.intake :global(.om-calendar-welcome) h4 { font-size: 22px; letter-spacing: -.02em; }
+.intake :global(.om-calendar-intake-images) { padding: 10px 12px 0; }
+.intake :global(.om-calendar-intake-images) li { margin: 0; }
+.intake :global(.om-calendar-intake-images) svg { color: var(--muted); flex-shrink: 0; }
+.intake :global(.om-calendar-intake-draft) { padding: 12px; }
+.intake :global(.om-calendar-intake-edit) { overflow: auto; min-height: 0; }
+.intake :global(.om-calendar-intake-feedback) { flex-shrink: 0; font-size: var(--text-sm); }
+.intake :global(.om-calendar-message) { font-size: var(--text-sm); }
+.intake :global(.om-calendar-message.is-user) { border-radius: 9px 9px 2px 9px; }
+@media(max-height:650px) { .conversation { max-height: 230px; } }

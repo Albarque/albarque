@@ -1,0 +1,145 @@
+.manager-tab-workspace { display: flex; flex-direction: column; min-width: 0; height: 100%; min-height: 0; }
+.manager-tab-workspace > .manager-conversations-layout { flex: 1; }
+.manager-view-tabs { display: flex; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.manager-view-tabs a { padding: 8px 14px; border-radius: var(--radius-sm); color: var(--ink); text-decoration: none; }
+.manager-view-tabs a[aria-current] { color: var(--green); background: var(--panel-soft); font-weight: 650; }
+.manager-tasks-page, .manager-one-time-page { min-height: 0; overflow: auto; }
+.manager-one-time-page { padding: 12px; }
+.recurring-tasks-panel { max-width: 1280px; margin-inline: auto; padding: clamp(12px, 2vw, 32px); color: var(--ink); }
+.recurring-tasks-body { display: grid; gap: 16px; }
+.recurring-tasks-body :is(p, h2, h3, h4) { margin: 0; }
+.recurring-task-browser { display: grid; grid-template-columns: minmax(185px, 24%) minmax(0, 1fr); align-items: start; gap: clamp(16px, 3vw, 42px); }
+.recurring-task-rail, .recurring-schedules { min-width: 0; display: grid; gap: 12px; }
+.recurring-task-rail header, .recurring-task-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.recurring-task-rail h2 { font-size: var(--text-lg); }
+.recurring-task-new { justify-content: flex-start; gap: 8px; }
+.recurring-schedules button { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); text-align: start; overflow-wrap: anywhere; background: var(--panel); }
+.recurring-schedules button[aria-pressed=true] { color: var(--green); border-color: var(--green); background: color-mix(in srgb, var(--green) 8%, var(--panel)); box-shadow: inset 3px 0 var(--green); }
+.recurring-tasks-meta, .recurring-schedules small { color: var(--muted); font-size: var(--text-sm); }
+.recurring-tasks-error, .recurring-tasks-body .recurring-task-delete { color: var(--red); }
+.recurring-tasks-actions, .recurring-task-matches li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.finding-rank { color: var(--green); margin-inline-end: 8px; font-weight: 650; }
+.recurring-task-form, .recurring-task-days {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.recurring-task-form {
+  display: grid;
+  gap: 12px;
+  padding-block: 8px 2px;
+}
+.recurring-task-sources { display: grid; min-width: 0; padding: 0; margin: 0; border: 0; gap: 6px; }
+.recurring-task-sources legend { font-size: var(--text-sm); margin-bottom: 6px; }
+.recurring-task-sources > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 6px; }
+.recurring-task-source { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.recurring-task-source:has(input:checked) { border-color: var(--green); }
+.recurring-task-source input { accent-color: var(--green); }
+.recurring-task-sources p { margin: 0; }
+.recurring-task-composer-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr); gap: 20px; align-items: start; }
+.recurring-task-composer-fields, .recurring-task-example { display: grid; min-width: 0; gap: 12px; }
+.recurring-task-example { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-soft); overflow-wrap: anywhere; font-size: var(--text-sm); }
+.recurring-task-example > h3 { font-size: var(--text-md); }
+.recurring-run-immediately { display: inline-flex; gap: 7px; align-items: center; font-size: var(--text-sm); }
+.recurring-run-immediately input { accent-color: var(--green); }
+.recurring-run-report { white-space: pre-wrap; }
+.recurring-task-field textarea { resize: vertical; }
+.recurring-task-form > legend { padding: 0; color: var(--ink); font-weight: 650; }
+
+.recurring-task-field, .recurring-task-days > legend { color: var(--ink); font-size: var(--text-sm); }
+.recurring-task-field { display: grid; gap: 5px; min-width: 0; }
+.recurring-task-field :is(.om-input, .om-select) { width: 100%; min-width: 0; margin: 0; }
+.recurring-task-time { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
+
+.recurring-task-days > legend { padding: 0 0 5px; }
+.recurring-task-days > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.recurring-task-days label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 8px;
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.recurring-task-days input { margin: 0; accent-color: var(--green); }
+
+.recurring-task-item { display: grid; min-width: 0; gap: 14px; align-content: start; }
+.recurring-task-heading { align-items: flex-start; padding-block-end: 14px; border-bottom: 1px solid var(--line); }
+.recurring-task-heading h3 { font-size: clamp(19px, 2.1vw, 28px); margin-bottom: 6px; line-height: 1.2; }
+.recurring-task-heading > .recurring-tasks-actions { flex-shrink: 0; }
+.recurring-task-item :is(h3, a, p) { overflow-wrap: anywhere; }
+.recurring-task-options { position: relative; }
+.recurring-task-options > summary { display: grid; place-items: center; list-style: none; cursor: pointer; min-width: 36px; min-height: 36px; border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius-sm); }
+.recurring-task-options > summary::-webkit-details-marker { display: none; }
+.recurring-task-options > div { position: absolute; z-index: 2; inset-inline-end: 0; display: grid; padding: 5px; min-width: 100px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: 0 4px 12px #0001; }
+.recurring-run-bubble, .recurring-queued { min-width: 0; border: 1px solid var(--line); background: var(--panel); border-radius: 14px; }
+.recurring-queued { padding: 14px 18px; }
+.recurring-run-bubble[data-outcome=failed] { border-color: color-mix(in srgb, var(--red) 34%, var(--line)); }
+.recurring-run-failure { display: grid; justify-items: start; gap: 7px; padding: 0 clamp(12px, 2vw, 22px) 12px; }
+.recurring-run-toggle { width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; padding: 14px clamp(12px, 2vw, 22px); background: transparent; color: var(--ink); border: none; border-radius: inherit; text-align: start; cursor: pointer; }
+.recurring-run-toggle > svg:first-child { color: var(--green); }
+.recurring-run-bubble[data-outcome=failed] .recurring-run-toggle > svg:first-child { color: var(--red); }
+.recurring-run-toggle time { color: var(--muted); font-size: var(--text-sm); }
+.recurring-run-badge { padding: 2px 8px; border-radius: 12px; font-size: var(--text-xs, 12px); color: var(--green); background: color-mix(in srgb, var(--green) 9%, var(--panel)); }
+.recurring-chevron { margin-inline-start: auto; flex-shrink: 0; }
+.recurring-run-toggle[aria-expanded=true] .recurring-chevron { transform: rotate(180deg); }
+.recurring-run-content:not([hidden]) { display: grid; min-width: 0; gap: 14px; padding: 2px clamp(12px, 2vw, 22px) 16px; }
+.recurring-manager-label { display: flex; align-items: center; gap: 8px; }
+.recurring-manager-label > span { display: grid; place-items: center; width: 26px; height: 26px; color: white; background: var(--green); border-radius: 50%; }
+.recurring-task-item .recurring-task-matches { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 9px; }
+.recurring-task-item .recurring-task-matches li { min-width: 0; display: grid; padding: 12px; gap: 5px; }
+.recurring-task-item .recurring-task-matches li + li { border-top: 1px solid var(--line); }
+.recurring-task-item .recurring-task-matches a { color: var(--green); font-weight: 600; }
+.recurring-run-proposals h4 { font-size: var(--text-sm); margin-bottom: 7px; }
+.recurring-run-proposals > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.recurring-run-proposals .om-button { display: inline-flex; align-items: center; gap: 6px; text-align: start; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.recurring-run-proposals .om-button svg { flex-shrink: 0; }
+.recurring-run-messages { display: grid; gap: 12px; }
+.recurring-run-messages:empty { display: none; }
+.recurring-run-message { min-width: 0; max-width: 94%; justify-self: start; }
+.recurring-run-message > strong { font-size: var(--text-sm); }
+.recurring-run-message p { white-space: pre-wrap; }
+.recurring-run-message[data-role=user] { justify-self: end; padding: 8px 12px; background: color-mix(in srgb, var(--green) 9%, var(--panel)); border-radius: 12px 12px 3px 12px; }
+.recurring-run-draft { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.recurring-draft-toggle { display: flex; align-items: center; gap: 8px; text-align: start; background: transparent; border: 0; color: var(--green); cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.recurring-run-draft fieldset { min-width: 0; border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.recurring-run-draft label { display: grid; gap: 4px; font-size: var(--text-sm); }
+.recurring-run-draft :is(input, textarea) { min-width: 0; width: 100%; }
+.recurring-run-draft button[type=submit] { justify-self: start; }
+.recurring-run-composer { display: flex; align-items: flex-end; gap: 8px; padding: 6px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; }
+.recurring-run-composer:focus-within { outline: 2px solid var(--green); outline-offset: 1px; }
+.recurring-run-composer textarea { flex: 1; width: 100%; min-width: 0; resize: vertical; padding: 5px; border: 0; background: transparent; color: var(--ink); font: inherit; }
+.recurring-run-composer textarea:focus { outline: none; }
+.recurring-run-composer .om-button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; }
+@media (max-width: 740px) {
+  .recurring-task-browser, .recurring-task-composer-layout { grid-template-columns: minmax(0, 1fr); }
+  .recurring-task-rail { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .recurring-task-heading { flex-wrap: wrap; }
+  .recurring-run-composer textarea, .recurring-run-draft :is(input,textarea) { font-size: 16px; }
+  .recurring-run-composer .om-button, .recurring-task-options > summary { min-height: 44px; min-width: 44px; }
+}
+@media (max-width: 600px) {
+  .recurring-task-field :is(.om-input, .om-select) { min-height: 44px; font-size: 16px; }
+  .recurring-task-time { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+  .recurring-tasks-panel .recurring-tasks-actions .om-button,
+  .recurring-tasks-panel .recurring-task-days label { min-height: 44px; }
+  .recurring-task-days > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .recurring-task-days label { justify-content: center; padding-inline: 4px; }
+}
+
+@media (max-width: 360px) {
+  .recurring-task-time { grid-template-columns: minmax(0, 1fr); }
+}
+
+.recurring-task-matches q { display: block; padding-inline-start: 10px; border-inline-start: 2px solid var(--line); margin-block: 4px; }
+
+.recurring-task-references > button { justify-self: start; }
+.recurring-task-references ul { list-style: none; display: grid; gap: 4px; margin: 0; padding: 0; }
+.recurring-task-references li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.recurring-task-references a { min-width: 0; overflow-wrap: anywhere; }

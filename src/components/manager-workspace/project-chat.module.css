@@ -1,0 +1,26 @@
+.messages { overflow: auto; overscroll-behavior: contain; min-height: 0; padding: 18px; display: flex; flex-direction: column; gap: 18px; }
+.intro h3 { font-size: 22px; margin: 4px 0 8px; letter-spacing: -.02em; }
+.intro p { margin: 0 0 14px; color: var(--muted); }
+.intro small { color: var(--muted); }
+.suggestions { display: grid; gap: 7px; margin-top: 18px; }
+.suggestions button { text-align: start; font: inherit; font-size: var(--text-sm); color: var(--ink); background: var(--panel); padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.suggestions button:hover { background: var(--panel-soft); }
+.todaySuggestions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 8px; }
+.todaySuggestions button { text-align: start; font: inherit; font-size: var(--text-sm); color: var(--ink); background: var(--panel); padding: 7px 10px; min-height: 34px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.todaySuggestions button:hover { background: var(--panel-soft); }
+@media (hover: none), (pointer: coarse) { .todaySuggestions button { min-height: 44px; } }
+.user, .assistant { white-space: pre-wrap; overflow-wrap: anywhere; }
+.user { background: var(--panel-soft); padding: 11px 13px; border-radius: 9px 9px 2px 9px; margin-inline-start: 24px; }
+.user p, .assistant p { margin: 4px 0 0; }
+.user small, .assistant small { color: var(--muted); }
+.working { display: flex; gap: 8px; align-items: center; color: var(--muted); margin: 0; }
+.working svg { color: var(--green); }
+.receipt { white-space: pre-wrap; overflow-wrap: anywhere; border-inline-start: 2px solid var(--green); padding-inline-start: 10px; font-size: var(--text-sm); }
+.receipt p { margin: 0 0 8px; }
+.receipt button + button { margin-inline-start: 8px; }
+.unread { border-radius: 20px; padding-inline: 6px; background: var(--on-accent); color: var(--green); font-size: var(--text-xs); }
+.error { margin: 0 18px 12px; color: var(--red); font-size: var(--text-sm); }
+
+.noteHint { margin: 0 16px 10px; color: var(--muted); font-size: var(--text-xs); }
+
+.composerTools { flex-wrap: wrap; }

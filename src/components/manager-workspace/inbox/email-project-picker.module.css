@@ -1,0 +1,195 @@
+.control {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.control .trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 1.75rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.control .trigger .label {
+  overflow: hidden;
+  padding: 0;
+  background: transparent;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trigger svg,
+.option svg {
+  flex: none;
+}
+
+.control .trigger[data-linked="true"] {
+  background: var(--panel-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.control .trigger:hover,
+.control .trigger[aria-expanded="true"],
+.option:hover,
+.close:hover {
+  background: var(--panel-soft);
+  color: var(--ink);
+}
+
+.panel {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.375rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 12px 36px color-mix(in srgb, #000 18%, transparent);
+  font-size: 0.875rem;
+}
+
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.375rem 0 0.5rem;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0.25rem 0.375rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  color: var(--muted);
+}
+
+.search input {
+  min-width: 0;
+  width: 100%;
+  min-height: 2.125rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+
+.search:focus-within,
+.control .trigger:focus-visible,
+.panel button:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+
+.search input:focus {
+  outline: 0;
+}
+
+.choices {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.125rem;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.5rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.notice {
+  margin: 0;
+  padding: 0.5rem;
+  color: var(--muted);
+}
+
+.link + .link {
+  border-top: 1px solid var(--line);
+}
+
+.linkActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0 0.125rem 0.25rem;
+}
+
+.textAction {
+  min-height: 2rem;
+  padding: 0.25rem 0.375rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.textAction:hover {
+  background: var(--panel-soft);
+}
+
+.textAction[data-danger] {
+  color: var(--red);
+}
+
+.panel button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+@media (pointer: coarse) {
+  .control .trigger,
+  .panel button,
+  .search input {
+    min-height: 2.75rem;
+  }
+}

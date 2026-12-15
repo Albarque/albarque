@@ -1,0 +1,144 @@
+.help {
+  max-inline-size: 55rem;
+}
+
+.header {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-inline: var(--space-3);
+  max-inline-size: 36rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+
+.search:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.search svg {
+  flex: none;
+}
+
+.searchLabel {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.search input {
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+
+.search input::placeholder {
+  color: var(--muted);
+}
+
+.categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+.categories button {
+  min-block-size: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.categories button[aria-pressed="true"] {
+  background: var(--green);
+  color: var(--on-accent);
+  border-color: var(--green);
+}
+
+.results {
+  margin-block: 0 var(--space-3);
+  color: var(--muted);
+}
+
+.guides {
+  border-block-start: 1px solid var(--line);
+}
+
+.guides:empty {
+  display: none;
+}
+
+.guide {
+  border-block-end: 1px solid var(--line);
+}
+
+.guide summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: 48px;
+  padding: var(--space-2);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide summary svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.guide[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.instructions {
+  max-inline-size: 68ch;
+  padding: 0 var(--space-2) var(--space-4);
+}
+
+.instructions p {
+  margin-block: 0 var(--space-2);
+  line-height: 1.6;
+}
+
+.instructions a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 40px;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.guide summary:focus-visible,
+.categories button:focus-visible,
+.instructions a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

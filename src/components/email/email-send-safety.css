@@ -1,0 +1,4 @@
+.om-email-send-queue { position:fixed; z-index:calc(var(--z-drawer,200) + 8); right:16px; bottom:16px; box-sizing:border-box; width:min(420px,calc(100vw - 32px)); max-height:45dvh; overflow:auto; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--panel,#fff); color:var(--ink); box-shadow:0 4px 20px #0002; }
+.om-email-send-queue > div + div { border-top:1px solid var(--border); margin-top:8px; padding-top:8px; }
+.om-email-send-queue p { margin:0 0 8px; overflow-wrap:anywhere; }
+.om-email-send-queue button { min-height:44px; padding:8px 12px; margin-right:8px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:inherit; cursor:pointer; }

@@ -1,0 +1,702 @@
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-13",
+      "title": {
+        "en": "Diary and Alba",
+        "zh-CN": "日记与 Alba",
+        "ja": "日記と Alba"
+      },
+      "highlights": [
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Diary: an official extension for a few lines, a drawing or some photos each day, on pages that look good, with month, year-in-pixels and timeline views, On this day, and an optional layer on the Calendar.",
+            "zh-CN": "日记：官方扩展，每天写几句、画一画或放几张照片，页面好看；有月视图、年度心情、时间线、“那年今日”，还能选择在日历上显示。",
+            "ja": "日記：毎日数行、絵、写真を残せる公式拡張機能。きれいなページで、月表示、1年のピクセル、タイムライン、「あの日の今日」があり、カレンダーにも表示できます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Diary: an optional daily reminder at a time you pick, only on days you haven't written, and On this day also shows the same day a month and six months ago.",
+            "zh-CN": "日记：可选的每日提醒，时间由你定，只在当天还没写时提醒；“那年今日”也会显示一个月前和半年前的同一天。",
+            "ja": "日記：好きな時刻に毎日のリマインダーを設定でき（まだ書いていない日だけ通知）、「あの日の今日」に1か月前と半年前の同じ日も表示されます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Alba can help with your diary if you turn it on: it links the people and places you mention, suggests calendar events for to-dos you write, and can write a short evening entry from your calendar for you to keep or discard. Any entry can be private from Alba.",
+            "zh-CN": "开启后，Alba 可以帮你写日记：关联你提到的人和地点，为你写下的待办建议日历事件，还能根据日历写一小段晚间日记，由你保留或丢弃。任何一篇都可以设为不让 Alba 读。",
+            "ja": "オンにすると Alba が日記を手伝います。書いた人や場所をリンクし、やることからカレンダーの予定を提案し、カレンダーから短い夜の日記を書きます（残すか捨てるかはあなた次第）。どの日記も Alba に非公開にできます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Add photos to an entry from Google Photos, by pasting or by dragging them in, and lock the diary with a PIN.",
+            "zh-CN": "可以从 Google 相册、粘贴或拖入的方式给日记添加照片，并用 PIN 给日记上锁。",
+            "ja": "Google フォトから、または貼り付けやドラッグで写真を追加でき、日記を PIN でロックできます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Diary: a Trends view with mood and energy by week and weekday, written on your computer, and optional weekly and yearly recaps from Alba with a few of your photos.",
+            "zh-CN": "日记：新增“趋势”视图，按周和星期显示心情与精力，全部在本机计算；Alba 还可以写每周和年度回顾，配上几张你的照片（可关闭）。",
+            "ja": "日記：週ごと・曜日ごとの気分と元気を見られる「傾向」ビュー（計算はすべてこのパソコン内）と、写真を添えた Alba の毎週・毎年のふりかえり（オフにできます）を追加しました。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Diary: make a book of a year or any dates, in each page's own look, with a cover and month headings. Save it as a PDF in the desktop app, or print it.",
+            "zh-CN": "日记：把一整年或任意日期的日记做成一本书，保留每页原本的样子，带封面和月份标题。可在桌面版存为 PDF，或直接打印。",
+            "ja": "日記：1年分や好きな期間の日記を、各ページの見た目のまま表紙と月見出し付きの本にできます。デスクトップ版では PDF で保存でき、印刷もできます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Diary: speak an entry and your AI provider writes it down (OpenAI, Google, Groq or Mistral); the recording isn't kept. Trends also shows a map of the places in your entries, on OpenStreetMap.",
+            "zh-CN": "日记：说出日记，由你的 AI 服务商转成文字（OpenAI、Google、Groq 或 Mistral），录音不会保存。“趋势”页还会把日记里的地点标在 OpenStreetMap 地图上。",
+            "ja": "日記：話した内容を AI プロバイダー（OpenAI、Google、Groq、Mistral）が文字にします。録音は保存されません。「傾向」タブでは日記の場所も OpenStreetMap の地図に表示します。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Alba connects personal memory, mail and the Knowledge library to suggest next steps in Today. Review the sources before approving changes, edit proposed calendar times, or dismiss a suggestion or set a reminder.",
+            "zh-CN": "Alba 将个人记忆、邮件和知识库关联起来，在「今日」建议下一步。你可以查看来源后再批准更改、修改建议的日程时间，也可以忽略建议或设置提醒。",
+            "ja": "Alba が個人メモリー、メール、ナレッジライブラリをつなぎ、「今日」で次の行動を提案します。根拠を確認してから変更を承認し、予定の時刻を編集したり、提案を閉じたり、リマインダーを設定したりできます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "The Knowledge library organizes notes, files and editable creations. Discuss a note with Alba, review suggested edits, and link actions and follow-ups.",
+            "zh-CN": "知识库集中管理笔记、文件和可编辑的创作。你可以与 Alba 讨论笔记、审核建议的修改，并关联行动和后续事项。",
+            "ja": "ナレッジライブラリでノート、ファイル、編集可能な成果物を整理できます。Alba とノートについて話し、編集案を確認し、アクションやフォローアップを関連付けられます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Desktop AI settings detect Ollama and LM Studio, guide first-time Ollama installation, and verify your selected model before switching.",
+            "zh-CN": "桌面版 AI 设置可检测 Ollama 和 LM Studio，引导首次安装 Ollama，并在切换前验证所选模型。",
+            "ja": "デスクトップ版の AI 設定で Ollama と LM Studio を検出し、Ollama の初回インストールを案内します。切り替える前に選択したモデルを確認します。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Describe an email category in plain language and preview matches on recent messages. Related conversations appear in a menu in the reader, with optional AI topic matching on accounts that allow it.",
+            "zh-CN": "用自然语言描述邮件类别，并在近期邮件中预览匹配结果。阅读器的菜单会显示相关会话；允许 AI 的账号可使用 AI 匹配主题。",
+            "ja": "メールのカテゴリを自然な言葉で説明し、最近のメールで振り分け結果をプレビューできます。関連するスレッドはメール閲覧画面のメニューに表示され、AI を許可したアカウントでは話題による照合も使えます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Mail triage keeps outstanding requests open and distinguishes important outcomes from routine thread closure. Needs action and For review are separate status choices.",
+            "zh-CN": "邮件分拣会保留尚未处理的请求，并区分重要结果和普通的会话结束通知。「需要行动」和「待审核」可分别选择。",
+            "ja": "メールの仕分けでは未対応の依頼を残し、重要な結果と通常のやり取りの終了を区別します。「対応が必要」と「要確認」は個別に選べます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Set a multiline signature for each mail account and choose whether to include it in each message. Compose closes when mail is queued, and Undo reopens the saved draft.",
+            "zh-CN": "可为每个邮箱账号设置多行签名，并逐封选择是否添加。邮件进入发送队列后，撰写窗口会关闭；撤销发送会重新打开已保存的草稿。",
+            "ja": "メールアカウントごとに複数行の署名を設定し、メールごとに署名の有無を選べます。送信待ちになると作成画面が閉じ、送信を取り消すと保存した下書きが再び開きます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "The Add account dialog makes automatic AI assistance opt-in. Gmail shows recent-mail sorting progress through the initial import and reports the final count.",
+            "zh-CN": "添加邮箱账号时，可自行选择是否开启自动 AI 辅助。Gmail 首次导入期间会显示近期邮件的分拣进度，完成后显示总数。",
+            "ja": "メールアカウントの追加時に、自動 AI アシストを使うか選べます。Gmail の初回取り込み中は最近のメールの仕分け状況が表示され、完了時に件数を確認できます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Search, sort and remove remote-image exceptions in Mail accounts settings, or restore the default for a sender from the message reader.",
+            "zh-CN": "在邮箱账号设置中搜索、排序和移除远程图片例外，也可以直接在邮件阅读器中恢复某位发件人的默认设置。",
+            "ja": "メールアカウント設定で外部画像の例外を検索、並べ替え、削除できます。メール閲覧画面から差出人の設定を既定に戻すこともできます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Extension install screens summarize permissions and keep actions visible. Calendar events and tasks are easier to read in dark mode.",
+            "zh-CN": "扩展安装界面会概述权限，并让操作按钮保持可见。深色模式下的日程和任务也更易阅读。",
+            "ja": "拡張機能のインストール画面では権限の概要と操作ボタンが見やすくなりました。ダークモードではカレンダーの予定やタスクが読みやすくなりました。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Calendar cancellations for one occurrence preserve the rest of the series. Albarque checks the reviewed invitation before applying an RSVP and respects your Google Calendar sync preference.",
+            "zh-CN": "取消重复日程的某一次时，其余日程会保留。Albarque 会在提交出席回复前核对已审核的邀请，并遵循你的 Google 日历同步设置。",
+            "ja": "繰り返し予定の1回分がキャンセルされても、ほかの回は残ります。出欠の回答を反映する前に確認済みの招待を照合し、Google カレンダーの同期設定に従います。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Mail sync and send recover more reliably from stalled connections. Albarque handles large messages and attachments more predictably, encrypts saved draft revisions, and asks you to confirm new contact addresses and every recipient before sending from Alba chat.",
+            "zh-CN": "邮件同步和发送遇到连接卡顿时更容易恢复。Albarque 改进了大型邮件和附件的处理，加密保存的草稿修订记录，并要求确认新增的联系人邮箱地址以及通过 Alba 聊天发送时的每位收件人。",
+            "ja": "接続が停止したときにメールの同期や送信が復旧しやすくなりました。大きなメールや添付ファイルの処理を改善し、保存した下書きの履歴を暗号化しました。連絡先への新しいメールアドレスの追加や、Alba チャットからの送信先は確認が必要です。"
+          }
+        },
+        {
+          "kind": "security",
+          "text": {
+            "en": "Privacy and approval checks are stronger across Alba, Calendar and extensions, including private events, locked content, mailbox AI preferences and changes proposed in chat.",
+            "zh-CN": "Alba、日历和扩展加强了隐私和审批检查，涵盖私人日程、已锁定内容、邮箱 AI 偏好以及聊天中提出的更改。",
+            "ja": "Alba、カレンダー、拡張機能のプライバシーと承認の確認を強化しました。非公開の予定、ロック中の内容、メールの AI 設定、チャットで提案された変更が対象です。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.10",
+      "date": "2026-12-12",
+      "title": {
+        "en": "Windows auto-update fix",
+        "zh-CN": "Windows 自动更新修复",
+        "ja": "Windows 自動更新の修正"
+      },
+      "highlights": [
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Windows updates now detect a single Albarque process that is still closing before replacing the old app files.",
+            "zh-CN": "Windows 更新现在能检测到仍在退出的单个 Albarque 进程，然后再替换旧版应用文件。",
+            "ja": "Windows の更新で、終了処理中の Albarque プロセスが1つだけ残っている場合も検出してから、旧バージョンのアプリファイルを置き換えるようにしました。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.9",
+      "date": "2026-12-12",
+      "title": {
+        "en": "Inbox rules and Help guides",
+        "zh-CN": "收件箱规则与帮助指南",
+        "ja": "受信トレイのルールとヘルプ"
+      },
+      "highlights": [
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Search Settings → Help for guides to mail, Alba, projects, calendar, knowledge and desktop settings in English, Japanese or Simplified Chinese.",
+            "zh-CN": "在设置 → 帮助中搜索邮件、Alba、项目、日历、知识库和桌面设置指南，支持英语、日语和简体中文。",
+            "ja": "設定 → ヘルプで、メール、Alba、プロジェクト、カレンダー、ナレッジ、デスクトップ設定のガイドを英語、日本語、簡体字中国語で検索できます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Review suggested Inbox rules for recurring notifications before enabling them for a specific mailbox. Routine GitHub updates can reuse a prior summary while keeping outstanding review requests visible.",
+            "zh-CN": "启用前可审核收件箱为常规通知建议的规则，并限定到指定邮箱。GitHub 常规更新可复用先前摘要，同时保留待处理的审查请求。",
+            "ja": "受信トレイの定型通知ルールの提案を確認し、対象メールボックスに適用できます。GitHubの定型通知では、未対応のレビュー依頼を表示したまま以前の要約を再利用できます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Choose which newsletters Alba reads with AI. Relationships can also suggest people based on the mail you send.",
+            "zh-CN": "选择由 Alba 用 AI 阅读的订阅邮件。关系页面也可根据你发送的邮件推荐联系人。",
+            "ja": "AlbaがAIで読むニュースレターを選べます。関係者画面には送信メールに基づく人物の候補が表示されます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Expense book suggests categories, supports tags within categories, and offers Sort with Alba for uncategorized spending.",
+            "zh-CN": "记账本会建议分类，支持在分类中使用标签，并可让 Alba 整理未分类的支出。",
+            "ja": "家計簿では分類の候補と分類内のタグが使え、未分類の支出をAlbaで整理できます。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Google Calendar events show their actual start and end times. Bulk-mail triage no longer stalls the Updates queue, and category setup avoids repeating the same clarification.",
+            "zh-CN": "Google 日历事件显示实际的开始和结束时间。批量邮件分类不会再阻塞动态队列，设置分类时也会避免重复询问。",
+            "ja": "Googleカレンダーの予定が実際の開始・終了時刻で表示されます。一斉送信メールの仕分けで更新処理が止まる問題や、分類設定で同じ確認を繰り返す問題を修正しました。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Today and new Alba chats open without the former Needs you summary.",
+            "zh-CN": "今天页面和新建 Alba 对话时不再显示原先的待处理摘要。",
+            "ja": "今日の画面とAlbaの新しいチャットで、従来の要対応サマリーの表示を終了しました。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Nutrition: save meals of several foods and log them in one tap, log yesterday's lunch (or any meal from the last week) again, and track water and exercise. The Report tab now shows average water and exercise minutes.",
+            "zh-CN": "营养记录：可以把多种食物保存为套餐并一键记录，把昨天的午餐（或近一周的任意一餐）再记一次，还能记录喝水和运动。“报告”页新增平均饮水量和运动分钟数。",
+            "ja": "栄養記録：複数の食品を食事セットとして保存してワンタップで記録したり、昨日の昼食（または過去1週間の食事）をもう一度記録したり、水分と運動を記録したりできます。「レポート」に平均の水分量と運動時間が加わりました。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Nutrition has four tabs: Today, Report (now with weight and exercise charts), Foods, and Goals & weight, where you log weigh-ins. Goals show the same ranges as Today, and Today adds exercise over the last 7 days.",
+            "zh-CN": "营养记录改为四个页签：今天、报告（新增体重和运动图表）、食物，以及“目标与体重”（在这里记录体重）。目标页显示与“今天”相同的范围，“今天”也会显示最近 7 天的运动。",
+            "ja": "栄養記録のタブを4つにまとめました：今日、レポート（体重と運動のグラフを追加）、食品、「目標と体重」（体重はここで記録）。目標は「今日」と同じ範囲で表示し、「今日」に過去7日間の運動も表示します。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Expense book: mark entries as income or a transfer, so salary, Suica or PayPay top-ups and card payments stay out of your spending, and split a cost with others so only your share counts.",
+            "zh-CN": "记账本：可以把记录标为收入或转账，工资、Suica 或 PayPay 充值、信用卡还款都不再算作支出；还能与他人分摊费用，只计入你自己的部分。",
+            "ja": "家計簿：記録を収入や振替にでき、給料、Suica や PayPay へのチャージ、カードの引き落としは支出に入りません。割り勘にすると自分の分だけが数えられます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Expense book: a Cards & senders tab with your spending per card, account and email sender, and suggested card, bank and subscription senders to tick, found from senders and subjects without AI.",
+            "zh-CN": "记账本：新增“卡与发件人”页，按卡、账户和邮件发件人查看支出；还会推荐信用卡、银行和订阅的发件人供你勾选，只根据发件人和主题查找，不使用 AI。",
+            "ja": "家計簿：「カードと送信元」タブで、カード・口座・メールの送信元ごとの支出を確認できます。カード、銀行、サブスクの送信元を、送信元と件名だけから AI を使わずに探し、チェックするだけで追加できます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Expense book asks for your currency first, and warns you, on the page and with a notification, when a category reaches 80% of its limit.",
+            "zh-CN": "记账本会先询问你使用的货币；某个类别用到上限的 80% 时，会在页面上和通知里提醒你。",
+            "ja": "家計簿は最初に通貨を確認し、カテゴリが上限の 80% に達するとページと通知でお知らせします。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.8",
+      "date": "2026-12-11",
+      "title": {
+        "en": "Recurring bills",
+        "zh-CN": "定期账单",
+        "ja": "定期的な支払い"
+      },
+      "highlights": [
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Expense book: Recurring bills keeps your subscriptions and regular payments with their next date and can remind you before one is due. It suggests trials and renewals from the senders you chose and links to the official cancellation page for known services. Expected payments stay out of your spending totals.",
+            "zh-CN": "记账本：新增“定期账单”，记录订阅和固定付款及其下次日期，并可在到期前提醒你。它会根据你选择的发件人提示试用和续订，并为常见服务附上官方取消页面。预计付款不计入支出合计。",
+            "ja": "家計簿：「定期的な支払い」でサブスクや毎月の支払いと次回の日付を管理し、期日前に通知できます。選んだ送信者のメールから無料体験や更新を提案し、主なサービスは公式の解約ページを案内します。予定の支払いは支出の合計に含まれません。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Right-click a category to hide it from the Inbox; it moves to a Hidden group in the sidebar. Double-click a category to see only its mail, and Back returns to what you had picked.",
+            "zh-CN": "右键点击分类可将其从收件箱隐藏，它会移到侧边栏的“已隐藏”分组。双击分类可只看该分类的邮件，点“返回”回到之前的选择。",
+            "ja": "カテゴリを右クリックすると受信トレイから非表示にでき、サイドバーの「非表示」グループに移ります。カテゴリをダブルクリックするとそのメールだけを表示し、「戻る」で前の選択に戻ります。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Alba can look up your Relationships, organizations included, when you mention someone in chat, even indirectly, such as \"my supervisor\".",
+            "zh-CN": "在聊天中提到某人时（哪怕是间接的，比如“我的导师”），Alba 会查阅你的人际关系，包括机构。",
+            "ja": "チャットで誰かに触れると（「指導教員」のような間接的な言い方でも）、Alba が組織を含む人間関係を参照します。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "When an update has downloaded, a notice at the top of Albarque says so, with a Restart now button. Otherwise it still installs the next time you quit.",
+            "zh-CN": "更新下载完成后，Albarque 顶部会显示提示，并提供“立即重启”按钮。如果不重启，更新仍会在下次退出时安装。",
+            "ja": "アップデートのダウンロードが終わると、Albarque の上部にお知らせと「今すぐ再起動」ボタンが表示されます。再起動しなくても、次に終了したときにインストールされます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "A small window shows while Albarque starts and while it installs an update, so it no longer looks like nothing is happening.",
+            "zh-CN": "Albarque 启动时和安装更新时会显示一个小窗口，不会再看起来毫无反应。",
+            "ja": "Albarque の起動中とアップデートのインストール中に小さなウィンドウが表示され、何も起きていないように見えなくなりました。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "When the same person or organization is suggested both for Memory and for Relationships, answering one settles the other.",
+            "zh-CN": "同一个人或机构同时被建议加入记忆和人际关系时，处理其中一个，另一个也会一并处理。",
+            "ja": "同じ人や組織がメモリと人間関係の両方に提案されたとき、片方に答えればもう片方も片付きます。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "The Inbox and the email editor now show Chinese and Japanese throughout, and the Inbox mailbox picker no longer wraps onto three lines on a phone.",
+            "zh-CN": "收件箱和写邮件窗口现已全部显示中文或日文；在手机上，收件箱的邮箱选择器也不会再挤成三行。",
+            "ja": "受信トレイとメール作成画面がすべて中国語・日本語で表示されるようになり、スマートフォンで受信トレイの切り替えボタンが3行に折り返される問題も直りました。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Memory suggestions from your notes run in the desktop app again, pictures no longer log cache errors, and leftover features from the hosted version that never worked on the desktop were removed.",
+            "zh-CN": "根据笔记生成的记忆建议在桌面版中重新运行；显示图片时不再记录缓存错误；并移除了托管版遗留、在桌面版从未生效的功能。",
+            "ja": "ノートからのメモリ提案がデスクトップ版で再び動くようになり、画像表示時のキャッシュエラーも出なくなりました。ホスト版の名残でデスクトップでは動かなかった機能は削除しました。"
+          }
+        },
+        {
+          "kind": "security",
+          "text": {
+            "en": "Encrypted secrets and content are only accepted with a full-length authentication tag.",
+            "zh-CN": "加密的密钥和内容只接受完整长度的认证标签。",
+            "ja": "暗号化された秘密情報とコンテンツは、完全な長さの認証タグがある場合のみ受け付けます。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.7",
+      "date": "2026-12-10",
+      "title": {
+        "en": "AI that keeps working",
+        "zh-CN": "持续工作的 AI",
+        "ja": "止まらない AI"
+      },
+      "highlights": [
+        {
+          "kind": "fix",
+          "text": {
+            "en": "AI now reads and sorts your mail once a provider is connected. Before, every email was sorted by the built-in checks, so the conversation graph, the Relationships timeline and project summaries stayed empty. Mail that was waiting is read now.",
+            "zh-CN": "连接 AI 服务后，AI 现在会阅读并分拣你的邮件。此前所有邮件都只由内置检查分拣，所以邮件关系图、关系时间线和项目摘要一直是空的。之前等待中的邮件现在会被阅读。",
+            "ja": "AI プロバイダーを接続すると、AI がメールを読んで振り分けるようになりました。これまではすべて組み込みのチェックで振り分けられていたため、メールの関係図、関係者のタイムライン、プロジェクトの要約が空のままでした。待機中だったメールも読まれます。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Summaries of your conversations run again, and mail that waited while your AI provider was busy or down is sorted once it is back.",
+            "zh-CN": "对话摘要恢复运行；AI 服务繁忙或中断期间等待的邮件，会在服务恢复后完成分拣。",
+            "ja": "会話の要約が再び作られるようになり、AI プロバイダーが混雑・停止していた間に待っていたメールも、復旧後に振り分けられます。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Updates is on, so Today shows what changed in your mail. Albarque learns your writing style from mail you send, and automatic contact updates work again.",
+            "zh-CN": "“动态”功能已开启，“今天”会显示邮件中的新变化。Albarque 会从你发送的邮件中学习你的写作风格，联系人自动更新也恢复正常。",
+            "ja": "「アップデート」がオンになり、「今日」にメールの変化が表示されます。送信したメールから文体を学習し、連絡先の自動更新も再び動きます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "While your AI provider asks you to wait or rejects your key, AI work waits for it instead of going ahead without AI.",
+            "zh-CN": "当 AI 服务要求等待或拒绝你的密钥时，AI 任务会等待，而不是在没有 AI 的情况下继续。",
+            "ja": "AI プロバイダーが待機を求めたりキーを拒否したりしている間、AI の処理は AI なしで進めずに待ちます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Settings > App shows whether background work is running and how much mail is waiting to be sorted.",
+            "zh-CN": "“设置 > 应用”会显示后台任务是否在运行，以及有多少邮件在等待分拣。",
+            "ja": "「設定 > アプリ」で、バックグラウンド処理が動いているか、振り分け待ちのメールが何通あるかを確認できます。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Dates in memory, Google Tasks and the briefing follow your computer's time zone instead of Tokyo time.",
+            "zh-CN": "记忆、Google Tasks 和简报中的日期改为使用电脑的时区，而不是东京时间。",
+            "ja": "メモリー、Google ToDo リスト、ブリーフィングの日付が、東京時間ではなくパソコンのタイムゾーンに従います。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Without AI you can add emails to a project; each shows its subject, and AI summarizes them later if you connect it.",
+            "zh-CN": "没有 AI 也能把邮件加入项目，时间线中显示邮件主题；之后连接 AI 时会为它们写摘要。",
+            "ja": "AI がなくてもメールをプロジェクトに追加でき、件名が表示されます。あとで AI を接続すると要約されます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Expense book: your own categories, a name for each expense, categories remembered for each shop, and a monthly report with advice from Alba.",
+            "zh-CN": "记账本：可自定义分类，每笔支出可以命名，按商家记住分类，并有附带 Alba 建议的月度报告。",
+            "ja": "家計簿：自分のカテゴリー、支出ごとの名前、お店ごとに覚えるカテゴリー、Alba のアドバイス付きの月次レポート。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Extensions, Feedback and Settings use the compact page header, the first-run summary on Today is one slim line, and the sidebar no longer shifts when you pick a mail status or category.",
+            "zh-CN": "扩展、反馈和设置使用紧凑的页面标题栏；“今天”的首次运行摘要缩为一行；选择邮件状态或分类时侧边栏不再跳动。",
+            "ja": "拡張機能、フィードバック、設定がコンパクトなページヘッダーになり、「今日」の初回の概要は 1 行に、メールのステータスやカテゴリーを選んでもサイドバーが動かなくなりました。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.6",
+      "date": "2026-12-10",
+      "title": {
+        "en": "A tidier page header",
+        "zh-CN": "更简洁的页面标题栏",
+        "ja": "すっきりしたページヘッダー"
+      },
+      "highlights": [
+        {
+          "kind": "change",
+          "text": {
+            "en": "Today, Alba, Projects, Calendar, Relationships and Knowledge share one compact header, with the page's tabs and buttons in the same row.",
+            "zh-CN": "“今天”“Alba”“项目”“日历”“关系”和“知识”页面现在使用同一个紧凑的标题栏，页面的标签和按钮都在同一行。",
+            "ja": "「今日」「Alba」「プロジェクト」「カレンダー」「関係者」「知識」の各ページで、同じコンパクトなヘッダーを使うようになりました。ページのタブとボタンも同じ行に並びます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Panels on Projects, Relationships and Knowledge fill the height of the window.",
+            "zh-CN": "“项目”“关系”和“知识”页面中的面板现在会填满窗口高度。",
+            "ja": "「プロジェクト」「関係者」「知識」のパネルがウィンドウの高さいっぱいに表示されるようになりました。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.5",
+      "date": "2026-12-10",
+      "title": {
+        "en": "Extensions, release notes, and an assistant called Alba",
+        "zh-CN": "扩展功能、更新日志，以及名为 Alba 的助手",
+        "ja": "拡張機能、リリースノート、アシスタント「Alba」"
+      },
+      "highlights": [
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Extensions: install Nutrition and Expense book from the store and pin them to the top bar. Nutrition logs meals from photos and labels and adjusts your targets to how your weight really changes. Expense book turns card and bank emails from senders you choose into expenses, with budgets and a forecast.",
+            "zh-CN": "扩展：可从商店安装“营养记录”和“记账本”，并固定到顶栏。“营养记录”可通过照片和营养标签记录饮食，并根据体重的实际变化调整目标。“记账本”会把你选定发件人的银行卡和银行邮件转成支出记录，并提供预算和预测。",
+            "ja": "拡張機能：ストアから「栄養記録」と「家計簿」をインストールし、上部バーに固定できます。「栄養記録」は写真や成分表示から食事を記録し、実際の体重の変化に合わせて目標を調整します。「家計簿」は、選んだ送信者からのカード・銀行のメールを支出として記録し、予算と見通しも表示します。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Rules can now keep mail out of a mail status or category.",
+            "zh-CN": "规则现在可以让邮件不进入某个邮件状态或分类。",
+            "ja": "ルールで、メールを特定のステータスやカテゴリに入れないようにできるようになりました。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "A bell in the top bar opens the release notes for this version and every earlier one. After an update, they open on their own the first time you start Albarque.",
+            "zh-CN": "顶栏新增铃铛按钮，可查看当前版本及以往所有版本的更新日志。更新后首次打开 Albarque 时，更新日志会自动弹出。",
+            "ja": "上部バーのベルから、このバージョンと過去のすべてのバージョンのリリースノートを開けます。アップデート後に初めて Albarque を起動すると、自動で表示されます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "The Mail status and Categories lists in the sidebar can show several at once. Right-click an entry to hide it from the sidebar or leave it out of the Inbox.",
+            "zh-CN": "侧栏中的“邮件状态”和“分类”现在可以同时选择多个。右键点击某一项，可以在侧栏中隐藏它，或让它不在收件箱中显示。",
+            "ja": "サイドバーの「メールのステータス」と「カテゴリ」で、複数を同時に表示できるようになりました。項目を右クリックすると、サイドバーに表示しない、または受信トレイに表示しないように設定できます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "The assistant is now called Alba.",
+            "zh-CN": "助手现在叫 Alba。",
+            "ja": "アシスタントの名前が Alba になりました。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Drafts, Sent, Spam and your other mailboxes are in the sidebar.",
+            "zh-CN": "草稿、已发送、垃圾邮件等邮箱现在都在侧边栏中。",
+            "ja": "下書き、送信済み、迷惑メールなどのメールボックスがサイドバーに表示されます。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "When Gmail refuses to renew a sign-in, the account panel says why and asks you to reconnect, instead of showing an unexpected error.",
+            "zh-CN": "当 Gmail 拒绝续期登录时，账户面板会说明原因并提示你重新连接，而不再只显示“意外错误”。",
+            "ja": "Gmail がサインインの更新を拒否したとき、「予期しないエラー」ではなく、アカウントパネルに理由と再接続の案内が表示されるようになりました。"
+          }
+        },
+        {
+          "kind": "security",
+          "text": {
+            "en": "Security improvements for desktop updates and private mail.",
+            "zh-CN": "加强了桌面版更新和私人邮件的安全性。",
+            "ja": "デスクトップ版のアップデートと個人のメールに関するセキュリティを強化しました。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.4",
+      "date": "2026-12-09",
+      "title": {
+        "en": "Update channels and a new layout",
+        "zh-CN": "更新通道与新布局",
+        "ja": "アップデートチャネルと新しいレイアウト"
+      },
+      "highlights": [
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Choose the Stable, Preview or Dev update channel in Settings > Desktop app.",
+            "zh-CN": "可在“设置 > 桌面应用”中选择稳定版、预览版或开发版更新通道。",
+            "ja": "「設定 > デスクトップアプリ」で、安定版・プレビュー版・開発版のアップデートチャネルを選べます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "The Windows taskbar icon shows how many emails need you.",
+            "zh-CN": "Windows 任务栏图标会显示需要你处理的邮件数量。",
+            "ja": "Windows のタスクバーのアイコンに、対応が必要なメールの数が表示されます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Pages moved to the top bar, so the sidebar is all mail. Mail folders are named by where they come from, and you can hide them or delete them in the mailbox.",
+            "zh-CN": "各页面移到了顶栏，侧边栏专门用于邮件。邮件文件夹按来源命名，你可以隐藏它们，或在邮箱中删除。",
+            "ja": "ページは上部バーに移り、サイドバーはメール専用になりました。メールフォルダは取得元ごとに名前が付き、非表示にしたり、メールボックス側で削除したりできます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Pick an AI provider from one searchable list. If the provider check fails, Albarque says why. OpenCode Go and OpenCode's free models are no longer offered.",
+            "zh-CN": "可在一个可搜索的列表中选择 AI 服务商；服务商检查失败时，Albarque 会说明原因。不再提供 OpenCode Go 及 OpenCode 的免费模型。",
+            "ja": "AI プロバイダーは検索できる一つのリストから選べます。プロバイダーの確認に失敗したときは理由が表示されます。OpenCode Go と OpenCode の無料モデルの提供は終了しました。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "When mail stops syncing, Albarque explains why and keeps a log you can share.",
+            "zh-CN": "邮件停止同步时，Albarque 会说明原因，并保留可供分享的日志。",
+            "ja": "メールの同期が止まったとき、Albarque が理由を説明し、共有できるログを残すようになりました。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.3",
+      "date": "2026-12-09",
+      "title": {
+        "en": "A model for each AI task",
+        "zh-CN": "为每项 AI 任务选择模型",
+        "ja": "AI タスクごとにモデルを選択"
+      },
+      "highlights": [
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Some AI tasks can use their own model. Each provider gets a recommended low-cost model, and model prices are shown.",
+            "zh-CN": "部分 AI 任务可以使用单独的模型。每个服务商都有推荐的低价模型，并显示模型价格。",
+            "ja": "一部の AI タスクで個別のモデルを使えるようになりました。プロバイダーごとにおすすめの低価格モデルがあり、モデルの料金も表示されます。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "Mail and calendar sign-in opens in your default browser.",
+            "zh-CN": "邮件和日历的登录会在你的默认浏览器中打开。",
+            "ja": "メールとカレンダーのサインインは、既定のブラウザで開くようになりました。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.2",
+      "date": "2026-12-09",
+      "title": {
+        "en": "A smarter inbox that works without AI",
+        "zh-CN": "不用 AI 也能用的智能收件箱",
+        "ja": "AI なしでも使える、賢くなった受信トレイ"
+      },
+      "highlights": [
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Direct questions and replies to you go to Needs action, and categories work, even without AI.",
+            "zh-CN": "即使不用 AI，直接向你提问和回复你的邮件也会进入“需要行动”，分类同样可用。",
+            "ja": "AI を使わなくても、あなた宛ての質問や返信は「アクションが必要」に入り、カテゴリも使えます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Make a rule from any email in its More menu, with conditions for sender domain, recipients, account, sender name and attachments, and exceptions.",
+            "zh-CN": "可在邮件的“更多”菜单中直接创建规则，条件包括发件人域名、收件人、账户、发件人名称和附件，还可以设置例外。",
+            "ja": "メールの「その他」メニューからルールを作成できます。送信者ドメイン、宛先、アカウント、送信者名、添付ファイルの条件と、例外を設定できます。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Albarque stays in step with your real mailbox, and you can browse its folders. Albarque is also available in Japanese.",
+            "zh-CN": "Albarque 会与你的真实邮箱保持同步，你也可以浏览其中的文件夹。Albarque 现已支持日语。",
+            "ja": "Albarque は実際のメールボックスと同期し、そのフォルダも閲覧できます。日本語にも対応しました。"
+          }
+        },
+        {
+          "kind": "change",
+          "text": {
+            "en": "The Inbox badge counts unread mail in Needs action and For review. Settings has a page on what works with and without AI.",
+            "zh-CN": "收件箱角标统计“需要行动”和“待查看”中的未读邮件。设置中新增页面，说明有无 AI 时各能使用哪些功能。",
+            "ja": "受信トレイのバッジは「アクションが必要」と「レビューが必要」の未読メールを数えます。設定に、AI あり・なしで使える機能をまとめたページを追加しました。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Fixes for mailbox actions, deleting mail for good, images and folders.",
+            "zh-CN": "修复了邮箱操作、永久删除邮件、图片和文件夹方面的问题。",
+            "ja": "メールボックスの操作、メールの完全削除、画像、フォルダに関する不具合を修正しました。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.1",
+      "date": "2026-12-07",
+      "title": {
+        "en": "Albarque's first release",
+        "zh-CN": "Albarque 首个版本",
+        "ja": "Albarque 最初のリリース"
+      },
+      "highlights": [
+        {
+          "kind": "feature",
+          "text": {
+            "en": "Albarque runs on your computer. Your mail, calendar and notes stay in a database on your own machine, and you can bring your own AI provider or use Albarque without AI.",
+            "zh-CN": "Albarque 在你的电脑上运行。邮件、日历和笔记都保存在你本机的数据库中；你可以使用自己的 AI 服务商，也可以不用 AI。",
+            "ja": "Albarque はあなたのパソコンで動きます。メール、カレンダー、メモは自分のパソコン上のデータベースに保存され、自分の AI プロバイダーを使うことも、AI なしで使うこともできます。"
+          }
+        }
+      ]
+    }
+  ]
+}

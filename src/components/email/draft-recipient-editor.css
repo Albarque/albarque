@@ -1,0 +1,9 @@
+.email-draft-recipient-editor { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.email-draft-recipient-editor .om-recipient-field { min-width: 0; }
+.email-draft-recipient-editor .om-recipient-control { min-width: 0; flex-wrap: wrap; }
+.email-draft-recipient-editor .om-recipient-control input { flex: 1 1 150px; min-width: 100px; max-width: 100%; padding: 3px; border: 0; outline: 0; background: transparent; box-shadow: none; }
+.email-draft-recipient-editor .om-recipient-chip { min-width: 0; max-width: 100%; }
+.email-draft-recipient-editor .om-recipient-chip > span { min-width: 0; }
+.email-draft-recipient-editor .om-recipient-chip button { flex-shrink: 0; }
+.email-draft-recipient-toggles { display: flex; gap: 8px; }
+.email-draft-recipient-toggles:empty { display: none; }

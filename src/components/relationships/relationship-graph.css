@@ -1,0 +1,67 @@
+/* A quiet map of saved relationships: blue organization branches, green affiliations. */
+.om-relationship-graph.om-relationship-map {
+  display: flex; flex-direction: column; height: min(76vh, 800px); min-height: 460px;
+  background: var(--panel); border-radius: var(--radius-lg, 12px); isolation: isolate;
+}
+.om-relationship-map-toolbar { display: flex; gap: 10px; padding: 14px 16px 8px; align-items: center; }
+.om-relationship-map-search { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; color: var(--muted); background: var(--panel); }
+.om-relationship-map-search:focus-within { border-color: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 15%, transparent); }
+.om-relationship-map-search input { min-width: 0; width: 100%; height: 40px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
+.om-relationship-map-search input::-webkit-search-cancel-button { display: none; }
+.om-relationship-map-search button, .om-relationship-map-fit { min-height: 40px; flex: none; border: 0; background: transparent; color: var(--green); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; white-space: nowrap; padding: 0 6px; }
+.om-relationship-map-search button:disabled { color: var(--muted); opacity: .5; cursor: default; }
+.om-relationship-map-fit { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; color: var(--ink); }
+.om-relationship-map-summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 17px 10px; font-size: 12px; color: var(--muted); }
+.om-relationship-map-summary label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; min-height: 30px; }
+.om-relationship-map-summary input { accent-color: var(--green); }
+.om-relationship-map-canvas { flex: 1; min-height: 0; background: color-mix(in srgb, var(--panel) 70%, var(--line)); border-block: 1px solid var(--line); }
+.om-relationship-map .om-relationship-graph-node {
+  box-sizing: border-box; width: 232px; height: 104px; min-width: 0;
+  display: flex; gap: 10px; align-items: center; padding: 13px 14px;
+  border: 1px solid var(--line); border-left: 4px solid var(--relationship-color); border-radius: 10px;
+  background: var(--panel); color: var(--ink); text-align: left; font-weight: 400;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--ink) 5%, transparent);
+  transition: opacity 120ms ease, box-shadow 120ms ease;
+}
+.om-relationship-map-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 9px; color: var(--relationship-color); background: color-mix(in srgb, var(--relationship-color) 10%, var(--panel)); }
+.om-relationship-map-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.om-relationship-map-kind { color: var(--muted); font-size: 10px; line-height: 13px; font-weight: 650; letter-spacing: .04em; }
+.om-relationship-map-copy strong { font-size: 14px; line-height: 19px; font-weight: 700; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.om-relationship-map-subtitle { color: var(--muted); font-size: 11px; line-height: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.om-relationship-map .react-flow__handle { opacity: 0; pointer-events: none; }
+.om-relationship-map .react-flow__node { border-radius: 10px; cursor: pointer; }
+.om-relationship-map .react-flow__node:hover .om-relationship-graph-node, .om-relationship-map .om-relationship-graph-node.is-match { border-color: var(--relationship-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--relationship-color) 13%, transparent), 0 5px 14px color-mix(in srgb, var(--ink) 7%, transparent); }
+.om-relationship-map .react-flow__node:focus-visible { outline: 3px solid var(--green); outline-offset: 5px; }
+.om-relationship-map .om-relationship-graph-node.is-muted { opacity: .24; }
+.om-relationship-map .om-relationship-map-edge.is-parent .react-flow__edge-path { stroke: var(--blue); stroke-width: 1.6; }
+.om-relationship-map .om-relationship-map-edge.is-affiliation .react-flow__edge-path { stroke: var(--green); stroke-width: 1.3; }
+.om-relationship-map .om-relationship-map-edge.is-shared .react-flow__edge-path { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 5; opacity: .65; }
+.om-relationship-map .om-relationship-map-edge.is-former .react-flow__edge-path { stroke: var(--muted); stroke-dasharray: 7 4; opacity: .6; }
+.om-relationship-map .react-flow__controls { box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 8%, transparent); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.om-relationship-map .react-flow__controls button { width: 38px; height: 38px; color: var(--ink); background: var(--panel); border-bottom-color: var(--line); }
+.om-relationship-map .react-flow__controls button svg { fill: currentColor; }
+.om-relationship-map-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 12px 16px; color: var(--muted); font-size: 11px; line-height: 16px; }
+.om-relationship-map-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.om-relationship-map-legend i { width: 19px; border-top: 2px solid var(--green); flex: none; }
+.om-relationship-map-legend i.is-parent { border-color: var(--blue); }
+.om-relationship-map-legend i.is-shared { border-color: var(--muted); border-top-style: dotted; }
+.om-relationship-map-legend i.is-former { border-color: var(--muted); border-top-style: dashed; }
+@media (max-width: 600px) {
+ .om-relationship-graph.om-relationship-map { min-height: 440px; height: 76dvh; }
+ .om-relationship-map-toolbar { padding: 10px 10px 5px; gap: 7px; }
+ .om-relationship-map-search { padding: 0 7px; gap: 5px; }
+ .om-relationship-map-search input { font-size: 12px; height: 44px; }
+ .om-relationship-map-search button, .om-relationship-map-fit { min-height: 44px; }
+ .om-relationship-map-fit { padding: 0 8px; }
+ .om-relationship-map-summary { padding-inline: 11px; font-size: 11px; }
+ .om-relationship-map-summary label { min-height: 36px; }
+ .om-relationship-map-legend { gap: 6px 12px; padding: 10px; font-size: 10px; }
+ .om-relationship-map .react-flow__controls button { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .om-relationship-map .om-relationship-graph-node { transition: none; } }
+
+.om-relationship-map-results { max-height: 126px; overflow-y: auto; padding: 0 16px 10px; flex: none; }
+.om-relationship-map-results button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.om-relationship-map-results button + button { margin-top: 5px; }
+.om-relationship-map-results button > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.om-relationship-map-result-action { color: var(--green); font-size: 11px; white-space: nowrap; }

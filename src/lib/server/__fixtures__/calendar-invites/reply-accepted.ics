@@ -1,0 +1,13 @@
+BEGIN:VCALENDAR
+PRODID:-//Google Inc//Google Calendar 70.9054//EN
+VERSION:2.0
+METHOD:REPLY
+BEGIN:VEVENT
+DTSTAMP:20261205T130000Z
+ORGANIZER;CN=Dana Organizer:mailto:dana@example.com
+UID:4k2v9q0d8l7s3f1h6m5n2p8r0t@google.com
+ATTENDEE;PARTSTAT=ACCEPTED;CN=owner.alias@example.org:mailto:owner.alias@example.org
+SEQUENCE:0
+SUMMARY:Accepted: Planning check-in
+END:VEVENT
+END:VCALENDAR

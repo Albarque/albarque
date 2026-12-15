@@ -1,0 +1,109 @@
+/**
+ * Rich text and media values for extension records, shared by the server
+ * (checking what is saved) and the client (editing and drawing it).
+ *
+ * Rich text is a small block document kept as JSON text, never HTML, so it can
+ * be shown without sanitising markup and read by the model as plain text.
+ * Media fields hold ids of files kept in Albarque's data folder.
+ */
+
+export const RICH_BLOCK_TYPES = ["p", "h", "li", "todo", "quote"] as const;
+export type RichBlockType = (typeof RICH_BLOCK_TYPES)[number];
+export type RichBlock = { t: RichBlockType; text: string; done?: boolean };
+export type RichDoc = { v: 1; blocks: RichBlock[] };
+export const RICH_LIMITS = { blocks: 400, blockText: 4000, total: 40_000 };
+/** Photos and drawings one media field may hold. */
+export const MEDIA_LIMIT = 12;
+/** A media id: random hex and the file type, as the host names the file. */
+export const MEDIA_ID = /^m_[a-f0-9]{24}\.(jpg|png|webp)$/;
+export function emptyDoc(): RichDoc {
+  return { v: 1, blocks: [{ t: "p", text: "" }] };
+}
+/**
+ * A rich text value as a document. Plain text (from a model or an old value)
+ * becomes paragraphs, one per line. Returns null for anything else.
+ */
+export function parseRichText(value: unknown): RichDoc | null {
+  if (value === null || value === undefined || value === "") return emptyDoc();
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.startsWith("{")) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(trimmed); } catch { return null; }
+    const doc = parsed as Partial<RichDoc>;
+    if (!doc || doc.v !== 1 || !Array.isArray(doc.blocks) || doc.blocks.length > RICH_LIMITS.blocks) return null;
+    const blocks: RichBlock[] = [];
+    for (const raw of doc.blocks as unknown[]) {
+      const block = raw as Partial<RichBlock>;
+      if (!block || typeof block !== "object" || !RICH_BLOCK_TYPES.includes(block.t as RichBlockType) || typeof block.text !== "string") return null;
+      if (block.text.length > RICH_LIMITS.blockText) return null;
+      // Control characters other than tab never belong in a line of text.
+      const text = block.text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
+      blocks.push(block.t === "todo" ? { t: "todo", text, done: block.done === true } : { t: block.t as RichBlockType, text });
+    }
+    return { v: 1, blocks: blocks.length ? blocks : emptyDoc().blocks };
+  }
+  const lines = value.replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ""));
+  if (lines.length > RICH_LIMITS.blocks || lines.some((line) => line.length > RICH_LIMITS.blockText)) return null;
+  return { v: 1, blocks: lines.map((text) => ({ t: "p" as const, text })) };
+}
+/** The stored form of a document: compact JSON, or null when it holds no text. */
+export function serializeRichText(doc: RichDoc): string | null {
+  const blocks = trimEmptyEnds(doc.blocks);
+  if (!blocks.some((b) => b.text.trim())) return null;
+  return JSON.stringify({ v: 1, blocks: blocks.map((b) => (b.t === "todo" ? { t: b.t, text: b.text, done: Boolean(b.done) } : { t: b.t, text: b.text })) });
+}
+function trimEmptyEnds(blocks: RichBlock[]) {
+  let start = 0, end = blocks.length;
+  while (start < end && !blocks[start].text.trim()) start++;
+  while (end > start && !blocks[end - 1].text.trim()) end--;
+  return blocks.slice(start, end);
+}
+/** The words of a rich text value, one block per line, for lists, search and the model. */
+export function richTextPlain(value: unknown, maxLength = Infinity): string {
+  const doc = parseRichText(value);
+  if (!doc) return "";
+  const text = doc.blocks.map((b) => (b.t === "li" ? `• ${b.text}` : b.t === "todo" ? `${b.done ? "☑" : "☐"} ${b.text}` : b.text)).filter((line) => line.trim()).join("\n");
+  return text.length > maxLength ? `${text.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…` : text;
+}
+/** Media ids in a media field's stored value, in order. */
+export function mediaIds(value: unknown): string[] {
+  if (typeof value !== "string" || !value) return [];
+  return value.split(",").map((id) => id.trim()).filter((id) => MEDIA_ID.test(id));
+}
+/** A media field's stored value, or null when it is empty. */
+export function joinMediaIds(ids: string[]): string | null {
+  const clean = [...new Set(ids.filter((id) => MEDIA_ID.test(id)))].slice(0, MEDIA_LIMIT);
+  return clean.length ? clean.join(",") : null;
+}
+/** The type of an image from its first bytes; only the types the media store keeps. */
+export function imageTypeOf(bytes: Uint8Array): "image/png" | "image/jpeg" | "image/webp" | null {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return "image/png";
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
+  return null;
+}
+export const MEDIA_EXTENSION = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
+/** Month and day of a YYYY-MM-DD date, for "on this day". */
+export function monthDay(date: string) {
+  return date.slice(5, 10);
+}
+/** The same day `months` months earlier, or undefined when that month is too short (no 31 February). */
+export function monthsBefore(date: string, months: number) {
+  const [y, m, d] = date.split("-").map(Number);
+  const total = y * 12 + (m - 1) - months;
+  const year = Math.floor(total / 12), month = total % 12 + 1;
+  if (d > new Date(Date.UTC(year, month, 0)).getUTCDate()) return undefined;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+/**
+ * What "On this day" looks back on: the same day a month and six months ago, and in every earlier
+ * year. Returns how far back a day is ("1m", "6m" or "<n>y"), or undefined when it isn't one of them.
+ */
+export function lookBack(today: string, date: string): string | undefined {
+  if (date >= today) return undefined;
+  if (monthDay(date) === monthDay(today)) return `${Number(today.slice(0, 4)) - Number(date.slice(0, 4))}y`;
+  if (date === monthsBefore(today, 1)) return "1m";
+  if (date === monthsBefore(today, 6)) return "6m";
+  return undefined;
+}

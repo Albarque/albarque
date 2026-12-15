@@ -1,0 +1,25 @@
+import { NextResponse } from "next/server";
+import { withRouteAuth } from "@/lib/server/route-envelope";
+import { createSupabaseAdmin } from "@/lib/server/supabase-admin";
+import { hydrateSentFollowUpContext } from "@/lib/server/email-sent-follow-up-context";
+import { nativeSendId } from "@/lib/email-accounts";
+import { isEmailUuid, validateEmailFollowUpCommand } from "@/lib/email-follow-ups";
+export const runtime="nodejs";
+export const POST=withRouteAuth(async(user,request)=>{
+ const body=await request.json().catch(()=>null);
+ if(body?.expectedOwnerId!==user.id)return NextResponse.json({error:"Your account changed. Reopen Sent."},{status:409});
+ if(!isEmailUuid(body?.draftId))return NextResponse.json({error:"Invalid sent message."},{status:400});
+ const input=validateEmailFollowUpCommand({...body,messageId:body.draftId,action:"schedule",expectedRevision:0});
+ if(!input)return NextResponse.json({error:"Choose a valid future next check."},{status:400});
+ const db=createSupabaseAdmin();
+ const row=await db.from("email_drafts").select("id,state,account_id,sent_message_id").eq("user_id",user.id).eq("id",body.draftId).maybeSingle();
+ if(row.error)return NextResponse.json({error:"Following is temporarily unavailable."},{status:503});
+ if(!row.data)return NextResponse.json({error:"Sent message not found."},{status:404});
+ if(!["sent","delivered"].includes(row.data.state))return NextResponse.json({error:"The send has not been confirmed."},{status:409});
+ const receipt=row.data.sent_message_id??"";
+ const nativeId=row.data.account_id?nativeSendId(row.data.account_id,receipt)??receipt:receipt;
+ const result=await db.rpc("om_schedule_sent_email_follow_up",{p_user_id:user.id,p_draft_id:body.draftId,p_native_id:nativeId,p_due_at:input.dueAt,p_note:input.note});
+ if(result.error)return NextResponse.json({error:"Unable to follow this request. Refresh and try again."},{status:result.error.code==="40001"?409:503});
+ if(isEmailUuid(result.data?.sourceMessageId)&&row.data.account_id&&nativeId)await hydrateSentFollowUpContext(user.id,result.data.sourceMessageId,body.draftId,row.data.account_id,nativeId,db);
+ return NextResponse.json(result.data,{headers:{"Cache-Control":"private, no-store"}});
+});

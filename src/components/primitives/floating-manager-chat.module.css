@@ -1,0 +1,20 @@
+.panel { position: fixed; z-index: 110; inset-inline-end: 12px; inset-block-end: 18px; width: var(--om-content-window-width); height: var(--om-content-window-height); display: flex; flex-direction: column; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 56px rgb(0 0 0 / 18%); }
+.panel[hidden] { display: none; }
+.header { display: flex; align-items: center; gap: 10px; padding: 15px 17px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.header > div { flex: 1; min-width: 0; }
+.header h2 { font-size: 16px; margin: 0; }
+.header p { font-size: var(--text-sm); color: var(--muted); margin: 2px 0 0; overflow-wrap: anywhere; }
+.mark { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; color: var(--green); background: var(--green-soft); }
+.body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.composer { margin: 0 14px 12px; border: 1px solid var(--line); border-radius: 10px; flex-shrink: 0; }
+.composer:focus-within { border-color: var(--green); }
+.composer:has(textarea:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.composer textarea { box-sizing: border-box; display: block; width: 100%; max-height: 180px; resize: vertical; padding: 8px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font: inherit; box-shadow: none; }
+.composer textarea:focus-visible { outline: none; box-shadow: none; }
+.inputLabel { display: block; padding: 8px 12px 0; font-size: var(--text-sm); color: var(--muted); }
+.tools { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 0 9px 9px; }
+.footer { display: flex; gap: 5px; justify-content: center; align-items: center; padding: 0 14px 12px; font-size: var(--text-xs); color: var(--muted); }
+.unread { border-radius: 20px; padding-inline: 6px; background: var(--on-accent); color: var(--green); font-size: var(--text-xs); }
+@media(max-width:600px) { .panel { inset-block-end: max(18px, env(safe-area-inset-bottom)); } .composer textarea { font-size: 16px; } }
+
+.tools small { color: var(--muted); font-size: var(--text-xs); }

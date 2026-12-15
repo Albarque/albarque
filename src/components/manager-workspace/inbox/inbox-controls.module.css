@@ -1,0 +1,186 @@
+.searchGroup {
+  display: flex;
+  flex: 1 1 235px;
+  min-width: min(100%, 235px);
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.searchGroup > :global(.om-inbox-refine-control) {
+  flex: none;
+}
+
+.searchGroup :global(.om-inbox-refine-trigger) {
+  white-space: nowrap;
+}
+
+.sort {
+  min-height: 36px;
+  padding: 4px 5px 4px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel-soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rowReset {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  flex: none;
+  min-height: 28px;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 750;
+  letter-spacing: .03em;
+  text-align: start;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.rowReset > span {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: 5px;
+}
+
+.rowReset:not(:disabled) {
+  cursor: pointer;
+}
+
+.rowReset .resetLabel {
+  visibility: hidden;
+}
+
+.rowReset .touchReset {
+  display: none;
+}
+
+.rowReset:not(:disabled):focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+  background: var(--panel-soft);
+}
+
+.rowReset:not(:disabled):focus-visible .rowName {
+  visibility: hidden;
+}
+
+.rowReset:not(:disabled):focus-visible .resetLabel {
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .rowReset:not(:disabled):hover {
+    border-color: var(--line);
+    background: var(--panel-soft);
+  }
+
+  .rowReset:not(:disabled):hover .rowName {
+    visibility: hidden;
+  }
+
+  .rowReset:not(:disabled):hover .resetLabel {
+    visibility: visible;
+  }
+}
+
+@media (hover: none) {
+  .rowReset:not(:disabled) .touchReset {
+    display: block;
+  }
+}
+
+@media (max-width: 900px) {
+  .sort { min-height: 44px; }
+}
+
+@media (max-width: 640px) {
+  .searchGroup { flex-basis: 100%; }
+  .rowReset { min-height: 44px; }
+}
+
+/* Match native selects and shared action buttons within the Inbox toolbar. */
+.toolbar :is(:global(.om-button), select) {
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.selection :global(.om-filter-chip) {
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.selection :global(.om-filter-chip) > span {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar :global(.om-card-more-menu) > button {
+  min-width: 36px;
+}
+
+@media (max-width: 900px) {
+  .toolbar :global(.om-card-more-menu) > button { min-width: 44px; }
+}
+
+.selection .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25em;
+  white-space: nowrap;
+}
+
+.chipCount {
+  display: inline-grid;
+  justify-items: center;
+  text-transform: none;
+}
+
+.chipCount::before,
+.chipCount > span {
+  grid-area: 1 / 1;
+}
+
+/* Measure the largest displayed value without exposing it as text. */
+.chipCount::before {
+  content: "999+";
+  visibility: hidden;
+}
+
+/* Needs action counts open conversations; the dot says some of them are unread. */
+.unreadDot {
+  width: 6px;
+  height: 6px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent, #2563eb);
+  flex: none;
+}
+
+/* Reserve the selection marker so toggling a filter cannot reflow the rows. */
+.selectionMarker {
+  display: inline-block;
+  width: .85em;
+}
+
+/* On wide screens search stops growing at a comfortable width; the actions stay at the right. */
+@media (min-width: 1600px) {
+  .searchGroup { max-width: 640px; }
+}

@@ -1,0 +1,10 @@
+.dialog { width: min(480px, calc(100vw - 28px)); max-height: 85dvh; padding: 21px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-xl); }
+.dialog::backdrop { background: #17202670; }
+.dialog h2 { margin: 0 28px 8px 0; font-size: var(--text-lg); }
+.close { position: absolute; top: 10px; inset-inline-end: 10px; display: inline-grid; place-items: center; min-width: 34px; min-height: 34px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.close:hover { background: var(--panel-soft); color: var(--ink); }
+.table { border-collapse: collapse; width: 100%; margin-block: 8px; }
+.table td { text-align: start; padding: 7px 5px; border-bottom: 1px solid var(--line); }
+.table td:last-child { white-space: nowrap; }
+.table kbd { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-soft); font-family: inherit; }
+.or { margin-inline: 6px; color: var(--muted); }

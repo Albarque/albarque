@@ -1,0 +1,25 @@
+export const SUGGESTION_EMAIL_TYPES = ["personal_correspondence", "invitation", "service_notice", "development_notification", "newsletter", "promotion", "other"] as const;
+type SuggestionEmailType = typeof SUGGESTION_EMAIL_TYPES[number];
+export type SuggestionDestination = "for_you" | "consider";
+export type SuggestionEvidence = { messageId: string; quote: string };
+export type SuggestionAssessment = {
+  version: number;
+  ownership: "user" | "someone_else" | "none" | "uncertain";
+  basis: "direct_request" | "user_commitment" | "account_obligation" | "optional_opportunity" | "notice";
+  emailType: SuggestionEmailType;
+  relevance: string;
+  ownershipEvidence: SuggestionEvidence[];
+  relevanceEvidence: SuggestionEvidence[];
+  confidence: number;
+  action: string;
+  destination: SuggestionDestination | "none";
+  title?: string;
+  helpKind?: "decide" | "reply" | "prepare" | "follow_up";
+  explanation?: string;
+  missingInformation?: string[];
+  deadlineEvidence?: SuggestionEvidence[];
+  deadlineDate?: string;
+  deadlineAt?: string;
+  deadlineLabel?: string;
+  resolved: boolean;
+};

@@ -1,0 +1,29 @@
+.chat-email-card { margin-block: 12px; min-width: 0; max-width: 100%; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.chat-email-card summary { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; cursor: pointer; list-style: none; color: var(--foreground); }
+.chat-email-card summary::-webkit-details-marker { display: none; }
+.chat-email-card summary > svg { margin-top: 3px; flex-shrink: 0; color: var(--green); }
+.chat-email-heading { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.chat-email-heading strong { font-size: .9rem; overflow-wrap: anywhere; }
+.chat-email-heading small, .chat-email-excerpt { color: var(--muted); font-size: .8rem; }
+.chat-email-excerpt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-email-card details[open] .chat-email-excerpt { display: none; }
+.chat-email-card details[open] .chat-email-chevron { transform: rotate(180deg); }
+.chat-email-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 16px 16px; line-height: 1.7; font-size: .9rem; max-width: 76ch; }
+.chat-email-card footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--surface-muted); }
+.chat-email-card footer button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--foreground); font: inherit; font-size: .8rem; cursor: pointer; }
+.chat-email-card footer button:disabled { opacity: .5; cursor: default; }
+.chat-email-card footer [role="status"] { font-size: .8rem; color: var(--muted); }
+.chat-email-card summary:focus-visible, .chat-email-card button:focus-visible { outline: 2px solid var(--green); outline-offset: -3px; }
+@media (max-width: 640px) { .chat-email-card footer button { min-height: 44px; } .chat-email-card summary { padding: 12px; } .chat-email-text { padding-inline: 12px; } }.chat-email-editor { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0 16px 16px; border: 0; }
+.chat-email-editor label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: .8rem; }
+.chat-email-editor input, .chat-email-editor textarea, .chat-email-editor select { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--foreground); font: inherit; font-size: .9rem; }
+.chat-email-editor textarea { line-height: 1.65; resize: vertical; }
+.chat-email-editor small { color: var(--muted); font-size: .78rem; }
+.chat-email-card .chat-email-extra-recipients > summary { min-height: 36px; padding: 4px 0; font-size: .8rem; color: var(--muted); }
+.chat-email-extra-recipients[open] { display: grid; gap: 8px; }
+.chat-email-feedback { margin: 0; padding: 0 16px 12px; font-size: .8rem; overflow-wrap: anywhere; }
+.chat-email-feedback p { margin: 0 0 8px; }
+.chat-email-card footer .chat-email-save { border-color: var(--green); color: var(--green); }
+.chat-email-card footer a { padding: 8px 4px; color: var(--green); font-size: .8rem; }
+.chat-email-editor :is(input, textarea, select):focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+@media (max-width: 640px) { .chat-email-editor { padding-inline: 12px; } .chat-email-editor :is(input, select) { min-height: 44px; } }

@@ -1,0 +1,13 @@
+.om-toast {
+  transition: opacity 300ms ease-out;
+}
+
+.om-toast[data-fading="true"] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .om-toast {
+    transition: none;
+  }
+}

@@ -1,0 +1,684 @@
+[
+  {
+    "id": "mail-accounts",
+    "status": "active",
+    "route": "/settings/email",
+    "availability": "all",
+    "source": "src/components/email/AccountAutomaticAi.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "saved-replies",
+    "status": "active",
+    "route": "/settings/email/drafting",
+    "availability": "all",
+    "source": "src/components/email/SavedRepliesSettingsCard.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "ai-provider",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "local-model-setup",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "local-runtime-install",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "ai-usage",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "desktop-data",
+    "status": "active",
+    "route": "/settings/app",
+    "availability": "local",
+    "source": "src/components/settings/DesktopAppSettings.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "today-suggestion-reminders",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "today-adaptive-suggestions",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "today-history",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "today-revisits",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "today-background-suggestions",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "today-creation-review",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "today-discovery",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "today-focus",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "daily-briefing",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "activity-history",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "assistant-context-search",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "assistant-chat",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "proposal-review",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "agent-tasks",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "recurring-tasks",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "mail-search",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "sender-image-exceptions",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "mail-reader",
+    "status": "active",
+    "route": "/inbox",
+    "availability": "all",
+    "source": "src/components/email/EmailConversationReader.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "compose-send",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "mail-bulk",
+    "status": "active",
+    "route": "/inbox",
+    "availability": "all",
+    "source": "src/components/manager-workspace/inbox/bulk-action-bar.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "mail-attention",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "mail-follow-up",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "mail-invites",
+    "status": "active",
+    "route": "/inbox",
+    "availability": "all",
+    "source": "src/components/email/EmailInviteCard.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "mailing-lists",
+    "status": "active",
+    "route": "/inbox/mailing-lists",
+    "availability": "all",
+    "source": "src/components/email/MailingListsPage.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "mail-routing",
+    "status": "active",
+    "route": "/settings/email/categories",
+    "availability": "all",
+    "source": "src/components/email/CategoryManager.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "mail-drafting",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "sender-identities",
+    "status": "active",
+    "route": "/settings/email",
+    "availability": "all",
+    "source": "src/components/email/OutgoingMailSettingsPanel.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "mail-sync",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "project-history",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "project-lifecycle",
+    "status": "active",
+    "route": "/projects",
+    "availability": "all",
+    "source": "src/components/manager-workspace/ProjectsSurface.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "project-chat",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "project-objectives",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "calendar-events",
+    "status": "active",
+    "route": "/calendar",
+    "availability": "all",
+    "source": "src/components/manager-workspace/CalendarRouteSurface.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "calendar-intake",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "calendar-colors",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "calendar-chat",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "calendar-connector",
+    "status": "active",
+    "route": "/settings/connectors/calendar",
+    "availability": "all",
+    "source": "src/components/settings/CalendarConnectorSettings.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "connector-picker",
+    "status": "active",
+    "route": "/settings/connectors",
+    "availability": "all",
+    "source": "src/app/[locale]/(app)/settings/connectors/page.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "relationship-directory",
+    "status": "active",
+    "route": "/relationships",
+    "availability": "all",
+    "source": "src/components/relationships/RelationshipCardDetail.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "relationship-map",
+    "status": "active",
+    "route": "/relationships",
+    "availability": "all",
+    "source": "src/components/manager-workspace/route-surfaces.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "knowledge-creation-updates",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "knowledge-creations",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "knowledge-library",
+    "status": "active",
+    "route": "/knowledge",
+    "availability": "all",
+    "source": "src/components/manager-workspace/KnowledgeLibrary.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "knowledge-note-actions",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "knowledge-living-notes",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "knowledge-notes",
+    "status": "active",
+    "route": "/knowledge",
+    "availability": "all",
+    "source": "src/components/manager-workspace/NotesWorkspace.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "knowledge-files",
+    "status": "active",
+    "route": "/knowledge",
+    "availability": "all",
+    "source": "src/components/manager-workspace/KnowledgeFiles.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "memory-review",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "notes-recovery",
+    "status": "active",
+    "route": "/knowledge",
+    "availability": "all",
+    "source": "src/components/RestoreAgentNotesBackup.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "profile",
+    "status": "active",
+    "route": "/settings/account",
+    "availability": "all",
+    "source": "src/app/[locale]/(app)/settings/account/page.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "account-security",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "manager-preferences",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "appearance",
+    "status": "active",
+    "route": "/settings/appearance",
+    "availability": "all",
+    "source": "src/app/[locale]/(app)/settings/appearance/page.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "language",
+    "status": "active",
+    "route": "/settings/language",
+    "availability": "all",
+    "source": "src/app/[locale]/(app)/settings/language/page.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "updates-preferences",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "ai-capabilities",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "web-search",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "workspace-export",
+    "status": "active",
+    "route": "/settings/danger",
+    "availability": "all",
+    "source": "src/app/[locale]/(app)/settings/danger/page.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "workspace-reset",
+    "status": "active",
+    "route": "/settings/danger",
+    "availability": "all",
+    "source": "src/app/[locale]/(app)/settings/danger/page.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "hosted-plan",
+    "status": "active",
+    "route": "/settings/plan",
+    "availability": "hosted",
+    "source": "src/app/[locale]/(app)/settings/plan/page.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "desktop-updates",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "desktop-startup",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "desktop-window-menus",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "background-status",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "extensions-store",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/ExtensionsPage.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "expense-book",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/lib/extensions/bundled/expenses.ts",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "workout",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "workout-nutrition",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "nutrition-log",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/lib/extensions/bundled/nutrition.ts",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "diary",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "diary-companion",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "feedback-local",
+    "status": "active",
+    "route": "/feedback",
+    "availability": "local",
+    "source": "src/components/feedback/LocalFeedback.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "feedback-hosted",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "help-search",
+    "status": "active",
+    "route": "/settings/help",
+    "availability": "all",
+    "source": "src/app/[locale]/(app)/settings/help/page.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "product-tour",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "workspace-onboarding",
+    "status": "active",
+    "route": "/today",
+    "availability": "all",
+    "source": "src/components/manager-desk/use-bootstrap-workflow.ts",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "mail-downloads",
+    "status": "active",
+    "route": "/inbox",
+    "availability": "all",
+    "source": "src/components/downloads/DownloadProvider.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "relationship-suggestions",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "retained-reports",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "writing-style-learning",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "conversation-graph",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "related-threads",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "mail-project-links",
+    "status": "active",
+    "route": "/inbox",
+    "availability": "all",
+    "source": "src/components/manager-workspace/inbox/email-project-picker.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "mail-classification",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "workspace-access",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "desktop-data-deletion",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "account-deletion",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "hosted-sign-in",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "release-notes",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "today-discussion",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "mail-reply-review",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "expense-bill-review",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "memory-conflicts",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "note-history",
+    "status": "active",
+    "route": "/knowledge",
+    "availability": "all",
+    "source": "src/components/manager-workspace/NoteVersionHistory.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "knowledge-upload",
+    "status": "active",
+    "route": "/knowledge",
+    "availability": "all",
+    "source": "src/components/manager-workspace/KnowledgeFiles.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "expense-capture",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "diary-media",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/journal/Journal.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "desktop-channel",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "older-mail-review",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "auto-closed-mail",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "suggested-tasks",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "inbox-shortcuts",
+    "status": "active",
+    "route": "/inbox",
+    "availability": "all",
+    "source": "src/components/manager-workspace/inbox/inbox-shortcut-help.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "newsletter-ai",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  },
+  {
+    "id": "extension-lock",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/Lock.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "diary-book",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/journal/Book.tsx",
+    "test": "tests/desktop/manual.mjs"
+  },
+  {
+    "id": "notification-rule-proposals",
+    "status": "retired",
+    "reason": "Outside the documented manual workflows in this source edition."
+  }
+]

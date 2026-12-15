@@ -1,0 +1,38 @@
+/* The calendar invite card in the message reader (email client gaps, step 7b). */
+.stack { display: grid; gap: 10px; white-space: normal; margin-bottom: 12px; }
+.card { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: 8px; background: var(--panel-soft); line-height: 1.45; }
+.card[data-state="cancelled"] { border-left-color: var(--red); }
+.card[data-state="cancelled"] .title { text-decoration: line-through; color: var(--muted); }
+.header { display: flex; align-items: flex-start; gap: 10px; }
+.icon { flex: 0 0 auto; margin-top: 2px; color: var(--blue); }
+.card[data-state="cancelled"] .icon { color: var(--red); }
+.heading { display: grid; gap: 2px; min-width: 0; }
+.kind { color: var(--muted); font-size: .76rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.title { font-size: 1rem; overflow-wrap: anywhere; }
+.notice { margin: 0; padding: 6px 10px; border-radius: 6px; background: var(--red-soft); color: var(--red); font-size: .86rem; }
+.details { display: grid; gap: 8px; margin: 0; font-size: .88rem; }
+.details > div { display: grid; grid-template-columns: minmax(7.5em, auto) minmax(0, 1fr); gap: 10px; }
+.details dt { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.details dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.when { color: var(--ink); }
+.secondary { color: var(--muted); font-size: .8rem; }
+.response { justify-self: start; padding: 1px 8px; border-radius: var(--radius-pill, 999px); background: var(--panel); border: 1px solid var(--line); font-weight: 600; }
+.response[data-response="accepted"] { background: var(--green-soft); color: var(--green); border-color: transparent; }
+.response[data-response="tentative"] { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+.response[data-response="declined"] { background: var(--red-soft); color: var(--red); border-color: transparent; }
+@media (max-width: 520px) {
+  .details > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+/* Responding (step 7d), the calendar line and clashes. */
+.clashes { margin: 0; padding-left: 1.1em; display: grid; gap: 2px; }
+.calendar { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--green); font-size: .86rem; font-weight: 600; }
+.respond { display: grid; gap: 6px; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.choice { min-height: 32px; padding: 4px 14px; border: 1px solid var(--line); border-radius: var(--radius-pill, 999px); background: var(--panel); color: var(--ink); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; }
+.choice:hover:not(:disabled) { border-color: var(--blue); }
+.choice:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.choice:disabled { opacity: .6; cursor: default; }
+.choice[aria-pressed="true"][data-choice="accepted"] { background: var(--green-soft); color: var(--green); border-color: var(--green); }
+.choice[aria-pressed="true"][data-choice="tentative"] { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
+.choice[aria-pressed="true"][data-choice="declined"] { background: var(--red-soft); color: var(--red); border-color: var(--red); }
+@media (pointer: coarse) { .choice { min-height: 40px; } }

@@ -1,0 +1,250 @@
+.om-mail-accounts label {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+  min-width: 0;
+}
+.om-mail-accounts label.om-mailbox-action-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  line-height: 1.45;
+}
+.om-mail-accounts .om-mailbox-action-toggle input {
+  flex: 0 0 auto;
+  margin-top: 4px;
+}
+.om-mail-accounts input:not([type="checkbox"]),
+.om-mail-accounts select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 7px;
+  padding: 8px;
+  background: var(--surface, #fff);
+  color: inherit;
+  font: inherit;
+}
+.om-mail-accounts details {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.om-mail-accounts summary {
+  cursor: pointer;
+}
+.om-mail-accounts .om-actions-row {
+  margin-top: 10px;
+}
+.om-mail-accounts .om-actions-row .om-button {
+  width: auto;
+  flex: 1 1 auto;
+  min-height: 40px;
+}
+@media (max-width: 600px) {
+  .om-mail-accounts .om-actions-row .om-button {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+  .om-mail-accounts h3 {
+    margin-block: 0 8px;
+  }
+}
+
+.om-mail-connect-form { max-width: 560px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.om-mail-connect-form p, .om-mail-connect-form ol { margin-block: 0; }
+.om-mail-connect-form li + li { margin-top: 6px; }
+.om-mail-connect-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.om-mail-connect-actions .om-hint { flex-basis: 100%; }
+.om-mail-connect-form a, .om-mail-connect-form p { overflow-wrap: anywhere; }
+.om-mail-connect-form summary { min-height: 44px; display: flex; align-items: center; }
+.om-mail-connect-form summary::before { content: "▸"; margin-right: 8px; }
+.om-mail-connect-form details[open] summary::before { content: "▾"; }
+@media (max-width: 600px) { .om-mail-connect-form input, .om-mail-connect-form select, .om-mail-connect-form .om-button { min-height: 44px; } }
+
+.om-account-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.om-account-summary::-webkit-details-marker { display: none; }
+.om-account-summary:hover, .om-account-details[open] > .om-account-summary { background: var(--surface-muted); }
+.om-account-summary-content { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.om-account-summary strong { overflow-wrap: anywhere; min-width: 0; }
+.om-account-summary-affordance { display: inline-flex; align-items: center; flex: none; gap: 4px; color: var(--text-muted); font-size: .8125rem; }
+.om-account-details[open] > .om-account-summary .om-account-summary-affordance svg { transform: rotate(180deg); }
+.om-account-state { color: var(--text-muted); font-size: .8125rem; }
+.om-mail-accounts details.om-account-details { margin: 0; font-size: inherit; }
+.om-account-expanded { display: grid; gap: 12px; padding: 12px 8px 2px; }
+.om-account-expanded h4 { margin: 0; font-size: .875rem; }
+.om-account-health dl { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; font-size: .8125rem; }
+.om-account-health dt { color: var(--text-muted); }
+.om-account-health dd { margin: 2px 0 0; }
+.om-account-history { padding-block: 8px; border-block: 1px solid var(--border); }
+.om-account-history-summary { cursor: pointer; font-weight: 600; }
+.om-account-history label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+.om-account-history .om-input { width: auto; max-width: 100%; }
+.om-account-preferences { display: grid; justify-items: start; gap: 8px; }
+.om-account-preferences p { margin: 0; }
+.om-account-actions { position:absolute; right:0; top:12px; }
+.om-account-more { min-width:36px; min-height:36px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:inherit; font-size:20px; cursor:pointer; }
+.om-account-menu { position:absolute; top:40px; right:0; z-index:20; width:min(260px,calc(100vw - 64px)); background:var(--surface,#fff); border:1px solid var(--border); border-radius:8px; padding:6px; box-shadow:0 8px 24px #0002; display:grid; gap:4px; }
+.om-account-menu .om-button { width:100%; text-align:start; justify-content:flex-start; }
+.om-account-switch, .om-account-setup-options > div { display:flex; align-items:center; gap:8px; }
+.om-account-switch label { flex:1; }
+.om-account-display-name { display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap; }
+.om-account-display-name label { display:flex; flex-direction:column; gap:4px; flex:1; min-width:180px; }
+.om-account-display-name input { min-height:32px; }
+.om-account-help { position:relative; display:inline-flex; flex:none; }
+.om-account-help > button { width:28px; height:28px; border:1px solid var(--border); border-radius:50%; color:inherit; background:transparent; cursor:pointer; }
+.om-account-help [role=tooltip] { position:absolute; z-index:30; right:0; top:32px; width:min(270px,calc(100vw - 72px)); padding:10px; background:var(--surface,#fff); color:var(--text); border:1px solid var(--border); border-radius:7px; font-size:13px; box-shadow:0 4px 16px #0002; }
+.om-account-setup-options { border:1px solid var(--border); border-radius:7px; min-width:0; }
+.om-account-setup-options label { display:flex; align-items:center; gap:8px; flex:1; }
+.om-account-summary:focus-visible, .om-account-history-summary:focus-visible, .om-account-more:focus-visible, .om-account-help button:focus-visible { outline:2px solid var(--accent,#176756); outline-offset:3px; }
+@media(max-width:600px) { .om-account-more { min-width:44px; min-height:44px; } .om-account-summary { min-height:44px; } }
+
+.om-account-learning-sources { min-width:0; margin-block:12px; border:1px solid var(--border); border-radius:7px; }
+.om-account-learning-sources label { display:flex; align-items:flex-start; flex-wrap:wrap; gap:6px; margin-block:8px; overflow-wrap:anywhere; }
+.om-account-learning-sources input { flex:none; }
+
+.om-mail-connect-dialog {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--text);
+  box-shadow: 0 16px 48px #0003;
+  overflow: hidden;
+}
+.om-mail-connect-dialog[open] { display: flex; flex-direction: column; }
+.om-mail-connect-dialog::backdrop { background: #0006; }
+.om-mail-connect-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--border); flex: none; }
+.om-mail-connect-dialog-header h3 { margin: 0; }
+.om-mail-connect-dialog-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 20px 0; }
+.om-mail-connect-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.om-mail-connect-fields label, .om-mail-connect-lookback { display: grid; gap: 6px; font-weight: 600; }
+.om-mail-connect-fields select, .om-mail-connect-lookback select { width: 100%; min-width: 0; font-weight: 400; }
+.om-mail-connect-ai { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+.om-mail-connect-ai[data-enabled="true"] { background: var(--surface-muted); }
+.om-mail-accounts label.om-mail-connect-ai-check { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-weight: 600; cursor: pointer; }
+.om-mail-connect-ai-check input[type="checkbox"] { flex: none; width: 17px; height: 17px; min-height: 0; margin: 3px 0 0; accent-color: var(--green); }
+.om-mail-connect-ai .om-hint, .om-mail-connect-lookback { margin-inline-start: 27px; }
+.om-mail-connect-lookback { width: min(220px, calc(100% - 27px)); margin-top: 8px; }
+.om-mail-connect-settings { font-size: .9rem; }
+.om-mail-connect-settings summary { width: fit-content; font-weight: 600; cursor: pointer; }
+.om-mail-connect-enabled, .om-mail-connect-enabled label { display: flex; align-items: center; gap: 8px; }
+.om-mail-connect-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-inline: -20px; padding: 14px 20px; border-top: 1px solid var(--border); }
+.om-mail-connect-footer .om-button { margin-inline-start: auto; }
+@media (max-width: 420px) { .om-mail-connect-fields { grid-template-columns: minmax(0, 1fr); } }
+.om-mail-connect-close { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 7px; background: transparent; color: inherit; font-size: 24px; cursor: pointer; }
+.om-mail-connect-close:disabled { opacity: .5; cursor: wait; }
+.om-mail-connect-close:focus-visible { outline: 2px solid var(--accent, #176756); outline-offset: 2px; }
+.om-recent-triage-choice { display:grid; gap:4px; min-width:0; }
+.om-recent-triage-choice label { display:grid; gap:4px; }
+.om-recent-triage-choice select { max-width:100%; }
+.om-recent-triage-choice .om-hint { margin:0; }
+.om-recent-triage-confirm { display:grid; gap:8px; padding:8px 0 4px 24px; }
+.om-recent-triage-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.om-recent-triage-progress { margin:4px 0 0 24px; }
+
+.om-smtp-settings { min-width: 0; }
+.om-smtp-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 16px; }
+.om-smtp-heading, .om-smtp-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.om-smtp-heading { justify-content: space-between; padding-bottom: 6px; }
+.om-smtp-heading h3 { margin: 0; }
+.om-smtp-row { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 42px 9px 0; border-top: 1px solid var(--border); }
+.om-smtp-summary { flex: 1 1 15rem; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.om-smtp-summary span { font-size: 0.875rem; color: var(--muted); }
+.om-smtp-row .om-account-actions { top: 9px; }
+.om-smtp-verified { margin: 0; padding: 6px 8px; color: var(--muted); font-size: .875rem; }
+.om-smtp-editor { margin-block: 8px; min-width: 0; }
+.om-smtp-row .om-smtp-editor { flex-basis: 100%; }
+.om-smtp-form {
+  max-width: 34rem;
+  margin-block: 8px 12px;
+  padding: clamp(12px, 2vw, 18px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.om-smtp-row .om-smtp-confirm-trigger[hidden] { display: none; }
+.om-smtp-confirmation { flex: 1 0 100%; min-width: 0; }
+.om-smtp-fields { display: grid; gap: 12px; min-width: 0; }
+.om-smtp-form label:not(.om-mailbox-action-toggle) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.om-smtp-form :is(.om-input, .om-select, .om-textarea) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  font-weight: 400;
+}
+.om-mail-accounts .om-smtp-form .om-smtp-advanced {
+  margin: 0;
+  border-block: 1px solid var(--border);
+}
+.om-smtp-advanced > summary { font-weight: 600; }
+.om-smtp-advanced[open] > .om-smtp-fields { padding-bottom: 12px; }
+.om-mail-accounts .om-smtp-form .om-actions-row { margin-top: 0; }
+.om-mail-accounts .om-smtp-form .om-actions-row .om-button { flex: 0 1 auto; }
+.om-smtp-form > .om-button { justify-self: start; }
+@media (max-width: 600px) {
+  .om-smtp-heading { gap: 2px 6px; }
+  .om-smtp-buttons { gap: 2px 6px; }
+  .om-smtp-heading .om-button { padding-inline: 8px; }
+  .om-smtp-heading .om-button, .om-smtp-row > .om-button { min-height: 44px; white-space: normal; }
+}
+
+.om-email-connector-sections { display: grid; gap: var(--space-4); margin-block-end: var(--space-4); }
+.om-mail-accounts { min-width: 0; }
+.om-mail-accounts .om-settings-card-head { flex-wrap: wrap; justify-content: space-between; }
+.om-mail-accounts .om-settings-card-head h3 { margin: 0; }
+.om-mail-account-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 12px;
+  border-top: 1px solid var(--border);
+  padding: 12px 48px 12px 0;
+  overflow-wrap: anywhere;
+}
+.om-account-sync-status { font-size: .875rem; color: var(--text-muted); }
+/* Why the last sync stopped: its own line under the status, so the explanation is read whole. */
+.om-account-sync-reason { flex-basis: 100%; font-size: .875rem; color: var(--text-muted); }
+.om-account-quick-action > .om-hint { max-inline-size: 16rem; }
+.om-account-quick-action > .om-button { white-space: normal; }
+.om-smtp-fieldset > section { min-width: 0; }
+
+@media (max-width: 600px) {
+  .om-mail-account-row { grid-template-columns: minmax(0, 1fr); padding-inline-end: 52px; }
+  .om-account-sync-status { flex-basis: 100%; }
+  .om-account-quick-action > .om-button { min-height: 44px; }
+}
+.om-mail-accounts-intro { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-block: 8px; }
+.om-mail-accounts-intro p { margin: 0; }
+
+.om-smtp-alias-row { padding-inline-end: 0; }
+.om-smtp-identity-form { max-width: 44rem; container-type: inline-size; }
+.om-smtp-identity-form h4 { margin: 0; font-size: 1rem; }
+.om-smtp-identity-fields { display: grid; gap: 12px; }
+@container (min-width: 29rem) {
+  .om-smtp-identity-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.om-smtp-identity-form .om-mailbox-action-toggle { align-items: flex-start; }

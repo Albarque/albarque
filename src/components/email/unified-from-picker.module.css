@@ -1,0 +1,20 @@
+.root { position:relative; display:grid; gap:6px; min-width:0; }
+.trigger { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; text-align:left; padding:12px 14px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); font:inherit; }
+.trigger:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+.identity { display:grid; gap:2px; min-width:0; flex:1; overflow-wrap:anywhere; }
+.identity strong { font-weight:600; }
+.identity small { font-size:12px; color:var(--muted); }
+.panel { position:absolute; top:100%; inset-inline:0; z-index:calc(var(--z-drawer) + 6); padding:6px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); box-shadow:0 8px 24px #0002; max-height:360px; overflow:auto; }
+.group { margin:6px 8px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.option { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:transparent; color:inherit; font:inherit; padding:10px; border:0; border-radius:6px; }
+.option:hover:not(:disabled), .option[aria-pressed="true"] { background:var(--green-soft); }
+.option:disabled { opacity:.6; }
+.avatar { display:grid; place-items:center; border:1px solid var(--line); border-radius:50%; width:30px; height:30px; flex:0 0 30px; font-size:11px; }
+/* Nest aliases while keeping the full-width option hit area. */
+.alias { padding-inline-start:28px; }
+.alias .avatar { width:24px; height:24px; flex-basis:24px; font-size:10px; }
+.alias .identity strong { font-size:12px; font-weight:400; color:var(--muted); }
+.footer { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:5px; padding:8px; border-top:1px solid var(--line); font-size:12px; }
+.notice { padding:4px 10px; margin:0; font-size:12px; overflow-wrap:anywhere; }
+.settings { display:inline-block; margin:4px 10px 8px; font-size:12px; }
+@media (pointer:coarse) { .option, .trigger, .settings { min-height:44px; } }

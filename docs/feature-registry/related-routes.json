@@ -1,0 +1,11 @@
+{
+  "/notes": "knowledge-notes",
+  "/people": "relationship-directory",
+  "/relationships/[id]": "relationship-directory",
+  "/extensions/[slug]": "extensions-store",
+  "/plans": "project-lifecycle",
+  "/tasks": "project-lifecycle",
+  "/settings": "profile",
+  "/settings/email/rules": "mail-routing",
+  "/work": "project-lifecycle"
+}

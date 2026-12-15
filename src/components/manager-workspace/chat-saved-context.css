@@ -1,0 +1,4 @@
+.om-chat-saved-context{display:grid;gap:10px;margin-top:12px;min-width:0}
+.om-chat-saved-card{display:grid;gap:6px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.om-chat-saved-card>span{font-size:13px;color:var(--muted)}
+.om-chat-saved-card>.om-button{justify-self:start;margin-top:4px;min-height:44px}

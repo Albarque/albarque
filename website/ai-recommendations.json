@@ -1,0 +1,33 @@
+{
+  "about": "The model Albarque's settings suggest first for each AI provider: cheap and fast enough for sorting mail and drafting replies. The desktop app downloads this file once a day and keeps a built-in copy. For each provider, the first model that provider still lists is used. Keys are models.dev provider ids. \"training\" says what each provider's API terms say about training on what it is sent: \"none\" means not by default, so the settings show a note instead of asking; \"paid\" means only on its paid tier, so the settings ask the user to confirm a paid key; \"ask\" (and any provider not listed) means the user confirms they checked their account. Check the linked page before changing an entry.",
+  "updated": "2026-12-09",
+  "providers": {
+    "openai": ["gpt-6-luna"],
+    "anthropic": ["claude-haiku-5-5"],
+    "google": ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"],
+    "deepseek": ["deepseek-flash"],
+    "xai": ["grok-4.3"],
+    "mistral": ["mistral-small-latest"],
+    "alibaba": ["qwen3.8-flash"],
+    "alibaba-cn": ["qwen3.8-flash"],
+    "zhipuai": ["glm-5.3-flash"],
+    "zai": ["glm-5.3-flash"],
+    "minimax": ["MiniMax-M3.1-Flash"],
+    "minimax-cn": ["MiniMax-M3.1-Flash"],
+    "groq": ["openai/gpt-oss-120b"],
+    "openrouter": ["deepseek/deepseek-v4.1-flash", "openai/gpt-6-luna", "anthropic/claude-haiku-5.5"]
+  },
+  "training": {
+    "openai": { "policy": "none", "url": "https://developers.openai.com/api/docs/guides/your-data" },
+    "anthropic": { "policy": "none", "url": "https://www.anthropic.com/legal/commercial-terms" },
+    "xai": { "policy": "none", "url": "https://docs.x.ai/docs/resources/faq-api/security" },
+    "groq": { "policy": "none", "url": "https://console.groq.com/docs/legal/services-agreement" },
+    "togetherai": { "policy": "none", "url": "https://docs.together.ai/docs/privacy-and-security" },
+    "alibaba": { "policy": "none", "url": "https://www.alibabacloud.com/help/en/model-studio/data-retention-policy" },
+    "google": { "policy": "paid", "url": "https://ai.google.dev/gemini-api/terms" },
+    "deepseek": { "policy": "ask", "url": "https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html" },
+    "mistral": { "policy": "ask", "url": "https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training" },
+    "openrouter": { "policy": "ask", "url": "https://openrouter.ai/docs/guides/privacy/provider-logging" },
+    "zai": { "policy": "ask", "url": "https://docs.z.ai/legal-agreement/privacy-policy" }
+  }
+}

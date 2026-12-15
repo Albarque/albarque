@@ -1,0 +1,2 @@
+export type UpdatesHealth = { state: "watching" | "off" | "connection_required" | "paused" | "error" | "unknown"; pausedAt?: string; reason?: "publication_failed" | "assessment_failed"; failedEventId?: string; detail?: string };
+export type UpdatesState = { conversationId: string; paused: boolean; readAt: string; unread: number; dismissedEventIds: string[]; available: boolean; health?: UpdatesHealth };

@@ -1,0 +1,14 @@
+.panel { max-width: 54rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 16px 20px; }
+.note, .limits, .meta { color: var(--muted); font-size: var(--text-sm); }
+.note { margin: 0 0 12px; }
+.limits { margin-bottom: 12px; }
+.limits summary { cursor: pointer; min-height: 44px; display: list-item; align-content: center; }
+.limits p { margin: 0 0 12px; max-width: 68ch; }
+.row { min-width: 0; padding: 16px 0; border-top: 1px solid var(--line); }
+.reason { color: var(--muted); font-size: var(--text-sm); }
+.title { display: block; min-height: 44px; width: 100%; padding: 4px 0; text-align: start; font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
+.title:hover { color: var(--green); text-decoration: underline; }
+.title:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: var(--radius-sm); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.actions button { min-height: 44px; }
+@media (max-width: 600px) { .panel { padding: 14px; } }
