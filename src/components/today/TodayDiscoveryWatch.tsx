@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { discoveryLimits, type DiscoveryOption, type DiscoverySource, type DiscoveryTransport, type DiscoveryWatch } from "@/lib/discovery";
 import { TodayDetailWindow } from "./TodayDetailWindow";
 import type { DiscoveryFeedback } from "./discovery-feedback";
+import { watchSuggestions } from "./suggestion-queue";
 import "./today-discovery.css";
 
 const recommendedSources: readonly DiscoverySource[] = ["calendar", "task", "plan"];
@@ -224,18 +225,16 @@ export function TodayDiscoveryNotice({ api, name, feedback, onOpen, hidden }: {
 
   // A deadline requests a fresh, authorized status. The old response must
   // never reveal a postponed item merely because local time has advanced.
-  const keys = status?.info.keys.filter(key => !hidden.includes(key)) ?? [];
-  const waiting = (key: string) => feedback.reminders.waiting(status?.info.reminderKeys?.[key], status?.checkedAt);
-  const next = Math.min(...keys.map(key => waiting(key)?.at ?? Infinity));
+  const queue = feedback.queue(status ? watchSuggestions(status.info) : [], { hidden, asOf: status?.checkedAt });
+  const next = queue.returnsAt;
   useEffect(() => {
     if (!Number.isFinite(next)) return;
     const timer = window.setTimeout(refresh, Math.max(0, next - Date.now()));
     return () => window.clearTimeout(timer);
   }, [next, refresh]);
-  const available = keys.filter(key => !waiting(key));
+  const { available } = queue;
   if (!available.length) return null;
-  const count = available.filter(key => feedback.reminders.get(status?.info.reminderKeys?.[key]) ||
-    !feedback.repeated(status?.info.repeatKeys?.[key])).length;
+  const count = available.filter(item => queue.returning(item) !== "repeat").length;
   if (!count) return <button type="button" className="om-button om-button-quiet om-discovery-repeats" onClick={onOpen}>
     {t("reviewRepeats", { count: available.length })}
   </button>;

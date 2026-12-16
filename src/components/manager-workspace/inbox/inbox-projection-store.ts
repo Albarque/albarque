@@ -371,6 +371,12 @@ export class InboxProjectionStore {
     clearInboxCacheForUser(this.userId);
   }
 
+  /** Drops every cached page and count, then loads the active query again. */
+  reload(options: LoadOptions = {}) {
+    this.clearCache();
+    return this.load(options);
+  }
+
   /** The Inbox came back into view: drop rows and counts, but keep the navigation badge. */
   resume() {
     const unreadCounts = getCachedInboxUnreadCounts(this.userId);
@@ -753,10 +759,7 @@ export class InboxProjectionStore {
     const undo = command.optimistic ? this.change(command.optimistic) : null;
     try {
       const saved = await command.send();
-      if (command.reload !== false) {
-        this.clearCache();
-        void this.load({ background: true });
-      }
+      if (command.reload !== false) void this.reload({ background: true });
       return saved;
     } catch (error) {
       undo?.();
@@ -797,8 +800,7 @@ export class InboxProjectionStore {
         this.pages.reconcileMarkerMessage(saved);
       } else {
         if (targetStatus) this.mergeSaved(message, saved);
-        this.clearCache();
-        void this.load({ background: true });
+        void this.reload({ background: true });
       }
       return saved;
     } catch (error) {
@@ -960,8 +962,7 @@ export class InboxProjectionStore {
           });
         }
       } else {
-        this.clearCache();
-        void this.load();
+        void this.reload();
       }
       this.host.refreshCategoryCounts();
     } catch (error) {

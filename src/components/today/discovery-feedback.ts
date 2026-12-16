@@ -2,6 +2,7 @@ import { category, groups, scoreFeedback, weights, type Group, type Outcome } fr
 import type { DiscoveryIdea } from "@/lib/discovery";
 import type { TodayState } from "./today-state";
 import { discoveryReminders } from "./discovery-reminders";
+import { suggestionQueue, type QueuedSuggestion, type SuggestionQueueOptions } from "./suggestion-queue";
 const day = 86400000;
 const limit = 60;
 const digest = (key: unknown): key is string => typeof key === "string" && /^[a-f0-9]{64}$/.test(key);
@@ -42,6 +43,9 @@ export function discoveryFeedback(state: TodayState | undefined, change: Change,
     stats, repeated, reminders,
     reason: (key: string) => choices?.find(item => item.key === key && dismissal(item.outcome))?.outcome,
     order: (ideas: DiscoveryIdea[]) => choices?.length || ideas.some(idea => reminders.get(idea.reminder?.token)) ? [...ideas].sort((a, b) => priority(b) - priority(a)) : ideas,
+    /** The suggestions to show now, read from these choices and reminders. */
+    queue: <T extends QueuedSuggestion>(items: readonly T[], options: SuggestionQueueOptions<T>) =>
+      suggestionQueue(items, { repeated, reminders }, options),
     enable(on: boolean) {
       change(current => ({ ...current, suggestionChoices: on ? recent(current, clock()) ?? [] : undefined }));
     },

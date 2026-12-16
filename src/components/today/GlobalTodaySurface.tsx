@@ -40,7 +40,8 @@ import dynamic from "next/dynamic";
 import { TodayItemConversation } from "./TodayItemConversation";
 import { OlderEmailReview } from "./OlderEmailReview";
 import { AutoClosedMail } from "./AutoClosedMail";
-import { emailIdsOf, reopenEmailsInInbox, requestQueueOf, settleEmailsInInbox } from "./today-mail-sync";
+import { emailIdsOf, reopenEmailsInInbox, requestQueueOf, runTodayInboxChange, settleEmailsInInbox } from "./today-mail-sync";
+import { applyTodayTransition, reopenTodayItem } from "./today-item-lifecycle";
 import { TodayDetailWindow } from "./TodayDetailWindow";
 import { TodayDiscoveryNotice, TodayDiscoverySettings } from "./TodayDiscoveryWatch";
 import { TodayDiscoveryTrial } from "./TodayDiscoveryTrial";
@@ -221,14 +222,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
   }
 
   function reopenDone(key: string, completedAt?: string) {
-    changeToday(state => {
-      const item = state.done[key];
-      if (!item || (completedAt && (item === true || item.completedAt !== completedAt))) return state;
-      const remaining = { ...state.done };
-      delete remaining[key];
-      if (item !== true && item.card === "mail" && item.emailIds?.length) void reopenEmailsInInbox(item.emailIds, item.queue);
-      return { ...state, done: remaining };
-    });
+    void runTodayInboxChange(applyTodayTransition(changeToday, state => reopenTodayItem(state, key, completedAt)));
   }
 
   function completionToast(reopen: () => void) {
