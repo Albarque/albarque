@@ -1,6 +1,7 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { PendingEmailDraft } from "@/lib/types";
 import { emailDraftSignatureText, MAX_EMAIL_SIGNATURE_LENGTH, normalizeEmailDraftingPreferences, resolveReplyStyle } from "@/lib/manual-email-drafting-preferences";
 import { detectEmailLanguage } from "@/lib/email-language";
@@ -20,7 +21,12 @@ export function ReplyPresentationEditor({ draft, onSaved }: { draft: PendingEmai
   const [preview,setPreview] = useState<ReturnType<typeof prepareReplyPresentation> | null>(null);
   const [busy,setBusy] = useState(false);
   const [status,setStatus] = useState("");
-  useEffect(() => {setGreeting(isReplySalutation(first)?first:"");setSignatureText(emailDraftSignatureText(draft.composeSignature ?? style));setIncludeSignature(draft.composeSignature?.disabled !== true);setPreview(null);}, [draft.id,draft.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (useInputsChanged(draft.id, draft.updatedAt)) {
+    setGreeting(isReplySalutation(first)?first:"");
+    setSignatureText(emailDraftSignatureText(draft.composeSignature ?? style));
+    setIncludeSignature(draft.composeSignature?.disabled !== true);
+    setPreview(null);
+  }
   const savedOverride = preferences.senderOverrides?.[address]?.[language];
   function previewChanges(repair: boolean) {
     const full=renderReplyPresentation(draft.suggestedReply,draft.composeSignature);

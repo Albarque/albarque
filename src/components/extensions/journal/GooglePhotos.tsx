@@ -1,4 +1,5 @@
 "use client";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { useEffect, useRef, useState } from "react";
 import { Images } from "lucide-react";
 import type { Copy } from "../copy";
@@ -39,7 +40,13 @@ export function GooglePhotosButton({ extensionId, slug, room, copy: c, onPicked,
   /** Save the draft before the page goes to Google to sign in. */
   beforeLeave: () => Promise<unknown>;
 }) {
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanel] = useBrowserState<Panel | null>(null, () => {
+    const outcome = new URLSearchParams(window.location.search).get("photos_oauth");
+    if (!outcome) return null;
+    return outcome === "connected"
+      ? { kind: "message", text: c("Google Photos is connected. Press Google Photos again to pick photos.", "已连接 Google 相册。再点一次「Google 相册」即可选照片。", "Google フォトに接続しました。もう一度「Google フォト」を押して写真を選んでください。") }
+      : { kind: "message", tone: "error", text: c("Google Photos wasn't connected. Try again.", "未能连接 Google 相册，请重试。", "Google フォトに接続できませんでした。もう一度お試しください。") };
+  });
   const [busy, setBusy] = useState(false);
   const stop = useRef<(() => void) | null>(null);
 
@@ -51,10 +58,7 @@ export function GooglePhotosButton({ extensionId, slug, room, copy: c, onPicked,
     url.searchParams.delete("photos_oauth");
     url.searchParams.delete("reason");
     window.history.replaceState(window.history.state, "", url.pathname + url.search);
-    setPanel(outcome === "connected"
-      ? { kind: "message", text: c("Google Photos is connected. Press Google Photos again to pick photos.", "已连接 Google 相册。再点一次「Google 相册」即可选照片。", "Google フォトに接続しました。もう一度「Google フォト」を押して写真を選んでください。") }
-      : { kind: "message", tone: "error", text: c("Google Photos wasn't connected. Try again.", "未能连接 Google 相册，请重试。", "Google フォトに接続できませんでした。もう一度お試しください。") });
-  }, [c]);
+  }, []);
 
   useEffect(() => () => stop.current?.(), []);
 

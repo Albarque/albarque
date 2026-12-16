@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, CheckCircle2 } from "lucide-react";
 import { useLocale } from "next-intl";
@@ -28,9 +29,9 @@ export function TodayCalendarColorGroup({ messages: initialMessages, onReview, o
   const [progress, setProgress] = useState<{ action: "apply_color" | "keep_color"; completed: number; total: number; uncertain: number }>();
   const [activeId, setActiveId] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  if (useInputsChanged(key, attempt)) { setEntries(previews()); setSelected([]); setBusy(false); }
   useEffect(() => {
     const controller = new AbortController();
-    setEntries(previews()); setSelected([]); setBusy(false);
     for (const id of ids) {
       void (async () => {
         try {

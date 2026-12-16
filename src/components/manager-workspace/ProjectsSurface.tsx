@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { WorkspacePageHeader } from "./page-header";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { ProjectChat } from "./ProjectChat";
@@ -42,7 +43,7 @@ export function ProjectsSurface({ active, owner }: { active: boolean; owner?: st
   const archived = params.get("view") === "archived";
   const t = useTranslations("projects");
   const common = useTranslations("common");
-  const detailCache = useRef(new Map<string, ProjectSnapshot>());
+  const [detailCache] = useState(() => new Map<string, ProjectSnapshot>());
   const listSnapshot = useRef<{ loadedAt: number; revision: number } | undefined>(undefined);
   const [projects, setProjects] = useState<ProjectListItem[] | null>(null);
   const [error, setError] = useState(false);
@@ -82,9 +83,7 @@ export function ProjectsSurface({ active, owner }: { active: boolean; owner?: st
     return () => controller.abort();
   }, [active, creating, selected, revision, projectsApi]);
 
-  useEffect(() => {
-    setMenu(null);
-  }, [active, archived, creating, selected]);
+  if (useInputsChanged(active, archived, creating, selected)) { setMenu(null); }
 
   useLayoutEffect(() => {
     const panel = menuPanel.current;
@@ -133,7 +132,7 @@ export function ProjectsSurface({ active, owner }: { active: boolean; owner?: st
     setActionError(false);
     setMenu(null);
     try {
-      detailCache.current.delete(project.id);
+      detailCache.delete(project.id);
       if (status === "delete") {
         await projectsApi.remove(project.id);
         setProjects(current => current?.filter(item => item.id !== project.id) ?? null);
@@ -185,7 +184,7 @@ export function ProjectsSurface({ active, owner }: { active: boolean; owner?: st
         id={selected}
         active={active}
         owner={owner}
-        cache={detailCache.current}
+        cache={detailCache}
         archived={archived}
         title={projects?.find(project => project.id === selected)?.title}
         initialProject={projects?.find(project => project.id === selected)}
@@ -459,12 +458,11 @@ function ProjectDetail({ id, title, archived, active, owner, initialProject, cac
   const [mailConnected, setMailConnected] = useState(false);
   const refreshHistory = useRef<(() => void) | null>(null);
 
+  if (useInputsChanged(id, revision, cache, active, projectsApi, locale)) { if (active) { setError(false); setHistoryError(false); } }
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    setError(false);
-    setHistoryError(false);
     // This cache belongs to the mounted workspace, never browser storage or another account.
     const remember = (snapshot: ProjectSnapshot) => {
       cache.set(id, { ...cache.get(id), ...snapshot });

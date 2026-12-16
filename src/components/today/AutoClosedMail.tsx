@@ -34,10 +34,9 @@ export function AutoClosedMail({ onOpen }: { onOpen: (emailId: string) => void }
   const [failed, setFailed] = useState<string>();
 
   const load = useCallback((signal?: AbortSignal) => {
-    setError(false);
     apiGet<{ messages?: InboxMessageListItem[] }>(`/api/email/messages?workflow=done&conversations=true&limit=${SHOWN * 2}`,
       "Could not load closed mail.", { signal })
-      .then(payload => { if (!signal?.aborted) setRows((payload.messages ?? []).filter(isClosedBySystem).slice(0, SHOWN)); })
+      .then(payload => { if (!signal?.aborted) { setRows((payload.messages ?? []).filter(isClosedBySystem).slice(0, SHOWN)); setError(false); } })
       .catch(() => { if (!signal?.aborted) setError(true); });
   }, []);
   useEffect(() => {

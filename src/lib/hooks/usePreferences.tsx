@@ -1,5 +1,6 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useHydrated, useBrowserState } from "@/lib/use-render-inputs";
+import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { DENSITY_STORAGE_KEY, LOCALE_STORAGE_KEY, THEME_STORAGE_KEY, isDensity, isLocalePreference, resolveLocale, resolveTheme, type AppLocale, type Density, type LocalePreference, type ThemePreference } from "../preferences";
 import { persistThemePreference, readThemePreference } from "../theme-persistence";
 import { DEFAULT_COLOR_THEME, persistColorTheme, readStoredColorTheme, type ColorThemeId } from "../color-themes";
@@ -56,32 +57,25 @@ function setLocaleCookie(next: LocalePreference) {
   document.cookie = parts.join("; ");
 }
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemePreference>("system");
-  const [colorTheme, setColorThemeState] = useState<ColorThemeId>(DEFAULT_COLOR_THEME);
-  const [density, setDensityState] = useState<Density>("comfortable");
-  const [localePreference, setLocalePreferenceState] = useState<LocalePreference>("auto");
-  const [systemDark, setSystemDark] = useState<boolean>(false);
-  const [preferencesReady, setPreferencesReady] = useState(false);
+  const [theme, setThemeState] = useBrowserState<ThemePreference>("system", readStoredTheme);
+  const [colorTheme, setColorThemeState] = useBrowserState<ColorThemeId>(DEFAULT_COLOR_THEME, readStoredColorTheme);
+  const [density, setDensityState] = useBrowserState<Density>("comfortable", readStoredDensity);
+  const [localePreference, setLocalePreferenceState] = useBrowserState<LocalePreference>("auto", readStoredLocalePreference);
+  const [systemDark, setSystemDark] = useBrowserState(false, () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
+  const preferencesReady = useHydrated();
 
   useEffect(() => {
-    const storedTheme = readStoredTheme();
-    setThemeState(storedTheme);
-    // Migrate existing choices and repair either storage copy on every full load.
-    persistThemePreference(storedTheme, THEME_STORAGE_KEY);
-    setColorThemeState(readStoredColorTheme());
-    setDensityState(readStoredDensity());
-    setLocalePreferenceState(readStoredLocalePreference());
-    setPreferencesReady(true);
-    if (typeof window === "undefined" || !window.matchMedia) return;
+    // Repair either storage copy on every full load.
+    persistThemePreference(readStoredTheme(), THEME_STORAGE_KEY);
+    if (!window.matchMedia) return;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    setSystemDark(mq.matches);
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
     if (typeof mq.addEventListener === "function") {
       mq.addEventListener("change", onChange);
       return () => mq.removeEventListener("change", onChange);
     }
     return undefined;
-  }, []);
+  }, [setSystemDark]);
 
   const resolved = resolveTheme(theme, systemDark);
   const effectiveLocale = resolveLocale(localePreference, readBrowserLocale());
@@ -99,19 +93,19 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     if (typeof window !== "undefined") {
       persistThemePreference(next, THEME_STORAGE_KEY);
     }
-  }, []);
+  }, [setThemeState]);
 
   const setColorTheme = useCallback((next: ColorThemeId) => {
     setColorThemeState(next);
     if (typeof window !== "undefined") persistColorTheme(next);
-  }, []);
+  }, [setColorThemeState]);
 
   const setDensity = useCallback((next: Density) => {
     setDensityState(next);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(DENSITY_STORAGE_KEY, next);
     }
-  }, []);
+  }, [setDensityState]);
 
   const setLocalePreference = useCallback((next: LocalePreference) => {
     setLocalePreferenceState(next);
@@ -122,7 +116,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     if (typeof window !== "undefined") {
       window.location.reload();
     }
-  }, []);
+  }, [setLocalePreferenceState]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({

@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useHydrated } from "@/lib/use-render-inputs";
+import { useLayoutEffect, useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles, X } from "lucide-react";
 import { useLocale } from "next-intl";
@@ -14,9 +15,9 @@ type Props = {
 /** Visibility is presentation only: children remain mounted during dismissal. */
 export function FloatingManagerChat({ open, title, subtitle, triggerRef, onClose, children, id }: Props) {
   const locale = useLocale(), headingId = useId(), panel = useRef<HTMLElement>(null);
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
-  const callbacks = useRef(onClose); callbacks.current = onClose;
+  const mounted = useHydrated();
+  const callbacks = useRef(onClose);
+  useLayoutEffect(() => { callbacks.current = onClose; });
   useEffect(() => {
     if (!open || !mounted) return;
     panel.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();

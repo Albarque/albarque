@@ -1,4 +1,6 @@
 "use client";
+import type { createReaderActions } from "./reader-actions";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { onChange } from "@/lib/change-events";
 import { startBackoffPolling } from "@/lib/visible-polling";
@@ -6,7 +8,7 @@ import { EmailDraftQualityNotice } from "../EmailDraftQualityNotice";
 import { mailStatusFor } from "@/lib/manual-triage-decision";
 import { ConversationStatus } from "@/components/email/ConversationStatus";
 import { EmailProjectPicker } from "./email-project-picker";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffectEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { localizedCopy } from "@/lib/preferences";
 import { ReadWithAiSender } from "@/components/email/ReadWithAiSender";
@@ -57,7 +59,7 @@ import { composeTargetDate, composeTargetFrom, forwardTargetPreview, quotedReply
 function openReviewRoute() {
   const parts = window.location.pathname.split("/").filter(Boolean);
   const localePrefix = parts[0] && parts[0].length <= 5 ? `/${parts[0]}` : "";
-  window.location.assign(`${localePrefix}/inbox`);
+  navigateClient(`${localePrefix}/inbox`);
 }
 /**
  * Opens the rule editor seeded from this email: its mailing list when it has one, else its sender,
@@ -103,13 +105,11 @@ export function EmailMessageCard({
   responseOnly = false,
   managerName = "Alba",
   showReceivingAccount = false,
-  compactAction,
-  compactActionCommand,
+  readerActions: readerCommands,
   toolbarTarget,
   compactInboxLayout = false,
   hideToolbarActions = false,
   requestedAction,
-  onCompactActionHandled,
   pinBusy = false,
   onReadStateChange,
   onSnooze,
@@ -138,13 +138,11 @@ export function EmailMessageCard({
   responseOnly?: boolean;
   managerName?: string;
   showReceivingAccount?: boolean;
-  compactAction?: CompactInboxAction;
-  compactActionCommand?: EmailMessageCommand;
+  readerActions?: ReturnType<typeof createReaderActions>;
   toolbarTarget?: HTMLElement | null;
   compactInboxLayout?: boolean;
   hideToolbarActions?: boolean;
   requestedAction?: { kind: "draft_reply" | "review_draft"; requestId: number };
-  onCompactActionHandled?: () => void;
   pinBusy?: boolean;
   onReadStateChange?: (isUnread: boolean) => Promise<void>;
   /** Snoozes the conversation until a time, or unsnoozes it with null. Omit to hide snooze. */
@@ -190,7 +188,7 @@ export function EmailMessageCard({
   const [draftInstructionsOpen, setDraftInstructionsOpen] = useState(false);
   const [composerDraftActive, setComposerDraftActive] = useState(false);
   const [composerDraftSummary, setComposerDraftSummary] = useState<string | null>(null);
-  const activeDraftInstructionsRef = useRef("");
+  const [activeDraftInstructions, setActiveDraftInstructions] = useState("");
   const manualTextEditedDuringDraftRef = useRef(false);
   const interfaceLocale = useLocale();
   const lc = (en: string, zh: string, ja: string) => localizedCopy(interfaceLocale, en, zh, ja);
@@ -447,11 +445,15 @@ export function EmailMessageCard({
     : knownReplySender ?? senderOptions?.email;
   const selectedSmtpIdentity = savedSenderDraft ? savedSenderDraft.smtpIdentityId : replySender ? senderOptions?.smtpIdentityIds?.[replySender.toLowerCase()] : undefined;
   const replySenderRequired = Boolean(replyAccountId && !replySender);
+  if (useInputsChanged(activeInlinePanel, knownReplySender, senderMessageId, replyAccountId, replySenderKey, replySenderAttempt, emailTools)) {
+    if ((activeInlinePanel === "manual_reply" || activeInlinePanel === "forward") && (replyAccountId || !knownReplySender)) {
+    setResolvedReplySender(undefined);
+    setReplySenderSelection("");
+    }
+  }
   useEffect(() => {
     if ((activeInlinePanel !== "manual_reply" && activeInlinePanel !== "forward") || (!replyAccountId && knownReplySender)) return;
     const controller = new AbortController();
-    setResolvedReplySender(undefined);
-    setReplySenderSelection("");
     void (async () => {
       try {
         const response = await emailTools.replySenders(senderMessageId, controller.signal);
@@ -485,25 +487,18 @@ export function EmailMessageCard({
     blockedRemoteImageCount: item.blockedRemoteImageCount ?? selectedBody?.blockedRemoteImageCount,
     attachments: messageAttachments.map(a => ({ ...a, downloadUrl: a.downloadUrl ?? `/api/email/messages/${message.id}/attachments/${a.id}` })),
   } : item);
-  const replyRecipientExclusions = new Set(
+  const replyRecipientExclusions = useMemo(() => new Set(
     [message.fromEmail, ...replyExcludedEmails, ...(senderOptions?.senders ?? []), ...(message.bcc ?? [])]
       .map((email) => email.trim().toLowerCase())
       .filter(Boolean),
-  );
+  ), [message.fromEmail, replyExcludedEmails, senderOptions, message.bcc]);
   const currentReplyAllRecipients = useMemo(
     () =>
       toComposeRecipients([
         ...(message.recipients ?? []),
         ...(message.cc ?? []),
       ]).filter((recipient) => !replyRecipientExclusions.has(recipient.email)),
-    [
-      message.cc,
-      message.recipients,
-      replyExcludedEmails,
-      senderOptions,
-      message.fromEmail,
-      message.bcc,
-    ],
+    [message.cc, message.recipients, replyRecipientExclusions],
   );
   function replyAllRecipientsFor(target: ComposeTarget) {
     const exclusions = new Set(
@@ -625,7 +620,7 @@ export function EmailMessageCard({
     draftAbortRef.current?.abort();
     const controller = new AbortController();
     draftAbortRef.current = controller;
-    activeDraftInstructionsRef.current = trimmed;
+    setActiveDraftInstructions(trimmed);
     manualTextEditedDuringDraftRef.current = false;
     setComposerDraftActive(true);
     setDraftInstructionsOpen(true);
@@ -651,7 +646,7 @@ export function EmailMessageCard({
           setComposerDraftSummary(result.draft.summary || null);
         }
         setInstructions("");
-        activeDraftInstructionsRef.current = "";
+        setActiveDraftInstructions("");
       }
     } catch (error) {
       if (!controller.signal.aborted && runId === draftRunRef.current) {
@@ -671,7 +666,7 @@ export function EmailMessageCard({
     draftAbortRef.current?.abort();
     draftRunRef.current += 1;
     draftAbortRef.current = null;
-    activeDraftInstructionsRef.current = "";
+    setActiveDraftInstructions("");
     setDraftingBusy(false);
   }
 
@@ -926,7 +921,6 @@ export function EmailMessageCard({
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messageDrawerOpen]);
 
   useEffect(() => {
@@ -963,8 +957,9 @@ export function EmailMessageCard({
     void loadMessageDetail(true);
   }, [isReadingPane, loadMessageDetail]);
 
-  useEffect(() => {
-    cancelDrafting();
+  if (useInputsChanged(message.id)) {
+    setActiveDraftInstructions("");
+    setDraftingBusy(false);
     setInstructions("");
     setManualText("");
     setManualError(null);
@@ -992,9 +987,12 @@ export function EmailMessageCard({
     setComposerDraftActive(false);
     setComposerDraftSummary(null);
     setActiveInlinePanel(null);
-
-
     setDraftingUnavailable(null);
+  }
+  useEffect(() => () => {
+    draftAbortRef.current?.abort();
+    draftAbortRef.current = null;
+    draftRunRef.current += 1;
   }, [message.id]);
 
   useEffect(() => {
@@ -1344,8 +1342,7 @@ export function EmailMessageCard({
   }
 
   const handledRequestedAction = useRef<number | undefined>(undefined);
-  const requestedActionRunner = useRef<(kind: "draft_reply" | "review_draft") => void>(() => {});
-  requestedActionRunner.current = kind => {
+  const runRequestedAction = useEffectEvent((kind: "draft_reply" | "review_draft") => {
     const draft = inboxMessageDraft(message, "reply");
     if (draft) {
       document.getElementById(`email-draft-${draft.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1357,18 +1354,18 @@ export function EmailMessageCard({
       setComposerDraftActive(true);
       void handleDraft();
     }
-  };
+  });
   useEffect(() => {
     if (!requestedAction || handledRequestedAction.current === requestedAction.requestId) return;
     handledRequestedAction.current = requestedAction.requestId;
-    requestedActionRunner.current(requestedAction.kind);
+    runRequestedAction(requestedAction.kind);
   }, [requestedAction]);
 
   /** The Mark menu's Snooze… item is offered and enabled. */
   const muteOffered = Boolean(isReadingPane && onMute && canToggleInboxMute(message));
   const snoozeOffered = Boolean(isReadingPane && onSnooze && !isSnoozed(message.snoozedUntil)
     && message.triage?.disposition === "inbox" && message.isPinned !== true);
-  useEffect(() => {
+  const handleCompactAction = useEffectEvent((compactAction: CompactInboxAction, compactActionCommand?: EmailMessageCommand) => {
     if (!compactAction || !isReadingPane) return;
     if (compactAction === "details" && actionModel.detailsAction) {
       handleOutcomeAction(actionModel.detailsAction);
@@ -1406,26 +1403,10 @@ export function EmailMessageCard({
         requestId: compactMenuRequestIdRef.current,
       });
     }
-    onCompactActionHandled?.();
-  }, [
-    compactAction,
-    compactActionCommand,
-    compactInboxLayout,
-    actionModel.dangerActions,
-    actionModel.detailsAction,
-    actionModel.replyActions,
-    forwardAction,
-    handleOutcomeAction,
-    handleDirectCommand,
-    toggleReadState,
-    snoozeOffered,
-    muteOffered,
-    message.mutedAt,
-    actionModel.workAction,
-    message.isFlagged,
-    isReadingPane,
-    onCompactActionHandled,
-  ]);
+  });
+  useEffect(() => {
+    if (readerCommands && isReadingPane) return readerCommands.attach(message.id, (action, command) => handleCompactAction(action, command));
+  }, [readerCommands, isReadingPane, message.id]);
 
   async function confirmPermanentDelete() {
     if (!confirmingPermanentDelete) return;
@@ -1489,12 +1470,9 @@ export function EmailMessageCard({
   const phoneReader = isReadingPane && compactInboxLayout && compactActionPresentation && !responseOnly;
   const showForwardButton = !phoneReader && (responseOnly || (isReadingPane && (compactInboxLayout || Boolean(toolbarTarget))));
   const overflowWorkAction = phoneReader || (isReadingPane && narrowActionBar && !sharedToolbar);
-  const moreSupportActions = [
-    ...actionModel.supportActions.filter(
-      (action) => action.kind === "forward" ? !showForwardButton : !(showForwardButton && isForwardAction(action)) && overflowWorkAction,
-    ),
-    ...(overflowWorkAction && actionModel.workAction ? [actionModel.workAction] : []),
-  ];
+  const moreSupportActions = actionModel.supportActions.filter(action =>
+    action.kind === "forward" ? !showForwardButton : !(showForwardButton && isForwardAction(action)) && overflowWorkAction
+  ).concat(overflowWorkAction && actionModel.workAction ? [actionModel.workAction] : []);
   const headerReplyAction = actionModel.replyActions.find(action => action.kind === "manual_reply" || action.kind === "open_draft");
   // Done closes a Needs action conversation: it archives, and the toast offers Undo.
   const showDone = isReadingPane && !responseOnly && !hideToolbarActions && mailStatus === "suggestions";
@@ -1542,11 +1520,7 @@ export function EmailMessageCard({
     ];
     return (
       <div className="om-compose-mode" role="radiogroup" aria-label={lc("Response type", "回复方式", "返信の種類")}>
-        {modes.map((mode) => (
-          <button key={mode.key} type="button" role="radio" aria-checked={current === mode.key}
-            className={current === mode.key ? "is-active" : ""} disabled={busy}
-            onClick={() => switchComposeMode(mode.key)}>{mode.label}</button>
-        ))}
+        {modes.map(mode => <ComposeModeButton key={mode.key} mode={mode} current={current} busy={busy} onSelect={switchComposeMode} />)}
       </div>
     );
   }
@@ -1632,15 +1606,18 @@ export function EmailMessageCard({
     disabled: commandBusy,
     onSelect: () => { void handleMute(!message.mutedAt); },
   }] : [];
-  const dangerItems = actionModel.dangerActions.map((action) => ({
-    key: action.label,
-    label: outcomeButtonLabel(action),
-    className: actionButtonClassName(action),
-    disabled: commandBusy,
-    onSelect: () => handleOutcomeAction(action),
-    title: action.helpText,
-    ariaLabel: action.ariaLabel,
-  }));
+  function outcomeMenuItem(action: EmailOutcomeAction, disabled = false) {
+    return {
+      key: action.label,
+      label: outcomeButtonLabel(action),
+      className: actionButtonClassName(action),
+      disabled,
+      onSelect: () => handleOutcomeAction(action),
+      title: action.helpText,
+      ariaLabel: action.ariaLabel,
+    };
+  }
+  const dangerItems = actionModel.dangerActions.map(action => outcomeMenuItem(action, commandBusy));
 
   const responseActions = doneAction || replyAction || (showForwardButton && forwardAction) ? (
     <div className="om-inbox-response-actions" role="group" aria-label={tInbox("messageActions.respond")}>
@@ -1662,15 +1639,145 @@ export function EmailMessageCard({
     </div>
   ) : null;
   const folderTargets = message.direction === "outgoing" ? [] : moveTargets(mailFolders, [message.accountId]);
-  const moveItems = actionModel.moveActions.map((action) => ({
-    key: action.label,
-    label: outcomeButtonLabel(action),
-    className: actionButtonClassName(action),
-    onSelect: () => handleOutcomeAction(action),
-    title: action.helpText,
-    ariaLabel: action.ariaLabel,
-  }));
-  const renderActionBar = () => responseOnly ? (compactInboxLayout ? null : responseActions) : (
+  const moveItems = actionModel.moveActions.map(action => outcomeMenuItem(action));
+
+  const receivedAt = formatRelativeDate(messageDetail?.receivedAt ?? message.receivedAt);
+  const envelope = (
+    <details className="om-message-envelope">
+      <summary id={"message-reading-title-" + message.id}>
+        <strong>{senderLabel}</strong>
+        <span>{receivedAt}</span>
+        {showReceivingAccount && message.accountEmail ? (
+          <span
+            className="om-inbox-account-badge om-inbox-reading-account-badge"
+            title={inboxAccountBadgeLabel(message)}
+            aria-label={inboxAccountBadgeLabel(message)}
+          >
+            <Inbox size={11} aria-hidden="true" />
+            <span className="om-inbox-account-badge-text">{inboxAccountBadgeLabel(message)}</span>
+          </span>
+        ) : null}
+      </summary>
+      <dl className="om-message-metadata">
+        {phoneReader && message.subject ? <div><dt>{localizedCopy(interfaceLocale, "Subject", "主题", "件名")}</dt><dd>{message.subject}</dd></div> : null}
+        <div><dt>{tEmail("from")}</dt><dd>{fullSender}</dd></div>
+        <div>
+          <dt>{tEmail("to")}</dt>
+          <dd>{(messageDetail?.recipients ?? message.recipients).join(", ") || "Unknown"}</dd>
+        </div>
+        <div><dt>{tEmail("date")}</dt><dd>{receivedAt}</dd></div>
+        {selectedCc.length ? <div><dt>Cc</dt><dd>{selectedCc.join(", ")}</dd></div> : null}
+        {selectedBcc.length ? <div><dt>Bcc</dt><dd>{selectedBcc.join(", ")}</dd></div> : null}
+      </dl>
+    </details>
+  );
+
+  const fromLabel = lc("From", "发件人", "差出人");
+  const toLabel = lc("To", "收件人", "宛先");
+  const checkingSenderLabel = lc("Checking sending address…", "正在检查发件地址…", "送信アドレスを確認中…");
+  const senderWarning = senderOptions?.warning === sendingAddressesError
+    ? lc(sendingAddressesError, "无法加载发件地址。", "送信アドレスを読み込めませんでした。")
+    : senderOptions?.warning;
+  const forwardedContentLabel = lc("Forwarded email content", "转发邮件内容", "転送するメールの内容");
+  const cancelLabel = lc("Cancel", "取消", "キャンセル");
+  const savingLabel = lc("Saving…", "正在保存…", "保存中…");
+  const saveDraftLabel = lc("Save draft", "保存草稿", "下書きを保存");
+  const sendingLabel = lc("Sending…", "正在发送…", "送信中…");
+  const sendLabel = lc("Send", "发送", "送信");
+  const draftWithLabel = lc(`Draft with ${managerName}`, `用 ${managerName} 起草`, `${managerName} で下書き`);
+  const triageChips = (
+    <>
+      {message.triage.reviewState === "delayed" ? (
+        <span
+          className="om-badge om-badge-amber om-inbox-triage-retry"
+          role="status"
+        >
+          {lc("Triage delayed", "分类延迟", "仕分けが遅れています")}
+        </span>
+      ) : null}
+      {urgencyReasons.map((chip) => (
+        <span key={chip}>{chip}</span>
+      ))}
+      {message.workState === "pending_review" ||
+      message.workState === "pending" ? (
+        <span>{lc("Proposal waiting", "有待处理的提案", "提案が保留中")}</span>
+      ) : null}
+      {message.linkedRecordCount > 0 ? (
+        <span>
+          {lc(
+            `Linked to ${message.linkedRecordCount} record${message.linkedRecordCount === 1 ? "" : "s"}`,
+            `已关联 ${message.linkedRecordCount} 条记录`,
+            `${message.linkedRecordCount} 件の記録にリンク`,
+          )}
+        </span>
+      ) : null}
+    </>
+  );
+  const categoryChips = (
+    <>
+      {presentation.chips.length > 0 ? (
+        <div
+          className="email-action-items"
+          aria-label={lc(`Categories for ${message.subject || "email"}`, `“${message.subject || "邮件"}”的分类`, `「${message.subject || "メール"}」のカテゴリ`)}
+        >
+          {presentation.chips
+            .filter((chip) => !urgencyReasons.includes(chip))
+            .map((chip) => (
+              <span key={chip}>{chip}</span>
+            ))}
+        </div>
+      ) : null}
+      {suggestedLabels.length > 0 ? (
+        <div
+          className="email-action-items"
+          aria-label={lc(`Suggestions for ${message.subject || "email"}`, `“${message.subject || "邮件"}”的建议`, `「${message.subject || "メール"}」の提案`)}
+        >
+          <span>
+            {lc(
+              `${suggestedLabels.length} category suggestion${suggestedLabels.length === 1 ? "" : "s"}`,
+              `${suggestedLabels.length} 个分类建议`,
+              `カテゴリの提案 ${suggestedLabels.length} 件`,
+            )}
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
+  const confirmDelivery = !hideToolbarActions && getMessageTriage(statusSource).reason === smtpSenderCheckPendingReason && mailStatus !== "done" ? (
+    <button type="button" className="om-button om-button-secondary" disabled={organizationBusy} onClick={() => changeStatus("done")}>
+      {localizedCopy(interfaceLocale, "Confirm delivery", "确认送达", "受信を確認")}
+    </button>
+  ) : null;
+  const triageSummary = (
+    <div className="email-action-items" aria-label={lc("Triage summary for " + (message.subject || "email"), `“${message.subject || "邮件"}”的分类摘要`, `「${message.subject || "メール"}」の仕分けの概要`)}>
+      <ConversationStatus
+        message={messageDetail?.conversationHeadId && messageDetail.conversationHeadId !== message.id ? messageDetail : message}
+        priority={messageDetail?.conversationHeadId && messageDetail.conversationHeadId !== message.id ? messageDetail.triage.priority : triage.priority}
+        explainOnDemand={phoneReader}
+      >
+        {isReadingPane ? <>
+          <EmailProjectPicker key={message.id} messageId={message.id} />
+          {!phoneReader && confirmDelivery}
+          {triageChips}{categoryChips}
+        </> : null}
+      </ConversationStatus>
+      {isReadingPane && !hideToolbarActions && message.direction !== "outgoing" ? (
+        <ReadWithAiSender key={message.id} messageId={message.id} sender={message.normalizedFromEmail || message.fromEmail} triage={message.triage} />
+      ) : null}
+      {!isReadingPane && triageChips}
+    </div>
+  );
+
+  const canFollowUp = Boolean(onSaveFollowUp) && !hideToolbarActions && !["spam", "trash"].includes(message.triage.disposition);
+  const followUpState = useEmailFollowUpDate(message.id, canFollowUp);
+  const followUp = canFollowUp && onSaveFollowUp
+    ? <ManualEmailFollowUp key={userId + message.id} state={followUpState} onSave={onSaveFollowUp} />
+    : null;
+  const showReaderStatus = !hideToolbarActions && moveItems.length > 0 && (!responseOnly || Boolean(followUp));
+  const supportMenuItems = moreSupportActions.map(action =>
+    outcomeMenuItem(action, draftingBusy && (action.kind === "draft" || action.kind === "auto_draft")),
+  );
+  const actionBar = responseOnly ? (compactInboxLayout ? null : responseActions) : (
     <div
       className={
         isReadingPane
@@ -1855,15 +1962,7 @@ export function EmailMessageCard({
             className: "om-button om-button-secondary om-email-card-action",
             onSelect: () => navigateClient(emailRuleHref(message, window.location.pathname, window.location.search, { keepOut: true })),
           }]),
-          ...moreSupportActions.map((action) => ({
-            key: action.label,
-            label: outcomeButtonLabel(action),
-            className: actionButtonClassName(action),
-            disabled: draftingBusy && (action.kind === "draft" || action.kind === "auto_draft"),
-            onSelect: () => handleOutcomeAction(action),
-            title: action.helpText,
-            ariaLabel: action.ariaLabel,
-          })),
+          ...supportMenuItems,
           ...(actionModel.detailsAction
             ? [
                 {
@@ -1887,141 +1986,6 @@ export function EmailMessageCard({
       {folderTargets.length ? <MoveToFolderDialog open={moveFolderOpen} accountId={message.accountId} messageIds={[message.id]} onClose={() => setMoveFolderOpen(false)} /> : null}
     </div>
   );
-
-  const receivedAt = formatRelativeDate(messageDetail?.receivedAt ?? message.receivedAt);
-  const envelope = (
-    <details className="om-message-envelope">
-      <summary id={"message-reading-title-" + message.id}>
-        <strong>{senderLabel}</strong>
-        <span>{receivedAt}</span>
-        {showReceivingAccount && message.accountEmail ? (
-          <span
-            className="om-inbox-account-badge om-inbox-reading-account-badge"
-            title={inboxAccountBadgeLabel(message)}
-            aria-label={inboxAccountBadgeLabel(message)}
-          >
-            <Inbox size={11} aria-hidden="true" />
-            <span className="om-inbox-account-badge-text">{inboxAccountBadgeLabel(message)}</span>
-          </span>
-        ) : null}
-      </summary>
-      <dl className="om-message-metadata">
-        {phoneReader && message.subject ? <div><dt>{localizedCopy(interfaceLocale, "Subject", "主题", "件名")}</dt><dd>{message.subject}</dd></div> : null}
-        <div><dt>{tEmail("from")}</dt><dd>{fullSender}</dd></div>
-        <div>
-          <dt>{tEmail("to")}</dt>
-          <dd>{(messageDetail?.recipients ?? message.recipients).join(", ") || "Unknown"}</dd>
-        </div>
-        <div><dt>{tEmail("date")}</dt><dd>{receivedAt}</dd></div>
-        {selectedCc.length ? <div><dt>Cc</dt><dd>{selectedCc.join(", ")}</dd></div> : null}
-        {selectedBcc.length ? <div><dt>Bcc</dt><dd>{selectedBcc.join(", ")}</dd></div> : null}
-      </dl>
-    </details>
-  );
-
-  const fromLabel = lc("From", "发件人", "差出人");
-  const toLabel = lc("To", "收件人", "宛先");
-  const checkingSenderLabel = lc("Checking sending address…", "正在检查发件地址…", "送信アドレスを確認中…");
-  const senderWarning = senderOptions?.warning === sendingAddressesError
-    ? lc(sendingAddressesError, "无法加载发件地址。", "送信アドレスを読み込めませんでした。")
-    : senderOptions?.warning;
-  const forwardedContentLabel = lc("Forwarded email content", "转发邮件内容", "転送するメールの内容");
-  const cancelLabel = lc("Cancel", "取消", "キャンセル");
-  const savingLabel = lc("Saving…", "正在保存…", "保存中…");
-  const saveDraftLabel = lc("Save draft", "保存草稿", "下書きを保存");
-  const sendingLabel = lc("Sending…", "正在发送…", "送信中…");
-  const sendLabel = lc("Send", "发送", "送信");
-  const draftWithLabel = lc(`Draft with ${managerName}`, `用 ${managerName} 起草`, `${managerName} で下書き`);
-  const triageChips = (
-    <>
-      {message.triage.reviewState === "delayed" ? (
-        <span
-          className="om-badge om-badge-amber om-inbox-triage-retry"
-          role="status"
-        >
-          {lc("Triage delayed", "分类延迟", "仕分けが遅れています")}
-        </span>
-      ) : null}
-      {urgencyReasons.map((chip) => (
-        <span key={chip}>{chip}</span>
-      ))}
-      {message.workState === "pending_review" ||
-      message.workState === "pending" ? (
-        <span>{lc("Proposal waiting", "有待处理的提案", "提案が保留中")}</span>
-      ) : null}
-      {message.linkedRecordCount > 0 ? (
-        <span>
-          {lc(
-            `Linked to ${message.linkedRecordCount} record${message.linkedRecordCount === 1 ? "" : "s"}`,
-            `已关联 ${message.linkedRecordCount} 条记录`,
-            `${message.linkedRecordCount} 件の記録にリンク`,
-          )}
-        </span>
-      ) : null}
-    </>
-  );
-  const categoryChips = (
-    <>
-      {presentation.chips.length > 0 ? (
-        <div
-          className="email-action-items"
-          aria-label={lc(`Categories for ${message.subject || "email"}`, `“${message.subject || "邮件"}”的分类`, `「${message.subject || "メール"}」のカテゴリ`)}
-        >
-          {presentation.chips
-            .filter((chip) => !urgencyReasons.includes(chip))
-            .map((chip) => (
-              <span key={chip}>{chip}</span>
-            ))}
-        </div>
-      ) : null}
-      {suggestedLabels.length > 0 ? (
-        <div
-          className="email-action-items"
-          aria-label={lc(`Suggestions for ${message.subject || "email"}`, `“${message.subject || "邮件"}”的建议`, `「${message.subject || "メール"}」の提案`)}
-        >
-          <span>
-            {lc(
-              `${suggestedLabels.length} category suggestion${suggestedLabels.length === 1 ? "" : "s"}`,
-              `${suggestedLabels.length} 个分类建议`,
-              `カテゴリの提案 ${suggestedLabels.length} 件`,
-            )}
-          </span>
-        </div>
-      ) : null}
-    </>
-  );
-  const confirmDelivery = !hideToolbarActions && getMessageTriage(statusSource).reason === smtpSenderCheckPendingReason && mailStatus !== "done" ? (
-    <button type="button" className="om-button om-button-secondary" disabled={organizationBusy} onClick={() => changeStatus("done")}>
-      {localizedCopy(interfaceLocale, "Confirm delivery", "确认送达", "受信を確認")}
-    </button>
-  ) : null;
-  const triageSummary = (
-    <div className="email-action-items" aria-label={lc("Triage summary for " + (message.subject || "email"), `“${message.subject || "邮件"}”的分类摘要`, `「${message.subject || "メール"}」の仕分けの概要`)}>
-      <ConversationStatus
-        message={messageDetail?.conversationHeadId && messageDetail.conversationHeadId !== message.id ? messageDetail : message}
-        priority={messageDetail?.conversationHeadId && messageDetail.conversationHeadId !== message.id ? messageDetail.triage.priority : triage.priority}
-        explainOnDemand={phoneReader}
-      >
-        {isReadingPane ? <>
-          <EmailProjectPicker key={message.id} messageId={message.id} />
-          {!phoneReader && confirmDelivery}
-          {triageChips}{categoryChips}
-        </> : null}
-      </ConversationStatus>
-      {isReadingPane && !hideToolbarActions && message.direction !== "outgoing" ? (
-        <ReadWithAiSender key={message.id} messageId={message.id} sender={message.normalizedFromEmail || message.fromEmail} triage={message.triage} />
-      ) : null}
-      {!isReadingPane && triageChips}
-    </div>
-  );
-
-  const canFollowUp = Boolean(onSaveFollowUp) && !hideToolbarActions && !["spam", "trash"].includes(message.triage.disposition);
-  const followUpState = useEmailFollowUpDate(message.id, canFollowUp);
-  const followUp = canFollowUp && onSaveFollowUp
-    ? <ManualEmailFollowUp key={userId + message.id} state={followUpState} onSave={onSaveFollowUp} />
-    : null;
-  const showReaderStatus = !hideToolbarActions && moveItems.length > 0 && (!responseOnly || Boolean(followUp));
-  const actionBar = renderActionBar();
   const readerActions = sharedToolbar
     ? (!hideToolbarActions && toolbarTarget ? createPortal(actionBar, toolbarTarget) : null)
     : actionBar;
@@ -2443,19 +2407,19 @@ export function EmailMessageCard({
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();
-                      const samePending = draftingBusy && (!instructions.trim() || instructions.trim() === activeDraftInstructionsRef.current);
+                      const samePending = draftingBusy && (!instructions.trim() || instructions.trim() === activeDraftInstructions);
                       if (!manualSaving && !samePending) void handleDraft();
                     }
                   }}
                 />
                 <button
                   className="om-button om-button-secondary"
-                  disabled={manualSaving || (draftingBusy && (!instructions.trim() || instructions.trim() === activeDraftInstructionsRef.current))}
+                  disabled={manualSaving || (draftingBusy && (!instructions.trim() || instructions.trim() === activeDraftInstructions))}
                   onClick={() => void handleDraft()}
                   type="button"
                 >
                   <Send size={14} />
-                  {draftingBusy && (!instructions.trim() || instructions.trim() === activeDraftInstructionsRef.current)
+                  {draftingBusy && (!instructions.trim() || instructions.trim() === activeDraftInstructions)
                     ? lc("Drafting…", "正在起草…", "下書き作成中…")
                     : draftWithLabel}
                 </button>
@@ -2854,11 +2818,13 @@ function useEmailFollowUpDate(messageId: string, enabled: boolean) {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  if (useInputsChanged(emailTools, messageId, attempt, enabled)) {
+    setLoading(true);
+    setLoadFailed(false);
+  }
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    setLoading(true);
-    setLoadFailed(false);
     emailTools.followUpDate(messageId, controller.signal).then(result => {
       if (!controller.signal.aborted) setRecord({ messageId, date: result.date });
     }).catch(() => {
@@ -2952,4 +2918,13 @@ function ManualEmailFollowUp({ state, onSave }: {
         {error && <p role="alert">{l("Could not save the follow-up. Try again.", "无法保存跟进，请重试。", "フォローアップを保存できませんでした。もう一度お試しください。")}</p>}
     </form>}
   </>;
+}
+
+type ComposeMode = "reply" | "reply_all" | "forward";
+function ComposeModeButton({ mode, current, busy, onSelect }: {
+  mode: { key: ComposeMode; label: string }; current: ComposeMode; busy: boolean; onSelect: (mode: ComposeMode) => void;
+}) {
+  return <button type="button" role="radio" aria-checked={current === mode.key}
+    className={current === mode.key ? "is-active" : ""} disabled={busy}
+    onClick={() => onSelect(mode.key)}>{mode.label}</button>;
 }

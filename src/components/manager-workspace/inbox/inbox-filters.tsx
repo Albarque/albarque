@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowDownUp, Flag, Mail, Search, SlidersHorizontal, X } from "lucide-react";
 import { NestedBackButton } from "@/components/primitives/NestedBack";
@@ -90,7 +90,7 @@ export function V2InboxFilters({
     : formatTriageLabel(flag);
   const unreadLabel = lc("Unread", "未读", "未読");
   const onRefineCloseRef = useRef(onRefineClose);
-  onRefineCloseRef.current = onRefineClose;
+  useLayoutEffect(() => { onRefineCloseRef.current = onRefineClose; });
   const refineTriggerRef = useRef<HTMLButtonElement | null>(null);
   const refineCloseRef = useRef<HTMLButtonElement | null>(null);
   const refineShellRef = useRef<HTMLDivElement | null>(null);

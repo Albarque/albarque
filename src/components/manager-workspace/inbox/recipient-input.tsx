@@ -1,4 +1,5 @@
 "use client";
+import { useLayoutEffect } from "react";
 import React, { useId, useRef, useState } from "react";
 import type { EmailRecipientSuggestion } from "@/lib/types";
 import { validateRecipientAddresses } from "@/lib/email-draft-recipients";
@@ -87,7 +88,7 @@ export function RecipientInput({
     maxRecipients === undefined || recipients.length < maxRecipients;
   const listId = useId();
   const recipientsRef = useRef(recipients);
-  recipientsRef.current = recipients;
+  useLayoutEffect(() => { recipientsRef.current = recipients; });
 
   function displayNameFor(recipient: ComposeRecipient) {
     return recipient.displayName ?? suggestions.find(
@@ -142,7 +143,11 @@ export function RecipientInput({
       throw shown === message ? failure : new Error(shown);
     }
   }
-  if (flushRef) flushRef.current = flush;
+  useLayoutEffect(() => {
+    if (!flushRef) return;
+    flushRef.current = flush;
+    return () => { flushRef.current = null; };
+  });
   function addTyped() {
     try { flush(); } catch { /* Keep invalid text visible for correction. */ }
   }

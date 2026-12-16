@@ -21,13 +21,16 @@ export function useSharedUpdateActions(messages:ChatMessage[]):{actions:SharedUp
  },[]);
  useEffect(()=>{
   const sources=JSON.parse(ids) as string[];const publications=JSON.parse(messageIds) as string[];const controller=new AbortController();
-  if(!sources.length&&!publications.length){setState({owner:userId,ids:scope,messageIds:publications,actions:[],ready:true,hiddenMessageIds:[]});return;}
+   if (!sources.length && !publications.length) return;
   // Chunk histories while retaining one lookup for an ordinary Today card.
   void Promise.all(Array.from({length:Math.ceil(Math.max(sources.length,publications.length)/40)},(_,i)=>updateActions.actionState(sources.slice(i*40,i*40+40),publications.slice(i*40,i*40+40),controller.signal).then(response=>{if(!response.ok)throw new Error("Action state unavailable");const payload=response.value;return {actions:payload.actions??[],hiddenMessageIds:payload.hiddenMessageIds??[]};})))
    .then(results=>{if(!controller.signal.aborted)setState({owner:userId,ids:scope,messageIds:publications,actions:results.flatMap(result=>result.actions),hiddenMessageIds:results.flatMap(result=>result.hiddenMessageIds),ready:true});})
    .catch(()=>{if(!controller.signal.aborted)setState(previous=>({owner:userId,ids:scope,messageIds:previous?.owner===userId?previous.messageIds:[],actions:previous?.owner===userId?previous.actions:[],hiddenMessageIds:previous?.owner===userId?previous.hiddenMessageIds:[],ready:false}));});
   return()=>controller.abort();
  },[userId,ids,messageIds,scope,version,updateActions]);
- const current=state&&state.owner===userId&&state.ids===scope?state:undefined;
- return {...(state?.owner===userId?state:{actions:[],hiddenMessageIds:[]}),knownMessageIds:state?.owner===userId?state.messageIds:[],ready:current?.ready??false,error:current?.ready===false,refresh:()=>setVersion(v=>v+1)};
+ const empty = ids === "[]" && messageIds === "[]";
+ const visible = !empty && state?.owner === userId ? state : undefined;
+ const current = visible?.ids === scope ? visible : undefined;
+ return { actions: visible?.actions ?? [], hiddenMessageIds: visible?.hiddenMessageIds ?? [], knownMessageIds: visible?.messageIds ?? [],
+   ready: empty || Boolean(current?.ready), error: current?.ready === false, refresh: () => setVersion(v => v + 1) };
 }

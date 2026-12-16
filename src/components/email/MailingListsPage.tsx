@@ -1,7 +1,8 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import Link from "next/link";
 import { useManagerWorkspace } from "@/components/manager-workspace/ManagerWorkspaceProvider";
@@ -26,7 +27,7 @@ export function MailingListsPage() {
  const [busy,setBusy]=useState(false),[scanBusy,setScanBusy]=useState(false),[notice,setNotice]=useState("");
  const [activity,setActivity]=useState<{scope:string;row:MailingListRow}|null>(null);
  const version=useRef(0), scope=useRef(scopeKey),dialog=useRef<HTMLDialogElement>(null),bulkButton=useRef<HTMLButtonElement>(null);
- scope.current=scopeKey;
+ useLayoutEffect(() => { scope.current=scopeKey; });
  const data=snapshot?.scope===scopeKey?snapshot.data:null;
  const accountOptions=data?.accounts ?? (snapshot?.scope.startsWith(userId+":")?snapshot.data.accounts:[]);
  const update=(patch:Record<string,string>)=>{
@@ -35,8 +36,9 @@ export function MailingListsPage() {
    navigateClient("/inbox/mailing-lists?"+next,{replace:true,preserveState:true});
  };
  const refresh=useCallback(()=>setRevision(v=>v+1),[]);
+  if (useInputsChanged(accountId, scopeKey, revision, c.loadError, emailTools)) { setError(""); }
  useEffect(()=>{
-   const controller=new AbortController(),owner=++version.current;setError("");
+   const controller=new AbortController(),owner=++version.current;
    void emailTools.mailingLists.list(accountId,controller.signal).then(response=>{
      if(!response.ok) throw new Error();
      const result=response.value;
@@ -44,7 +46,9 @@ export function MailingListsPage() {
    }).catch(()=>{if(!controller.signal.aborted && version.current===owner)setError(c.loadError);});
    return ()=>controller.abort();
  },[accountId,scopeKey,revision,c.loadError,emailTools]);
- useEffect(()=>{setSelected([]);setReview(false);setNotice("");setActivity(null);},[scopeKey,search,status,sort]);
+  if (useInputsChanged(scopeKey, search, status, sort)) {
+    setSelected([]); setReview(false); setNotice(""); setActivity(null);
+  }
  useEffect(()=>{if(!data?.scans.some(s=>s.status==="queued" || s.status==="running"))return;const timer=setTimeout(refresh,5000);return()=>clearTimeout(timer);},[data,refresh]);
  useEffect(()=>{if(review)dialog.current?.showModal();else dialog.current?.close();},[review]);
  const rows=(data?.lists ?? []).filter(row=>(!accountId || row.accountId===accountId) &&

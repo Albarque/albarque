@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useInputsChanged } from "@/lib/use-render-inputs";
+import { useLayoutEffect, useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CalendarCheck, CalendarDays, CalendarX2, MapPin, Repeat, User, Video } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useProductTransport } from "@/lib/product-transport/context";
@@ -25,7 +26,7 @@ export function EmailInviteCards({ messageId, onAvailableChange }: {
   const [invites, setInvites] = useState<EmailCalendarInviteView[]>([]);
   const [version, setVersion] = useState(0);
   const report = useRef(onAvailableChange);
-  report.current = onAvailableChange;
+  useLayoutEffect(() => { report.current = onAvailableChange; });
   const reload = useCallback(() => setVersion(value => value + 1), []);
 
   useEffect(() => {
@@ -44,7 +45,7 @@ export function EmailInviteCards({ messageId, onAvailableChange }: {
     return () => controller.abort();
   }, [mailMessages, messageId, t, version]);
   // A different message starts empty; a reload keeps the card until the new state arrives.
-  useEffect(() => { setInvites([]); }, [messageId]);
+  if (useInputsChanged(messageId)) { setInvites([]); }
 
   if (!invites.length) return null;
   return (

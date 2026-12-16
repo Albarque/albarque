@@ -1,7 +1,8 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { ApiError } from "@/lib/api/client";
 import { calendarSchemePreset, validateCalendarScheme, CALENDAR_SCHEME_LIMIT, type CalendarCategory, type CalendarScheme, type CalendarSchemeEvent, type KeywordResolutions, type SavedCalendarScheme, type SchemeReview } from "@/lib/calendar-scheme";
@@ -22,16 +23,15 @@ export function CalendarColorSchemePanel({ eventColors, events, monthLabel, onSa
   const [error, setError] = useState(""), [status, setStatus] = useState(""), [stale, setStale] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false), [showAllEvents, setShowAllEvents] = useState(false);
   const [focusCategory, setFocusCategory] = useState<string | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null), dialogTitle = useRef<HTMLHeadingElement>(null), dialogBody = useRef<HTMLDivElement>(null), newName = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null), dialogTitle = useRef<HTMLHeadingElement>(null), dialogBody = useRef<HTMLDivElement>(null);
   const mounted = useRef(true), generation = useRef(0), editButton = useRef<HTMLButtonElement>(null), focusEdit = useRef(false), errorAlert = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) errorAlert.current?.scrollIntoView?.({ block: "nearest" }); }, [error]);
   const contextKey = JSON.stringify([monthLabel, events, eventColors]);
-  useEffect(() => { generation.current++; setReview(null); }, [contextKey]);
+  if (useInputsChanged(contextKey)) { setReview(null); }
+  useEffect(() => { generation.current++; }, [contextKey]);
   useEffect(() => { if (!editing && !busy && focusEdit.current) { editButton.current?.focus(); focusEdit.current = false; } }, [editing, busy]);
-  const load = useCallback(async (keepDraft = false, signal?: AbortSignal) => {
-    setError(""); setStale(false); setLoaded(false);
-    try {
-      const value = await workspaceOps.calendar.readScheme("Could not load the color scheme.", signal);
+  const requestScheme = useCallback((keepDraft = false, signal?: AbortSignal) =>
+    workspaceOps.calendar.readScheme("Could not load the color scheme.", signal).then(value => {
       if (signal?.aborted || !mounted.current) return;
       value.scheme = validateCalendarScheme(value.scheme);
       if (!(value.version === null || typeof value.version === "string") || !(value.legacyVersion === null || typeof value.legacyVersion === "string")) throw new Error("Invalid saved scheme version.");
@@ -39,13 +39,20 @@ export function CalendarColorSchemePanel({ eventColors, events, monthLabel, onSa
       if (!keepDraft) {
         setDraft(value.scheme); setTexts(textsFor(value.scheme)); setEditing(false); setDialogOpen(false);
       }
-    } catch (cause) { if (!signal?.aborted && mounted.current) setError(cause instanceof Error ? cause.message : String(cause)); }
-  }, [onSaved, workspaceOps]);
+    }).catch(cause => {
+      if (!signal?.aborted && mounted.current) setError(cause instanceof Error ? cause.message : String(cause));
+    }), [onSaved, workspaceOps]);
+  function load(keepDraft = false) {
+    setError(""); setStale(false); setLoaded(false);
+    return requestScheme(keepDraft);
+  }
+  if (useInputsChanged(requestScheme)) { setError(""); setStale(false); setLoaded(false); }
   useEffect(() => {
     mounted.current = true;
-    const controller = new AbortController(); void load(false, controller.signal);
-    return () => { mounted.current = false; generation.current++; controller.abort(); };
-  }, [load]);
+    generation.current++;
+    const controller = new AbortController(); void requestScheme(false, controller.signal);
+    return () => { mounted.current = false; controller.abort(); };
+  }, [requestScheme]);
   function fail(cause: unknown) {
     setError(cause instanceof Error ? cause.message : String(cause));
     setStale(cause instanceof ApiError && cause.status === 409);
@@ -65,8 +72,7 @@ export function CalendarColorSchemePanel({ eventColors, events, monthLabel, onSa
   function updateCategory(id: string, patch: Partial<CalendarCategory>) {
     change({ ...draft, categories: draft.categories.map((item) => item.id === id ? { ...item, ...patch } : item) });
   }
-  function addCategory() {
-    const id = globalThis.crypto?.randomUUID?.() ?? "category-" + Date.now() + "-" + Math.floor(Math.random() * 1e9);
+  function addCategory(id: string) {
     change({ ...draft, categories: [...draft.categories, { id, name: "", colorId: "9", keywords: [], parentId: null, enabled: true }] });
     setTexts({ ...texts, [id]: "" }); setFocusCategory(id);
   }
@@ -81,18 +87,22 @@ export function CalendarColorSchemePanel({ eventColors, events, monthLabel, onSa
   useEffect(() => {
     const element = dialog.current;
     if (!editing || !dialogOpen || !element) return;
+    const trigger = editButton.current;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     element.showModal();
     dialogTitle.current?.focus();
-    return () => { element.close(); document.body.style.overflow = previousOverflow; editButton.current?.focus(); };
+    return () => { element.close(); document.body.style.overflow = previousOverflow; trigger?.focus(); };
   }, [editing, dialogOpen]);
   const reviewing = Boolean(review);
   useEffect(() => {
     if (dialogOpen) { dialogBody.current?.scrollTo?.(0, 0); dialogTitle.current?.focus(); }
   }, [reviewing, dialogOpen]);
-  useEffect(() => {
-    if (focusCategory) { newName.current?.focus(); newName.current?.scrollIntoView?.({ block: "nearest" }); setFocusCategory(null); }
+  useLayoutEffect(() => {
+    if (!focusCategory) return;
+    const input = document.getElementById("scheme-name-" + focusCategory);
+    input?.focus();
+    input?.scrollIntoView?.({ block: "nearest" });
   }, [focusCategory]);
   async function check(choices = resolutions) {
     const attempt = generation.current;
@@ -120,8 +130,6 @@ export function CalendarColorSchemePanel({ eventColors, events, monthLabel, onSa
   }
 
   const errorBox = error && <div ref={errorAlert} className="om-scheme-error" role="alert"><p>{error}</p>{(!loaded || stale) && <button type="button" className="om-button" disabled={busy} onClick={() => void load(editing)}>{editing ? t.reloadKeep : t.reload}</button>}</div>;
-  const colorPicker = (id: string, value: string, onChange: (value: string) => void) =>
-    <CalendarSchemeColorPicker id={id} label={t.color} value={value} colors={eventColors} disabled={busy} onChange={onChange} />;
   function legend(item: CalendarCategory) {
     return <div className={"om-calendar-scheme-rule" + (!item.enabled ? " is-disabled" : "")} key={item.id}>
       <span className="om-calendar-color-dot" style={{ backgroundColor: googleEventColor(item.colorId, eventColors) }} />
@@ -167,9 +175,9 @@ export function CalendarColorSchemePanel({ eventColors, events, monthLabel, onSa
           <div className="om-scheme-categories">{draft.categories.map((item) => <div className={"om-scheme-category" + (!item.enabled ? " is-disabled" : "")} data-category-id={item.id} key={item.id}>
             <div className="om-scheme-category-heading">
               <div className="om-scheme-name"><label className="om-label" htmlFor={"scheme-name-" + item.id}>{t.name}</label>
-                <input ref={focusCategory === item.id ? newName : undefined} className="om-input" id={"scheme-name-" + item.id} required maxLength={120} disabled={busy} value={item.name} onChange={(event) => updateCategory(item.id, { name: event.target.value })} />
+                <input className="om-input" id={"scheme-name-" + item.id} required maxLength={120} disabled={busy} value={item.name} onChange={(event) => updateCategory(item.id, { name: event.target.value })} />
               </div>
-              {colorPicker("scheme-color-" + item.id, item.colorId, (value) => updateCategory(item.id, { colorId: value }))}
+              <CalendarSchemeColorPicker id={"scheme-color-" + item.id} label={t.color} value={item.colorId} colors={eventColors} disabled={busy} onChange={value => updateCategory(item.id, { colorId: value })} />
               <details className="om-scheme-category-menu"><summary aria-label={t.options + ": " + (item.name || t.name)}>{t.options}</summary><div>
                 <button type="button" disabled={busy} onClick={(event) => { updateCategory(item.id, { enabled: !item.enabled }); event.currentTarget.closest("details")?.removeAttribute("open"); }}>{item.enabled ? t.disable : t.enable}</button>
                 <button type="button" disabled={busy} onClick={() => removeCategory(item.id)}>{t.remove}</button>
@@ -179,7 +187,7 @@ export function CalendarColorSchemePanel({ eventColors, events, monthLabel, onSa
             <textarea className="om-input om-scheme-keywords" id={"scheme-keywords-" + item.id} rows={2} disabled={busy} value={texts[item.id] ?? ""} onChange={(event) => changeKeywords(item.id, event.target.value)} />
             {!item.enabled && <span className="om-calendar-scheme-note">{t.inactive}</span>}
           </div>)}</div>
-          <button type="button" className="om-button om-scheme-add" disabled={busy || draft.categories.length >= CALENDAR_SCHEME_LIMIT} onClick={addCategory}>+ {t.add}</button>
+          <button type="button" className="om-button om-scheme-add" disabled={busy || draft.categories.length >= CALENDAR_SCHEME_LIMIT} onClick={() => addCategory(globalThis.crypto?.randomUUID?.() ?? "category-" + Date.now() + "-" + Math.floor(Math.random() * 1e9))}>+ {t.add}</button>
         </> : <div className="om-calendar-scheme-review">
           <section><h3>{t.conflicts}</h3>{review.conflicts.length ? <ul>{review.conflicts.map((conflict) => <li key={conflict.id}>{conflict.message.replace("Child rules override their parent; otherwise specificity then order wins.", t.overlapPolicy)}{conflict.kind === "keyword" && <label className="om-label">{t.keepIn}<select className="om-input" aria-label={t.keepIn + " “" + conflict.keyword + "”"} value={resolutions[conflict.keyword!] ?? conflict.suggestedOwner} disabled={busy} onChange={(event) => { const next = { ...resolutions, [conflict.keyword!]: event.target.value }; void check(next); }}><option value="shared">{t.shared}</option>{conflict.categoryIds.map((id) => <option key={id} value={id}>{draft.categories.find((item) => item.id === id)?.name}</option>)}</select></label>}</li>)}</ul> : <p className="om-calendar-scheme-note">{t.clean}</p>}</section>
           {review.adjustments.length > 0 && <section><h3>{t.adjustments}</h3><ul>{review.adjustments.map((value) => <li key={value}>{value}</li>)}</ul></section>}

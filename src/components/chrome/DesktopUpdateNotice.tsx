@@ -17,14 +17,13 @@ export function DesktopUpdateNotice() {
   const t = useTranslations("desktopSettings.updates.notice");
   const locale = useLocale();
   const [update, setUpdate] = useState<UpdateState | null>(null);
-  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(dismissedVersion);
   const [restarting, setRestarting] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const bridge = desktopBridge();
     if (!bridge) return;
-    setDismissed(dismissedVersion());
     let active = true;
     void bridge.getSettings().then((settings) => { if (active) setUpdate(settings.update ?? null); }).catch(() => undefined);
     const stop = bridge.onUpdateChange?.((state) => setUpdate(state));

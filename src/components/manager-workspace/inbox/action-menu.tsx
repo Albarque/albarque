@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 type ActionMenuItem = {
@@ -45,7 +46,7 @@ export function ActionMenu({
   variant?: "primary" | "secondary";
   viewportAnchor?: "start" | "end";
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(openRequest !== undefined);
   const [menuPosition, setMenuPosition] = useState<{ left: number; top: number } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -60,17 +61,14 @@ export function ActionMenu({
     setOpen(false);
   }
 
+  if (useInputsChanged(openRequest) && openRequest !== undefined) setOpen(true);
   useEffect(() => {
-    if (openRequest === undefined) return;
-    restoreFocusRef.current = true;
-    setOpen(true);
+    if (openRequest !== undefined) restoreFocusRef.current = true;
   }, [openRequest]);
 
+  if (menuPosition && (!open || compact || !viewportAnchor)) setMenuPosition(null);
   useLayoutEffect(() => {
-    if (!open || compact || !viewportAnchor) {
-      setMenuPosition(null);
-      return;
-    }
+    if (!open || compact || !viewportAnchor) return;
     const triggerRect = triggerRef.current?.getBoundingClientRect();
     const menuRect = menuRef.current?.getBoundingClientRect();
     if (!triggerRect || !menuRect) return;

@@ -1,6 +1,7 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocale } from "next-intl";
 import { X } from "lucide-react";
@@ -22,21 +23,23 @@ export default function BriefingEmailPanel({ messageId, open, onClose, requested
   const zh = useLocale().startsWith("zh");
   const [messages, setMessages] = useState<Record<string, InboxMessageDetail>>({});
   const [availableLabels, setAvailableLabels] = useState<EmailLabelSummary[]>(() => getCachedInboxLabels(manager.userId) ?? []);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(open);
   const [error, setError] = useState("");
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  useLayoutEffect(() => { onCloseRef.current = onClose; });
   const owner = useRef(manager.userId);
-  owner.current = manager.userId;
+  useLayoutEffect(() => { owner.current = manager.userId; });
   const labels = zh ? { close: "关闭邮件", panel: "邮件预览", loading: "正在加载邮件…", unavailable: "此邮件不可用。", retry: "重试" } : { close: "Close email", panel: "Email preview", loading: "Loading email…", unavailable: "This email is unavailable.", retry: "Retry" };
   const [retry, setRetry] = useState(0);
 
+  if (useInputsChanged(manager.userId, open, transport)) {
+    if (open) setAvailableLabels(getCachedInboxLabels(manager.userId) ?? []);
+  }
   useEffect(() => {
     if (!open) return;
     let active = true;
-    setAvailableLabels(getCachedInboxLabels(manager.userId) ?? []);
     void warmInboxLabels(transport, manager.userId).then((result) => {
       if (active) setAvailableLabels(result);
     }).catch(() => undefined);
@@ -58,11 +61,13 @@ export default function BriefingEmailPanel({ messageId, open, onClose, requested
     store(message);
     clearInboxCacheForUser(userId);
   }
+  if (useInputsChanged(messageId, open, manager.userId, retry)) {
+    setLoading(open && (!messages[messageId] || retry !== 0));
+    setError("");
+  }
   useEffect(() => {
-    if (!open) return;
-    if (messages[messageId] && retry === 0) { setLoading(false); setError(""); return; }
+    if (!open || (messages[messageId] && retry === 0)) return;
     const controller = new AbortController();
-    setLoading(true); setError("");
     email.message(messageId, { request: labels.unavailable, missingMessage: labels.unavailable }, { signal: controller.signal }).then(message => {
       if (!controller.signal.aborted && message.id === messageId) store(message);
     }).catch(() => { if (!controller.signal.aborted) setError(labels.unavailable); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });

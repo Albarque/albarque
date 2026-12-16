@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { AutonomousDiscovery } from "../today/AutonomousDiscovery";
@@ -35,10 +36,12 @@ export function WebSearchSettings({ onboarding = false }: { onboarding?: boolean
   const busy = !!pending;
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let active = true;
+  if (useInputsChanged(t, refreshKey)) {
     setStatus(null);
     setError("");
+  }
+  useEffect(() => {
+    let active = true;
     fetch(ENDPOINT, { cache: "no-store" })
       .then(async (response) => {
         if (!active) return;

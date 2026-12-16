@@ -1,4 +1,5 @@
 "use client";
+import { useHydrated } from "@/lib/use-render-inputs";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Download, FolderOpen, RefreshCw } from "lucide-react";
@@ -49,15 +50,12 @@ export function DesktopAppSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [folderError, setFolderError] = useState(false);
-  const [bridged, setBridged] = useState<boolean | null>(null);
+  const bridged = useHydrated() ? Boolean(desktopBridge()) : null;
 
-  const refresh = useCallback(async () => {
-    const bridge = desktopBridge();
-    if (!bridge) return;
-    try { setSettings(await bridge.getSettings()); } catch { setError(t("loadError")); }
-  }, [t]);
+  const refresh = useCallback(() => desktopBridge()?.getSettings()
+    .then(setSettings).catch(() => setError(t("loadError"))), [t]);
 
-  useEffect(() => { setBridged(Boolean(desktopBridge())); void refresh(); }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   // The desktop app says when the update state changes.
   useEffect(() => desktopBridge()?.onUpdateChange?.((update) => setSettings((current) => current ? { ...current, update } : current)), []);

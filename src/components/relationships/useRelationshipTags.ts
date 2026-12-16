@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { notifyContextualReviewChanged, contextualReviewChangedEvent } from "@/lib/contextual-review-events";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -13,25 +14,26 @@ export function useRelationshipTags(userId: string, enabled = true) {
   const revision = useRef(0);
   const active = useRef(false);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(() => {
     const request = ++revision.current;
     invalidateClientResource(userId, "relationship-tags");
-    setError(null);
-    try {
-      const result = await loadClientResource(userId, "relationship-tags", signal => relationships.tags.list(signal));
+    return loadClientResource(userId, "relationship-tags", signal => relationships.tags.list(signal)).then(result => {
       if (!active.current || request !== revision.current) return;
       setTags(result.tags ?? []);
       setSuggestions(result.suggestions ?? []);
-    } catch (cause) {
+      setError(null);
+    }).catch(cause => {
       if (active.current && request === revision.current) setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
+    }).finally(() => {
       if (active.current && request === revision.current) setLoading(false);
-    }
+    });
   }, [userId, relationships]);
 
+  if (useInputsChanged(enabled, reload)) {
+    setTags([]); setSuggestions([]); setError(null); setLoading(enabled);
+  }
   useEffect(() => {
     active.current = enabled;
-    setTags([]); setSuggestions([]); setError(null); setLoading(enabled);
     if (!enabled) {
       return;
     }

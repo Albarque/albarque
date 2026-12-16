@@ -1,4 +1,5 @@
 "use client";
+import { startConnectorAuthorization } from "@/lib/client-navigation";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { CalendarDays, Link2, Unplug } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -81,7 +82,7 @@ export function CalendarConnectorSettings() {
       })}</p>
       {connected ? <label className="om-calendar-filter"><input type="checkbox" checked={status?.proposalEventSyncEnabled ?? true} disabled={busy !== null} onChange={(event) => void setProposalEventSyncEnabled(event.target.checked)} /> {t("syncLabel")}</label> : null}
       {connected ? <p className="quiet">{t("syncHint")}</p> : null}
-      <div className="om-actions-row"><button className="om-button om-button-primary" type="button" disabled={busy !== null} onClick={() => window.location.assign("/api/calendar/connectors/google/oauth/authorize")}><Link2 size={15} />{connected ? t("reconnectButton") : t("connectButton")}</button>{connected ? <button className="om-button om-button-secondary" type="button" disabled={busy !== null} onClick={() => void disconnect()}><Unplug size={15} />{busy === "disconnect" ? t("disconnectingButton") : t("disconnectButton")}</button> : null}</div>
+      <div className="om-actions-row"><button className="om-button om-button-primary" type="button" disabled={busy !== null} onClick={() => startConnectorAuthorization("calendar")}><Link2 size={15} />{connected ? t("reconnectButton") : t("connectButton")}</button>{connected ? <button className="om-button om-button-secondary" type="button" disabled={busy !== null} onClick={() => void disconnect()}><Unplug size={15} />{busy === "disconnect" ? t("disconnectingButton") : t("disconnectButton")}</button> : null}</div>
     </article>}
   </div>;
 }

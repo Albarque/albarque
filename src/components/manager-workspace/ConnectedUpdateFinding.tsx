@@ -10,12 +10,11 @@ import type { ChatMessage } from "@/lib/types";
 export function ConnectedUpdateFinding({message,onReply,onOpen}:{message:ChatMessage;onReply:()=>void;onOpen?:(sourceId:string)=>void}){
  const { updateActions } = useProductTransport();
  const t=useTranslations("connectedFinding"),locale=useLocale();
- const [dismissed,setDismissed]=useState(message.updateFinding?.dismissed??false),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [dismissed,setDismissed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [source,setSource]=useState<{title:string;body:string;changed:boolean}>();
  const dialog=useRef<HTMLDialogElement>(null),trigger=useRef<HTMLButtonElement|null>(null);
- useEffect(()=>{if(message.updateFinding?.dismissed)setDismissed(true);},[message.updateFinding?.dismissed]);
  useEffect(()=>{if(source)dialog.current?.showModal();},[source]);
- const finding=message.updateFinding;if(!finding||dismissed)return null;
+ const finding=message.updateFinding;if(!finding||finding.dismissed||dismissed)return null;
  async function dismiss(){
   setBusy(true);setError("");
   try{const r=await updateActions.findings.dismiss(finding!.id);if(!r.ok)throw new Error();setDismissed(true);}catch{setError(t("error"));}finally{setBusy(false);}

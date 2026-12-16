@@ -32,7 +32,10 @@ export function UpdatesContextActions({eventId, hideCalendar = false}:{eventId:s
  const queuedSend=useQueuedDraftSend();const tSend=useTranslations("emailSend");
  const t=useTranslations("managerConversation.updates.actions");
  const [state,setState]=useState<ProactiveActionState>();const [error,setError]=useState("");const [opened,setOpened]=useState<ProactiveAction>();const [prepared,setPrepared]=useState<Prepared>();const [loading,setLoading]=useState(false);const request=useRef<AbortController|undefined>(undefined);
- const refresh=useCallback(async(signal?:AbortSignal)=>{const r=await updateActions.state(eventId,signal);if(!r.ok)throw new Error(r.error??t("error"));setState(r.value);},[eventId,t,updateActions]);
+  const refresh = useCallback((signal?: AbortSignal) => updateActions.state(eventId, signal).then(result => {
+    if (!result.ok) throw new Error(result.error ?? t("error"));
+    if (!signal?.aborted) setState(result.value);
+  }), [eventId, t, updateActions]);
  useEffect(()=>{const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;let polls=0;
   const load=async()=>{try{const r=await updateActions.state(eventId,controller.signal);if(!r.ok)throw new Error(r.error??t("error"));const p=r.value;if(controller.signal.aborted)return;setState(p);if(["pending","running"].includes(p.status)&&polls++<20)timer=setTimeout(()=>void load(),3000);}catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:t("error"));}};void load();return()=>{controller.abort();clearTimeout(timer);};
  },[eventId,t,updateActions]);
@@ -46,7 +49,12 @@ export function UpdatesContextActions({eventId, hideCalendar = false}:{eventId:s
  }
  request.current?.abort();const controller=new AbortController();request.current=controller;setOpened(action);setPrepared(undefined);setError("");setLoading(true);try{const r=await updateActions.prepare(eventId,action.id,controller.signal);if(!r.ok)throw new Error(r.error??t("error"));if(!controller.signal.aborted)setPrepared(r.value);}catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:t("error"));}finally{if(!controller.signal.aborted)setLoading(false);}}
  const job=progress.jobs.find(j=>j.eventId===eventId)??state?.actions.find(a=>a.kind==="reply")?.draftJob;const preparing=queueing||job?.status==="queued"||job?.status==="running";
- useEffect(()=>{if(job?.draftId||job?.status==="source_changed")void refresh().catch(()=>{});},[job?.draftId,job?.status,refresh]);
+  useEffect(() => {
+    if (!job?.draftId && job?.status !== "source_changed") return;
+    const controller = new AbortController();
+    void refresh(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [job?.draftId, job?.status, refresh]);
  const replySending=(a:ProactiveAction)=>a.kind==="reply"&&Boolean(a.draftId)&&queuedSend.isSending(a.draftId!);
  const label=(a:ProactiveAction)=>replySending(a)?tSend("cardSending"):a.kind==="reply"?t(a.state==="saved"?"viewReply":a.state==="draft"?"viewDraft":preparing?"drafting":a.sourceChanged?"reviewLatest":"makeDraft"):t(`${a.state==="saved"?"view":a.operation==="update"?"update":"add"}.${a.kind}`);
  const createTasks=state?.actions.filter(a=>a.kind==="task"&&a.operation!=="update")??[];

@@ -41,9 +41,12 @@ function useTodayProjectionHost(control: TodayProjectionControl, readsFor?: Toda
   // tick, so a Proposal can show on its own before its Update arrives, as the page always did.
   const [loaded, setLoaded] = useState(loader.getSnapshot);
   useEffect(() => {
-    setLoaded(loader.getSnapshot());
-    return loader.subscribe(() => setLoaded(loader.getSnapshot()));
-  }, [loader]);
+    const publish = () => setLoaded(loader.getSnapshot());
+    const unsubscribe = loader.subscribe(publish);
+    // Close the gap between render and subscription without scheduling a redundant update.
+    if (loaded !== loader.getSnapshot()) publish();
+    return unsubscribe;
+  }, [loader, loaded]);
   useEffect(() => { loader.setControl(enabled ? { open } : null); }, [loader, enabled, open]);
   useEffect(() => () => loader.setControl(null), [loader]);
   const pinnedEmailIds = Object.values(today?.mailPins ?? {}).filter(message => emailHasState(message, today?.pinned)).map(message => message.id).sort().join(",");

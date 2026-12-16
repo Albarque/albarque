@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { localizedCopy } from "@/lib/preferences";
@@ -10,13 +11,15 @@ export function UpdateCalendarColorReview({ id, disabled, onComplete }: {
 }) {
   const locale = useLocale(), l = (en: string, zh: string, ja: string) => localizedCopy(locale, en, zh, ja);
   const { calendarReview } = useProductTransport();
-  const [review, setReview] = useState<Review>(), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
+  const [review, setReview] = useState<Review>(), [busy, setBusy] = useState(true), [failed, setFailed] = useState(false);
   const [outcome, setOutcome] = useState<string>(), [attempt, setAttempt] = useState(0);
   const mounted = useRef(true), lock = useRef(false);
+  if (useInputsChanged(id, attempt, calendarReview)) {
+    setReview(undefined); setOutcome(undefined); setFailed(false); setBusy(true);
+  }
   useEffect(() => {
     mounted.current = true;
     const controller = new AbortController();
-    setReview(undefined); setOutcome(undefined); setFailed(false); setBusy(true);
     void (async () => {
       try {
         const value = await calendarReview.loadColor(id, controller.signal);

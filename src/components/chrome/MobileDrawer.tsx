@@ -2,7 +2,7 @@
 import Link from "next/link";
 import type { AccountPlan } from "@/lib/account-plan";
 import { PlanBadge } from "./PlanBadge";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useEffect, useRef } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
@@ -32,7 +32,7 @@ export function MobileDrawer({
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  useLayoutEffect(() => { onCloseRef.current = onClose; });
 
   useEffect(() => {
     if (!open) return;

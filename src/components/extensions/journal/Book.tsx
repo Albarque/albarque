@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, FileDown, Printer } from "lucide-react";
@@ -43,17 +44,20 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
   const [withAlba, setWithAlba] = useState(true);
   const [newPage, setNewPage] = useState(false);
   const [size, setSize] = useState<PageSize>("A4");
-  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [entries, setEntries] = useState<Entry[] | null>(!start || !end || start > end ? [] : null);
   const [failed, setFailed] = useState(false);
   const [printing, setPrinting] = useState<"pdf" | "print" | null>(null);
   const [saved, setSaved] = useState(false);
   const printRoot = useRef<HTMLDivElement>(null);
   const { author, status, media } = block.fields;
 
+  if (useInputsChanged(ctx.manifest, block.collection, start, end, author, status)) {
+    setEntries(!start || !end || start > end ? [] : null);
+    setFailed(false);
+  }
   useEffect(() => {
-    if (!start || !end || start > end) { setEntries([]); return; }
+    if (!start || !end || start > end) return;
     let live = true;
-    setEntries(null); setFailed(false);
     journalApi.range(ctx.manifest.id, block.collection, start, end).then((records) => {
       if (!live) return;
       const dateField = ctx.manifest.collections.find((x) => x.id === block.collection)?.dateField ?? "date";
@@ -184,12 +188,10 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
   );
 }
 function BookPages({ ctx, config, entries, newPage }: { ctx: JournalCtx; config: JournalConfig; entries: Entry[]; newPage: boolean }) {
-  let month = "";
   return (
     <div className={styles.bookPages} data-new-page={newPage ? "true" : undefined}>
-      {entries.map((e) => {
-        const heading = e.date.slice(0, 7) !== month ? <h2 key={`m-${e.date.slice(0, 7)}`} className={styles.bookMonth}>{formatDay(`${e.date.slice(0, 7)}-01`, ctx.locale, { year: "numeric", month: "long" })}</h2> : null;
-        month = e.date.slice(0, 7);
+      {entries.map((e, index) => {
+        const heading = e.date.slice(0, 7) !== entries[index - 1]?.date.slice(0, 7) ? <h2 key={`m-${e.date.slice(0, 7)}`} className={styles.bookMonth}>{formatDay(`${e.date.slice(0, 7)}-01`, ctx.locale, { year: "numeric", month: "long" })}</h2> : null;
         return [heading, <div key={e.id} className={styles.bookEntry}><EntryPage ctx={ctx} config={config} date={e.date} data={e.data} book /></div>];
       })}
     </div>

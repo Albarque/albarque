@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useInputsChanged } from "@/lib/use-render-inputs";
+import { useCallback, useState, type ReactNode } from "react";
 import { useLocale } from "next-intl";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useClientPathname, useClientSearchParams } from "@/lib/client-navigation";
@@ -17,10 +18,9 @@ export function SuggestionsPanel({ destination, children, additionalCount = 0 }:
   const pathname = useClientPathname(usePathname());
   const params = useClientSearchParams(useSearchParams());
   const linkedReview = params.get("review") ?? params.get("proposal") ?? params.get("reply");
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (linkedReview && pathname === `/${destination}`) setOpen(true);
-  }, [linkedReview, pathname, destination]);
+  const linked = Boolean(linkedReview && pathname === "/"+destination);
+  const [open, setOpen] = useState(linked);
+  if (useInputsChanged(linkedReview, linked) && linked) setOpen(true);
   const [count, setCount] = useState<number | null>(null);
   const close = useCallback(() => setOpen(false), []);
   const title = (interfaceLocale === "ja" ? "提案" : zh ? "建议" : "Suggestions");

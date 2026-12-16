@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { SuggestionConflictReview } from "./SuggestionConflictReview";
 import { SuggestionIdentityReview } from "./SuggestionIdentityReview";
@@ -25,7 +26,14 @@ export function RelationshipReviewSheet({id, onClose, onApproved, onOpenEmail, s
   catch(e){if(active.current&&sequence.current===seq)setError((e as Error).message);}
   finally{if(active.current&&sequence.current===seq)setLoading(false);}
  },[id,proposals]);
- useEffect(()=>{active.current=true;setReview(null);setEdits({});setEditing(null);void load();return()=>{active.current=false;sequence.current++;};},[load]);
+  if (useInputsChanged(load)) {
+    setReview(null); setEdits({}); setEditing(null); setLoading(true);
+  }
+  useEffect(() => {
+    active.current = true;
+    void load();
+    return () => { active.current = false; };
+  }, [load]);
  useEffect(()=>{
   if(suspended || embedded)return;
   const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;closeButton.current?.focus();

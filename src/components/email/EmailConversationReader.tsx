@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useBrowserState, useHydrated, useInputsChanged } from "@/lib/use-render-inputs";
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { useProductTransport } from "@/lib/product-transport/context";
@@ -96,10 +97,15 @@ export function EmailConversationReader({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [separateThreads, setSeparateThreads] = useState(false);
-  const [localContentLanguageMode, setContentLanguageMode] = useState<"product" | "source" | "designated">("product");
+  const [localContentLanguageMode] = useBrowserState<"product" | "source" | "designated">("product", () => {
+    try {
+      const saved = window.localStorage.getItem("albarque-content-language-mode");
+      return saved === "source" || saved === "designated" ? saved : "product";
+    } catch { return "product"; }
+  });
   const contentLanguageMode = conversation?.contentLanguage?.mode ?? localContentLanguageMode;
   const designatedLanguage = conversation?.contentLanguage?.language;
-  const [htmlReady, setHtmlReady] = useState(false);
+  const htmlReady = useHydrated();
   // Messages whose invite card is showing; their .ics file leaves the attachment list.
   const [inviteCards, setInviteCards] = useState<ReadonlySet<string>>(() => new Set());
   const onInviteAvailable = useCallback((messageId: string, available: boolean) => {
@@ -111,32 +117,18 @@ export function EmailConversationReader({
       return next;
     });
   }, []);
-  useEffect(() => {
-    setHtmlReady(true);
-    try {
-      const saved = window.localStorage.getItem("albarque-content-language-mode");
-      if (saved === "product" || saved === "source" || saved === "designated") {
-        setContentLanguageMode(saved);
-      }
-    } catch {
-      // Ignore storage access errors in restricted contexts.
-    }
-  }, []);
   const sourceRef = useRef(selectedMessageId);
-  sourceRef.current = selectedMessageId;
+  useLayoutEffect(() => { sourceRef.current = selectedMessageId; });
   const threadKey =
     conversation?.messages.find((m) => m.id === selectedMessageId)?.threadKey ??
     conversation?.messages.find((m) => m.threadKey)?.threadKey ??
     selectedMessageId;
   // Rows a reader expanded stay expanded while they move between messages of one thread.
-  const rememberedExpanded = useRef(new Map<string, Set<string>>());
+  const [rememberedExpanded] = useState(() => new Map<string, Set<string>>());
   const [trimmedOpen, setTrimmedOpen] = useState(new Set<string>());
   const [menuOpen, setMenuOpen] = useState<string>();
   const [copied, setCopied] = useState<string>();
-  const [seenBefore, setSeenBefore] = useState<number>();
-  useEffect(() => {
-    setSeenBefore(readSeen(threadKey));
-  }, [threadKey]);
+  const seenBefore = useMemo(() => htmlReady ? readSeen(threadKey) : undefined, [threadKey, htmlReady]);
   useEffect(() => {
     if (!menuOpen) return;
     const close = (event: Event) => {
@@ -156,11 +148,10 @@ export function EmailConversationReader({
     const timer = window.setTimeout(() => setCopied(undefined), 2000);
     return () => window.clearTimeout(timer);
   }, [copied]);
-  const expandedThreadKey = useRef(threadKey);
   useEffect(() => {
-    rememberedExpanded.current.set(expandedThreadKey.current, expanded);
-  }, [expanded]);
-  useEffect(() => {
+    rememberedExpanded.set(threadKey, expanded);
+  }, [rememberedExpanded, threadKey, expanded]);
+  if (useInputsChanged(selectedMessageId, conversation, threadKey)) {
     setPages([]);
     setLaterOpen(false);
     setCurrentOpen(true);
@@ -168,15 +159,14 @@ export function EmailConversationReader({
     setSeparateThreads(false);
     setNextOffset(conversation?.nextOffset);
     setSelected(selectedMessageId);
-    expandedThreadKey.current = threadKey;
-    setExpanded(new Set([selectedMessageId, ...(rememberedExpanded.current.get(threadKey) ?? [])]));
+    setExpanded(new Set([selectedMessageId, ...(rememberedExpanded.get(threadKey) ?? [])]));
     setTrimmedOpen(new Set());
     setMenuOpen(undefined);
     setMobileReading(false);
     setNote("");
     setBusy(false);
     setError("");
-  }, [selectedMessageId, conversation, threadKey]);
+  }
   const rawAll = useMemo(
     () =>
       conversationMessages([

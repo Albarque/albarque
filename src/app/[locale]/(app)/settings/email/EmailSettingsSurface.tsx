@@ -1,4 +1,6 @@
 "use client";
+import { startConnectorAuthorization } from "@/lib/client-navigation";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { ReadWithAiSenders } from "@/components/email/ReadWithAiSenders";
 import { SenderImageExceptions } from "@/components/email/SenderImageExceptions";
 import { useProductTransport } from "@/lib/product-transport/context";
@@ -12,7 +14,7 @@ import { Copy, Mail, RefreshCw, RotateCw, Save, Unplug } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Route } from "next";
-import { Suspense, useEffect, useId, useMemo, useState } from "react";
+import { useEffectEvent, useCallback, Suspense, useEffect, useId, useMemo, useState } from "react";
 import type { EmailDraftingFontFamily, EmailDraftingPreferences, EmailDraftingTone, EmailProvider } from "@/lib/types";
 import { EMAIL_DRAFTING_FONT_FAMILIES, EMAIL_DRAFTING_TONES, MAX_EMAIL_SIGNATURE_LENGTH, emailDraftSignatureText, emailDraftingFontLabel, emailDraftingToneLabel, normalizeEmailDraftingPreferences, resolveReplyStyle } from "@/lib/manual-email-drafting-preferences";
 import { useManagerWorkspace } from "@/components/manager-workspace/ManagerWorkspaceProvider";
@@ -48,8 +50,15 @@ function EmailSettingsSurfaceInner({ section = "connector" }: { section?: EmailS
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const [gmailOAuthOutcome, setGmailOAuthOutcome] = useState<{ outcome: "connected" | "error"; reason?: string } | null>(null);
-  const [mailOAuthOutcome,setMailOAuthOutcome]=useState<string|null>(null);
+  const mailResult = searchParams.get("mail_oauth");
+  const [mailOAuthOutcome, setMailOAuthOutcome] = useState(mailResult);
+  if (mailResult && mailResult !== mailOAuthOutcome) setMailOAuthOutcome(mailResult);
+  const [gmailOAuthOutcome] = useState(() => {
+    const outcome = searchParams.get("gmail_oauth");
+    if (mailOAuthOutcome || (outcome !== "connected" && outcome !== "error")) return null;
+    const reason = searchParams.get("reason");
+    return { outcome, reason: reason && GMAIL_OAUTH_ERROR_REASONS.has(reason) ? reason : undefined };
+  });
   const [gmailSyncActionsBack, setGmailSyncActionsBack] = useState(false);
   const [gmailPushFallback, setGmailPushFallback] = useState(false);
   const [gmailSyncToggleBusy, setGmailSyncToggleBusy] = useState(false);
@@ -66,11 +75,11 @@ function EmailSettingsSurfaceInner({ section = "connector" }: { section?: EmailS
   const [rotateBusy, setRotateBusy] = useState(false);
   const [rotateStatus, setRotateStatus] = useState<"success" | "error" | "">("");
   const [tokenCopied, setTokenCopied] = useState(false);
-  const [draftingPreferences, setDraftingPreferences] = useState<EmailDraftingPreferences>(() =>
-    normalizeEmailDraftingPreferences(manager.workspace.emailDraftingPreferences)
-  );
   const [draftingAccountId, setDraftingAccountId] = useState(searchParams.get("account") ?? "shared");
   const draftingAccount = mailAccounts.accounts.find(account => account.id === draftingAccountId);
+  const [draftingPreferences, setDraftingPreferences] = useState<EmailDraftingPreferences>(() =>
+    mergeAccountDraftingPreferences(normalizeEmailDraftingPreferences(manager.workspace.emailDraftingPreferences), draftingAccount?.draftingOverrides)
+  );
   const text = (en: string, cn: string) => locale === "zh-CN" ? cn : en;
   const [selectedProfile, setSelectedProfile] = useState("default");
   const [newOverrideLanguage, setNewOverrideLanguage] = useState("");
@@ -130,33 +139,18 @@ function EmailSettingsSurfaceInner({ section = "connector" }: { section?: EmailS
     [selectedProfile, selectedStyle.greetingTemplate, signatureText, t]
   );
 
-  useEffect(() => {
+  if (useInputsChanged(manager.workspace.emailDraftingPreferences, draftingAccount)) {
     setDraftingPreferences(mergeAccountDraftingPreferences(normalizeEmailDraftingPreferences(manager.workspace.emailDraftingPreferences), draftingAccount?.draftingOverrides));
     setSelectedProfile("default");
-  }, [manager.workspace.emailDraftingPreferences, draftingAccount]);
+  }
 
-  useEffect(() => {
-    const mailOutcome=searchParams.get("mail_oauth");
-    // mailOAuthMessage maps unknown values to fixed copy; never render query text.
-    if (mailOutcome) {
-      setMailOAuthOutcome(mailOutcome);router.replace(pathname as Route);if(mailOutcome === "connected")void manager.refreshEmailSetupState();return;
-    }
-    const outcome = searchParams.get("gmail_oauth");
-    if (outcome !== "connected" && outcome !== "error") {
-      return;
-    }
-    const reasonParam = searchParams.get("reason") ?? undefined;
-    const reason = reasonParam && GMAIL_OAUTH_ERROR_REASONS.has(reasonParam) ? reasonParam : undefined;
-    setGmailOAuthOutcome({ outcome, reason });
+  const finishOAuth = useEffectEvent(() => {
+    const result = mailResult ?? searchParams.get("gmail_oauth");
+    if (!mailResult && result !== "connected" && result !== "error") return;
     router.replace(pathname as Route);
-    if (outcome === "connected") {
-      void manager.refreshEmailSetupState();
-      // Gmail and Outlook sign-in replace the app-password and forwarding
-      // flow, so neither reopens the setup wizard after connecting.
-    }
-    // Run once when the OAuth redirect lands; the params are stripped immediately after.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (result === "connected") void manager.refreshEmailSetupState();
+  });
+  useEffect(() => { finishOAuth(); }, [mailResult]);
 
   useEffect(() => {
     const gmailConnector = manager.workspace.connectors.find((connector) => connector.kind === "gmail");
@@ -519,7 +513,7 @@ function EmailSettingsSurfaceInner({ section = "connector" }: { section?: EmailS
                         type="button"
                         className="om-button om-button-secondary"
                         disabled={manager.emailBusy}
-                        onClick={() => window.location.assign("/api/email/connectors/gmail/oauth/authorize")}
+                        onClick={() => startConnectorAuthorization("gmail")}
                       >
                         <RefreshCw size={14} />
                         {t("connector.reconnectGoogle")}
@@ -612,19 +606,21 @@ function EmailLearningSettingsCard() {
   const [error, setError] = useState("");
   const [editingProfile, setEditingProfile] = useState<{ language: string; guidance: string } | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const response = await app.emailSettings.learning.read();
     const payload = await response.json().catch(() => ({})) as EmailLearningDashboard & { error?: string };
     if (!response.ok) throw new Error(payload.error ?? "Could not load sent-email learning.");
-    setDashboard(payload);
-  };
+    return payload;
+  }, [app.emailSettings.learning]);
 
   function loadDashboard() {
     setError("");
-    void load().catch(cause => setError(cause instanceof Error ? cause.message : String(cause)));
+    void load().then(setDashboard).catch(cause => setError(cause instanceof Error ? cause.message : String(cause)));
   }
 
-  useEffect(loadDashboard, []);
+  useEffect(() => {
+    void load().then(setDashboard).catch(cause => setError(cause instanceof Error ? cause.message : String(cause)));
+  }, [load]);
 
   async function patch(input: Record<string, unknown>) {
     setBusy(true); setError("");

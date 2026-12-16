@@ -9,7 +9,7 @@ import { CalendarColorSchemePanel } from "./calendar-color-scheme-panel";
 import { CalendarLayerMarks, CalendarLayerPreview, CalendarLayerToggles, useCalendarLayers, type CalendarLayerMark } from "./calendar-extension-layers";
 import { calendarSchemePreset, resolveCalendarSchemeEvent, resolveAlbarqueCalendarColor, type CalendarCategory, type CalendarScheme, type CalendarSchemeEvent, type SavedCalendarScheme } from "@/lib/calendar-scheme";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { navigateClient, useClientSearchParams } from "@/lib/client-navigation";
@@ -136,7 +136,7 @@ export function WorkCalendarSurface({ items, undatedTasks = [], editor, onCreate
   const weeks = useMemo(() => buildCalendarWeeks(days, displayEvents), [days, displayEvents]);
   const extensionLayers = useCalendarLayers(days[0], days[days.length - 1], locale);
   const [layerPreview, setLayerPreview] = useState<CalendarLayerMark | null>(null);
-  const openLayerMark = useCallback((mark: CalendarLayerMark) => { setSelectedGoogleEvent(null); setShowEditor(false); setLayerPreview(mark); }, []);
+  const openLayerMark = useCallback((mark: CalendarLayerMark) => { setSelectedGoogleEvent(null); setShowEditor(false); setLayerPreview(mark); }, [setLayerPreview]);
   const title = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(cursor);
 
   // The phone agenda lists the selected day, so keep that day inside the month on screen:
@@ -177,33 +177,35 @@ export function WorkCalendarSurface({ items, undatedTasks = [], editor, onCreate
     setShowEditor(true);
   }, [onEdit]);
 
-  useEffect(() => {
-    if (!requestedItemId && !requestedGoogleId) {
-      const linkedDate = requestedDate ? calendarDate(requestedDate, /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) : null;
-      if (linkedDate) setCursor(startOfMonth(linkedDate));
-      return;
-    }
-    if (requestedGoogleId && onlyAlbarque) {
-      setOnlyAlbarque(false);
-      return;
-    }
-    const target = requestedItemId
-      ? displayEvents.find((event) => event.external === false && event.id === requestedItemId)
-      : displayEvents.find((event) => event.external === true && event.id === `google:${requestedGoogleId}`);
-    if (!target) {
-      const linkedDate = requestedDate ? calendarDate(requestedDate, /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) : null;
-      if (linkedDate) setCursor(startOfMonth(linkedDate));
-      return;
-    }
-    const date = calendarDate(target.startsAt, target.allDay === true);
+  const linkedEvent = requestedItemId
+    ? displayEvents.find(event => event.external === false && event.id === requestedItemId)
+    : requestedGoogleId ? displayEvents.find(event => event.external === true && event.id === "google:" + requestedGoogleId) : undefined;
+  const linkKey = JSON.stringify([requestedItemId, requestedGoogleId, requestedDate, linkedEvent?.id]);
+  const [handledLink, setHandledLink] = useState<string>();
+  if (linkKey !== handledLink) {
+    setHandledLink(linkKey);
+    if (requestedGoogleId) setOnlyAlbarque(false);
+    const date = linkedEvent ? calendarDate(linkedEvent.startsAt, linkedEvent.allDay === true)
+      : requestedDate ? calendarDate(requestedDate, /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) : null;
     if (date) setCursor(startOfMonth(date));
-    openEvent(target);
+    if (linkedEvent) {
+      setSelectedGoogleEvent(linkedEvent.external === true ? linkedEvent : null);
+      setShowEditor(linkedEvent.external === false);
+      if (linkedEvent.external === false) setEditorVersion(version => version + 1);
+    }
+  }
+  const lastOpenedLink = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!linkedEvent) { lastOpenedLink.current = undefined; return; }
+    if (lastOpenedLink.current === linkKey) return;
+    lastOpenedLink.current = linkKey;
+    if (linkedEvent.external === false) onEdit(linkedEvent);
     const next = new URLSearchParams(searchParams.toString());
     next.delete("itemId");
     next.delete("googleEvent");
     next.delete("date");
     navigateClient(`/calendar${next.size ? `?${next}` : ""}`, { replace: true });
-  }, [displayEvents, onlyAlbarque, openEvent, requestedDate, requestedGoogleId, requestedItemId, searchParams]);
+  }, [linkKey, linkedEvent, onEdit, searchParams]);
 
   const selectedMatch = selectedGoogleEvent ? resolveCalendarSchemeEvent({ id: selectedGoogleEvent.id, title: selectedGoogleEvent.title, sourceColor: selectedGoogleEvent.displayColor }, colorScheme.scheme, google.eventColors) : null;
   const externalCount = google.events.filter((event) => !event.albarqueEvent).length;

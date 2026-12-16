@@ -1,26 +1,32 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useBrowserState } from "@/lib/use-render-inputs";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { guideProgressKey, isGuideMessage, validGuideStep } from "../product-guide/protocol";
 /** Host owns account persistence; the isolated frame only owns disposable examples. */
-export function AnimatedIntroduction({ assistantName, userId, onFinish }: {
+export function AnimatedIntroduction(props: {
   assistantName: string;
   userId: string;
   onFinish: (status: "completed" | "skipped") => Promise<void>;
 }) {
+  return <GuideSession key={props.userId} {...props} />;
+}
+
+function GuideSession({ assistantName, userId, onFinish }: Parameters<typeof AnimatedIntroduction>[0]) {
   const locale = useLocale(), t = useTranslations("interactiveGuide");
   const frame = useRef<HTMLIFrameElement>(null);
-  const [session, setSession] = useState("");
-  const [initialStep, setInitialStep] = useState(0);
+  const [session] = useBrowserState("", () => crypto.randomUUID());
+  const [initialStep] = useBrowserState(0, () => {
+    try {
+      const saved = Number(localStorage.getItem(guideProgressKey(userId)));
+      return validGuideStep(saved) ? saved : 0;
+    } catch { return 0; }
+  });
   const [ready, setReady] = useState(false), [saving, setSaving] = useState(false), [failed, setFailed] = useState(false);
   const [outcome, setOutcome] = useState<"completed" | "skipped">("skipped");
   const busy = useRef(false);
   const onFinishRef = useRef(onFinish);
-  onFinishRef.current = onFinish;
-  useEffect(() => {
-    try { const saved = Number(localStorage.getItem(guideProgressKey(userId))); if (validGuideStep(saved)) setInitialStep(saved); } catch { /* Progress is optional on this device. */ }
-    setSession(crypto.randomUUID());
-  }, [userId]);
+  useLayoutEffect(() => { onFinishRef.current = onFinish; });
   async function finish(status: "completed" | "skipped") {
     if (busy.current) return;
     busy.current = true; setOutcome(status); setSaving(true); setFailed(false);
@@ -30,7 +36,8 @@ export function AnimatedIntroduction({ assistantName, userId, onFinish }: {
     } catch { setFailed(true); }
     finally { busy.current = false; setSaving(false); }
   }
-  const finishRef = useRef(finish); finishRef.current = finish;
+  const finishRef = useRef(finish);
+  useLayoutEffect(() => { finishRef.current = finish; });
   useEffect(() => {
     function receive(event: MessageEvent) {
       if (event.source !== frame.current?.contentWindow || event.origin !== location.origin || !isGuideMessage(event.data) || event.data.session !== session) return;

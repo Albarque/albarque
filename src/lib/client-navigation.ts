@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 const CLIENT_NAVIGATION_EVENT = "albarque:client-navigation";
 const PRIMARY_WORKSPACE_PATHS = new Set([
   "/manager",
@@ -45,34 +45,27 @@ export function subscribeClientNavigation(listener: () => void) {
   };
 }
 export function useClientPathname(frameworkPathname: string | null) {
-  const [clientPathname, setClientPathname] = useState<string | null>(() =>
-    typeof window !== "undefined" && frameworkPathname !== window.location.pathname
-      ? window.location.pathname
-      : null
-  );
-
-  useEffect(() => {
-    const updatePathname = () => setClientPathname(window.location.pathname);
-    updatePathname();
-    return subscribeClientNavigation(updatePathname);
-  }, []);
-  useEffect(() => {
-    if (frameworkPathname === window.location.pathname) setClientPathname(null);
-  }, [frameworkPathname]);
-
-  return clientPathname ?? frameworkPathname;
+  return useSyncExternalStore(subscribeClientNavigation, () => window.location.pathname, () => frameworkPathname);
 }
 export function useClientSearchParams(frameworkSearchParams: { toString(): string }) {
   const frameworkSearch = frameworkSearchParams.toString();
-  const [clientSearch, setClientSearch] = useState<string | null>(null);
+  const [override, setOverride] = useState<{ base: string; search: string } | null>(null);
+  if (override && override.base !== frameworkSearch) setOverride(null);
+  useEffect(() => subscribeClientNavigation(() => {
+    setOverride({ base: frameworkSearch, search: window.location.search.slice(1) });
+  }), [frameworkSearch]);
+  const search = override?.base === frameworkSearch ? override.search : frameworkSearch;
+  return useMemo(() => new URLSearchParams(search), [search]);
+}
 
-  useEffect(
-    () => subscribeClientNavigation(() => setClientSearch(window.location.search.slice(1))),
-    []
-  );
-  useEffect(() => {
-    if (frameworkSearch === window.location.search.slice(1)) setClientSearch(null);
-  }, [frameworkSearch]);
+// These endpoints start a provider redirect and must load as a document.
+const authorizationRoutes = {
+  gmail: "/api/email/connectors/gmail/oauth/authorize",
+  outlook: "/api/email/accounts/oauth/authorize?provider=outlook",
+  calendar: "/api/calendar/connectors/google/oauth/authorize",
+  calendarSetup: "/api/calendar/connectors/google/oauth/authorize?from=setup",
+};
 
-  return useMemo(() => new URLSearchParams(clientSearch ?? frameworkSearch), [clientSearch, frameworkSearch]);
+export function startConnectorAuthorization(provider: keyof typeof authorizationRoutes) {
+  window.location.assign(new URL(authorizationRoutes[provider], window.location.origin));
 }

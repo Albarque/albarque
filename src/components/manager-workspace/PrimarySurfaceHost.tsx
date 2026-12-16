@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useClientPathname } from "@/lib/client-navigation";
 import { useTodayProjectionActivation } from "../today/today-projection-context";
@@ -73,10 +73,9 @@ export function PrimarySurfaceHost({ children, owner }: { children: ReactNode; o
   useTodayProjectionActivation(activeSurface ? activeSurface === "today" : null);
   const [visitedSurfaces, setVisitedSurfaces] = useState<PrimarySurface[]>(() => activeSurface ? [activeSurface] : []);
 
-  useEffect(() => {
-    if (!activeSurface) return;
-    setVisitedSurfaces((current) => current.includes(activeSurface) ? current : [...current, activeSurface]);
-  }, [activeSurface]);
+  if (activeSurface && !visitedSurfaces.includes(activeSurface)) {
+    setVisitedSurfaces([...visitedSurfaces, activeSurface]);
+  }
 
   const renderedSurfaces = useMemo(() => {
     if (!activeSurface || visitedSurfaces.includes(activeSurface)) return visitedSurfaces;

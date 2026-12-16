@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlow, Background, Controls, Handle, MarkerType, Position, type Node, type Edge, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
@@ -33,9 +34,9 @@ export function RelationshipGraphView() {
   const [positions,setPositions] = useState<Record<string,{x:number;y:number}>>({});
   const [flow,setFlow] = useState<ReactFlowInstance<MapNode>|null>(null);
   const search = useRef<HTMLInputElement>(null);
+  if (useInputsChanged(attempt, t, relationships)) { setLoading(true); setError(null); }
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError(null);
     void (async() => {
       try {
         const response = await relationships.graph(controller.signal);

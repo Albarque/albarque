@@ -18,19 +18,13 @@ export function useSavedReplies(userId: string, options: { lazy?: boolean } = {}
   const [error, setError] = useState(false);
   const [requested, setRequested] = useState(!options.lazy);
 
-  const load = useCallback(async (force = false) => {
-    setError(false);
-    try {
-      const next = await loadClientResource<SavedRepliesState>(userId, RESOURCE, async signal => {
+  const load = useCallback((force = false) =>
+      loadClientResource<SavedRepliesState>(userId, RESOURCE, async signal => {
         const outcome = await emailTools.savedReplies.list(signal);
         if (!outcome.ok) throw new Error(outcome.error ?? "Saved replies could not be loaded.");
         return { enabled: outcome.value.enabled !== false, replies: outcome.value.replies ?? [] };
-      }, { force });
-      setState(next);
-    } catch {
-      setError(true);
-    }
-  }, [emailTools, userId]);
+      }, { force }).then(next => { setState(next); setError(false); }).catch(() => setError(true)),
+    [emailTools, userId]);
 
   useEffect(() => { if (requested) void load(); }, [load, requested]);
 
@@ -68,7 +62,7 @@ export function useSavedReplies(userId: string, options: { lazy?: boolean } = {}
     replies: state?.replies ?? [],
     error,
     request: () => setRequested(true),
-    reload: () => load(true),
+    reload: () => { setError(false); return load(true); },
     create, update, remove,
   };
 }

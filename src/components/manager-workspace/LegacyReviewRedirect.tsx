@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -12,10 +13,10 @@ export function LegacyReviewRedirect() {
   const [error, setError] = useState("");
   const [workReview, setWorkReview] = useState(false);
 
+  if (useInputsChanged(params, pathname, approvalsApi)) { setWorkReview(false); setError(""); }
   useEffect(() => {
     if (!["/approvals", "/proposals", "/review"].includes(pathname ?? "")) return;
     let live = true;
-    setWorkReview(false);
     const id = params.get("proposal") ?? params.get("packet") ?? params.get("reply") ?? params.get("review") ?? params.get("id");
     if (!id) {
       navigateClient("/manager", { replace: true });

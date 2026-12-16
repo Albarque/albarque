@@ -1,4 +1,5 @@
 "use client";
+import { useBrowserState, useInputsChanged } from "@/lib/use-render-inputs";
 import { startBackoffPolling } from "@/lib/visible-polling";
 import { TodayUnseenCountContext } from "../today/today-projection-context";
 import { onChange } from "@/lib/change-events";
@@ -97,10 +98,7 @@ export function AppShell({ children }: AppShellProps) {
   const tNav = useTranslations("nav");
   const tCommon = useTranslations("common");
   const locale = useLocale();
-  const [staging, setStaging] = useState(false);
-  useEffect(() => {
-    setStaging(window.location.hostname.endsWith(".vercel.app"));
-  }, []);
+  const [staging] = useBrowserState(false, () => window.location.hostname.endsWith(".vercel.app"));
   const router = useRouter();
   const frameworkPathname = usePathname();
   const pathname = useClientPathname(frameworkPathname);
@@ -120,10 +118,10 @@ export function AppShell({ children }: AppShellProps) {
     markReleaseNotesSeen();
   }, [markReleaseNotesSeen]);
   const [updatesUnread, setUpdatesUnread] = useState(0);
+  if (useInputsChanged(managerUserId, updates)) { setUpdatesUnread(0); }
   useEffect(() => {
     let active = true;
     let version = 0;
-    setUpdatesUnread(0);
     if (!managerUserId) return;
     const refresh = () => {
       if (document.hidden) return;
@@ -146,10 +144,12 @@ export function AppShell({ children }: AppShellProps) {
   const active = useMemo(() => mapPathToNav(pathname), [pathname]);
   const extensionListings = useInstalledExtensions(Boolean(managerUserId));
   // The last pins seen on this device draw the top bar at once; the list replaces them when it loads.
-  const [cachedPins, setCachedPins] = useState<PinnedExtension[]>([]);
-  useEffect(() => {
-    try { const value = JSON.parse(window.localStorage.getItem(PINS_CACHE) ?? "[]"); if (Array.isArray(value)) setCachedPins(value.slice(0, 5)); } catch { /* no cache */ }
-  }, []);
+  const [cachedPins] = useBrowserState<PinnedExtension[]>([], () => {
+    try {
+      const pins = JSON.parse(window.localStorage.getItem(PINS_CACHE) ?? "[]");
+      return Array.isArray(pins) ? pins.slice(0, 5) : [];
+    } catch { return []; }
+  });
   const pins = useMemo<PinnedExtension[]>(() => extensionListings === null ? cachedPins : extensionListings
     .filter(listing => listing.install?.pinned && listing.state === "ready")
     .sort((a, b) => a.install!.pinOrder - b.install!.pinOrder)
@@ -179,10 +179,10 @@ export function AppShell({ children }: AppShellProps) {
   const hiddenCategoryKey = Array.from(inboxLeftOut).filter(key => key.startsWith("category:")).map(key => key.slice(9))
     .filter(Boolean).sort().slice(0, MAX_INBOX_CATEGORY_TOKENS).join("\n");
 
+  if (useInputsChanged(managerUserId, transport, hiddenCategoryKey)) { setInboxActions(undefined); }
   useEffect(() => {
     const badgeQuery = { ...inboxActionQuery, category: hiddenCategoryKey ? hiddenCategoryKey.split("\n").map(slug => "!" + slug) : inboxActionQuery.category };
     if (!managerUserId) {
-      setInboxActions(undefined);
       return;
     }
     let request: AbortController | undefined;

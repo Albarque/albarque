@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useInputsChanged } from "@/lib/use-render-inputs";
+import { useLayoutEffect, useCallback, useEffect, useRef, useState } from "react";
 import { useProductTransport } from "@/lib/product-transport/context";
 import type { TriageRuleSetPreviewStatus } from "@/lib/api/email-triage-rules";
 /** Poll one draft at a time; preview reads never save or apply a rule. */
@@ -12,13 +13,16 @@ export function useRulePreview(fingerprint: string, fallbackMessage: string) {
   const sequence = useRef(0);
   const currentFingerprint = useRef(fingerprint);
   const previewFingerprint = useRef("");
-  currentFingerprint.current = fingerprint;
+  useLayoutEffect(() => { currentFingerprint.current = fingerprint; });
   const invalidate = useCallback(() => { sequence.current++; }, []);
   const reset = useCallback(() => {
     invalidate();
     setPreview(null); setLoading(false); setPaused(false); setError(false);
   }, [invalidate]);
-  useEffect(() => { reset(); return invalidate; }, [fingerprint, reset, invalidate]);
+  if (useInputsChanged(fingerprint)) {
+    setPreview(null); setLoading(false); setPaused(false); setError(false);
+  }
+  useEffect(() => invalidate, [fingerprint, invalidate]);
 
   async function start(input: Record<string, unknown>) {
     reset();

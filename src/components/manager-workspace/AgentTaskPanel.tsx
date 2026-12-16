@@ -1,6 +1,7 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { localizedCopy } from "@/lib/preferences";
 import { useLocale, useTranslations } from "next-intl";
 import { activeAgentTask, type AgentTask } from "@/lib/agent-execution";
@@ -9,12 +10,16 @@ export function AgentTaskPanel({active=true,userId,onSelectConversation,onChange
   const { workspaceOps } = useProductTransport();
  const locale=useLocale();
  const t=useTranslations("agentTasks");const [tasks,setTasks]=useState<AgentTask[]>([]);const [error,setError]=useState(false);
- const seen=useRef(new Map<string,string>());const callbacks=useRef({onChanged,onSelectConversation,onActiveConversations});callbacks.current={onChanged,onSelectConversation,onActiveConversations};
- const pageActive=useRef(active);pageActive.current=active;
- const wake=useRef(()=>{});const generation=useRef(0);const tasksRef=useRef(tasks);tasksRef.current=tasks;
+ const seen=useRef(new Map<string,string>());const callbacks=useRef({onChanged,onSelectConversation,onActiveConversations});
+ useLayoutEffect(() => { callbacks.current={onChanged,onSelectConversation,onActiveConversations}; });
+ const pageActive=useRef(active);
+ useLayoutEffect(() => { pageActive.current=active; });
+ const wake=useRef(()=>{});const generation=useRef(0);const tasksRef=useRef(tasks);
+ useLayoutEffect(() => { tasksRef.current=tasks; });
+  if (useInputsChanged(userId, workspaceOps)) { setTasks([]); setError(false); }
  useEffect(()=>{
   const current=++generation.current;let disposed=false;let loading=false;let loaded=false;let timer:ReturnType<typeof setTimeout>|undefined;
-  setTasks([]);tasksRef.current=[];callbacks.current.onActiveConversations?.([]);seen.current.clear();setError(false);
+  tasksRef.current=[];callbacks.current.onActiveConversations?.([]);seen.current.clear();
   const load=async()=>{
    if(disposed||loading)return;clearTimeout(timer);
    if(loaded&&(!pageActive.current||document.hidden)&&!tasksRef.current.some(x=>activeAgentTask(x.status)))return;

@@ -1,4 +1,5 @@
 "use client";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { ArrowDown, ArrowUp, BadgeCheck, Download, ExternalLink, HeartHandshake, Pin, PinOff, Search, Bell, CalendarPlus, ChevronRight, Database, ImageIcon, Info, Mail, MapPin, Paperclip, Sparkles, Trash2, X } from "lucide-react";
@@ -22,13 +23,9 @@ export function ExtensionsPage() {
   const locale = useLocale();
   const copy = copyFor(locale);
   const listings = useInstalledExtensions();
-  const [tab, setTab] = useState<Tab>("store");
+  const [tab, setTab] = useBrowserState<Tab>("store", initialTab);
   const [query, setQuery] = useState("");
-  const [detail, setDetail] = useState<string | null>(null);
-  useEffect(() => {
-    setTab(initialTab());
-    setDetail(new URLSearchParams(window.location.search).get("manage"));
-  }, []);
+  const [detail, setDetail] = useBrowserState<string | null>(null, () => new URLSearchParams(window.location.search).get("manage"));
   const switchTab = (next: Tab) => {
     setTab(next);
     replaceQuery(next === "installed" ? "/extensions?tab=installed" : "/extensions");

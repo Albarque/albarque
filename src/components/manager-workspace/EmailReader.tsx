@@ -1,6 +1,7 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { useMailAccounts } from "@/components/email/use-mail-accounts";
 import { isMailSetupReady } from "@/components/manager-desk-workflows";
@@ -48,7 +49,7 @@ export function EmailReader({ messageId, message }: { messageId: string; message
   const { signatureForAccount, preferencesForAccount, saveDefaultSignature, replyExcludedEmails } = useAccountDrafting(manager, mailAccounts);
   const hasCanonicalMail = mailAccounts.enabled && mailAccounts.accounts.some(account => account.status === "connected");
   const mailSetupReady = isMailSetupReady(manager.workspace) || hasCanonicalMail;
-  const query = useMemo(readerQuery, []);
+  const [query] = useState(readerQuery);
   const {
     inboxPageRef, inboxPageStore, readState, displayedInboxPage, loadInbox, clearInboxCache, inboxStore, pendingPinMessageIds,
   } = useInboxProjection({
@@ -71,8 +72,9 @@ export function EmailReader({ messageId, message }: { messageId: string; message
   const cachedRow = (displayedInboxPage?.messages ?? []).find(row => row.id === messageId) ?? null;
   const shown = cachedRow ?? (loaded?.id === messageId ? loaded : message?.id === messageId ? message : null);
 
+  if (useInputsChanged(manager.userId, messageId, cachedRow)) { setLoaded(null); }
   useEffect(() => {
-    if (cachedRow) { setLoaded(null); return undefined; }
+    if (cachedRow) return;
     const controller = new AbortController();
     const request = loadClientResource<InboxMessageDetail>(
       manager.userId, `email-message-detail:${messageId}`,
@@ -220,10 +222,7 @@ export function EmailReader({ messageId, message }: { messageId: string; message
       toolbarTarget={null}
       compactInboxLayout
       hideToolbarActions={false}
-      compactActionCommand={undefined}
       showReceivingAccount={mailAccounts.accounts.length > 1}
-      compactAction={undefined}
-      onCompactActionHandled={() => undefined}
       pinBusy={pendingPinMessageIds.has(shown.id)}
       onReadStateChange={isUnread => inboxStore.changeReadState(shown, isUnread)}
       onCommand={async (command, statusSource, waitForSave) => await inboxStore.runMessageCommand(shown, command, { statusSource, waitForSave })}

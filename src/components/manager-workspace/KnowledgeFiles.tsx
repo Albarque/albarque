@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, Folder, Upload } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -89,13 +90,15 @@ function KnowledgeFilePreview({ file, api }: { file: KnowledgeFile; api: Knowled
   const [originalAttempt, retryOriginal] = useState(0);
   const [textAttempt, retryText] = useState(0);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let url: string | undefined;
+  if (useInputsChanged(api, file.id, file.kind, originalAttempt)) {
     setOriginal(undefined);
     setBody(undefined);
     setOriginalError(false);
     setPreviewError(false);
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    let url: string | undefined;
     void api.original(file.id, controller.signal).then(async blob => {
       if (controller.signal.aborted) return;
       url = URL.createObjectURL(blob);
@@ -116,10 +119,9 @@ function KnowledgeFilePreview({ file, api }: { file: KnowledgeFile; api: Knowled
     };
   }, [api, file.id, file.kind, originalAttempt]);
 
+  if (useInputsChanged(api, file.id, textAttempt)) { setReadable(undefined); setTextError(false); }
   useEffect(() => {
     const controller = new AbortController();
-    setReadable(undefined);
-    setTextError(false);
     void api.passages(file.id, controller.signal).then(passages => {
       if (!controller.signal.aborted) setReadable(passages.sections.length > 0);
     }).catch(() => {

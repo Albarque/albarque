@@ -1,9 +1,10 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useDurableChatComposer } from "./use-durable-chat-composer";
 import { newerChatRun } from "@/lib/chat-run-reconciliation";
 import { createSubmissionIdentities } from "@/lib/submission-identity";
 import { onManagerComposerKeyDown } from "@/lib/manager-composer-keyboard";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useLayoutEffect, useCallback, useEffect, useId, useRef, useState } from "react";
 import { FloatingManagerChat } from "@/components/primitives/FloatingManagerChat";
 import { useAssistantIdentity } from "@/components/primitives/assistant-identity";
 import floatingStyles from "@/components/primitives/floating-manager-chat.module.css";
@@ -34,14 +35,16 @@ export function ProjectChat({ projectChat, project, nextStep, onViewUpdate, onSt
   // An unconfirmed update keeps its request ID, per project, for as long as the same text is sent again.
   const [identities] = useState(createSubmissionIdentities);
   const revision = useRef(0);
-  const callbacks = useRef({ onState, onUpdated }); callbacks.current = { onState, onUpdated };
+  const callbacks = useRef({ onState, onUpdated });
+  useLayoutEffect(() => { callbacks.current = { onState, onUpdated }; });
   const panelId = useId();
   const busy = sending || applying || !!(state.run && chatRunActive(state.run));
   const projectId = project.id;
   const close = useCallback((focus = false) => { openRef.current = false; setOpen(false); if (focus) button.current?.focus(); }, []);
+  if (useInputsChanged(projectId)) { setState(empty); setSending(false); }
   useEffect(() => {
     latestRun.current = null; activeRef.current = false; key.current = null;
-    revision.current += 1; setState(empty); setSending(false);
+    revision.current += 1;
   }, [projectId]);
   const accept = useCallback((value: ProjectChatState) => {
     if (newerChatRun(latestRun.current ?? undefined, value.run ?? undefined) !== (value.run ?? undefined)) return;

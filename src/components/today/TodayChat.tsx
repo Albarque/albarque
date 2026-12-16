@@ -1,8 +1,9 @@
 "use client";
+import { useBrowserState, useInputsChanged } from "@/lib/use-render-inputs";
 import { useDurableChatComposer } from "@/components/manager-workspace/use-durable-chat-composer";
 import { newerChatRun } from "@/lib/chat-run-reconciliation";
 import { onManagerComposerKeyDown } from "@/lib/manager-composer-keyboard";
-import { useEffect, useId, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { LockKeyhole, MessageCircle, Paperclip, Send } from "lucide-react";
 import { FloatingManagerChat } from "../primitives/FloatingManagerChat";
@@ -33,7 +34,7 @@ function ContextChat({ owner, day, sources, target, onUpdated, relationship }: C
   const l = (en: string, zh: string, ja: string) => localizedCopy(locale, en, zh, ja);
   const button = useRef<HTMLButtonElement>(null), input = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null);
   const panelId = useId(), storageKey = relationship ? `albarque.relationship-chat.${owner}.${relationship.id}` : `albarque.today-chat.${owner}.${day}`;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(target));
   const { draft, draftRef, setDraft: changeDraft, snapshot, clearSubmitted, isScopeCurrent } = useDurableChatComposer(storageKey + ".instruction");
   const { draft: notes, draftRef: notesRef, setDraft: changeNotes, snapshot: notesSnapshot, clearSubmitted: clearNotes, appendNotes } = useDurableChatComposer(storageKey + ".notes");
   const notesInstruction = l("Review these notes.", "请查看这些笔记。", "このメモを確認してください。");
@@ -41,11 +42,15 @@ function ContextChat({ owner, day, sources, target, onUpdated, relationship }: C
   const matchesDraft = (request: AgentChatRequest) => request.contextualChat
     ? request.userMessage === currentMessage() && (request.contextualChat.notes ?? "") === notesRef.current && request.contextualChat.relationshipId === relationship?.id
     : !draftRef.current.trim() && [notesRef.current, relationship ? `[Relationship: ${relationship.name}; ID: ${relationship.id}]\n\n${notesRef.current}` : ""].includes(request.userMessage);
-  const [conversation, setConversation] = useState<string>(), [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [conversation, setConversation] = useBrowserState<string | undefined>(undefined, () => {
+    try { return sessionStorage.getItem(storageKey + ".conversation") ?? undefined; } catch { return undefined; }
+  }), [messages, setMessages] = useState<ChatMessage[]>([]);
   const [run, setRun] = useState<ManagerChatRun>(), [sending, setSending] = useState(false), [reading, setReading] = useState(false);
-  const [error, setError] = useState(""), [unread, setUnread] = useState(false), [selected, setSelected] = useState<TodayChatTarget>();
-  const openRef = useRef(open); openRef.current = open;
-  const activeRef = useRef(false), live = useRef(true), callback = useRef(onUpdated); callback.current = onUpdated;
+  const [error, setError] = useState(""), [unread, setUnread] = useState(false), [selected, setSelected] = useState<TodayChatTarget | undefined>(target);
+  const openRef = useRef(open);
+  useLayoutEffect(() => { openRef.current = open; });
+  const activeRef = useRef(false), live = useRef(true), callback = useRef(onUpdated);
+  useLayoutEffect(() => { callback.current = onUpdated; });
   const latestRun = useRef<ManagerChatRun | undefined>(undefined);
   const optimistic = useRef<{ id: string; body: string; at: number } | undefined>(undefined);
   const pending = useRef<AgentChatRequest | undefined>(undefined);
@@ -53,7 +58,6 @@ function ContextChat({ owner, day, sources, target, onUpdated, relationship }: C
   useEffect(() => {
     live.current = true;
     latestRun.current = undefined; optimistic.current = undefined; pending.current = undefined; activeRef.current = false;
-    setRun(undefined); setMessages([]); setSending(false);
     try {
       // Old drafts can contain imported text even if the file heading was edited away.
       const legacyDraft = sessionStorage.getItem(storageKey + ".draft");
@@ -61,15 +65,14 @@ function ContextChat({ owner, day, sources, target, onUpdated, relationship }: C
         changeNotes(legacyDraft);
         sessionStorage.removeItem(storageKey + ".draft");
       }
-      setConversation(sessionStorage.getItem(storageKey + ".conversation") ?? undefined);
       const saved = sessionStorage.getItem(storageKey + ".pending");
       if (saved) pending.current = JSON.parse(saved);
     } catch { /* Storage is optional; an accepted run remains server-owned. */ }
     return () => { live.current = false; };
   }, [storageKey, changeNotes, notesRef]);
-  useEffect(() => {
+  if (useInputsChanged(target)) {
     if (target) { setSelected(target); setOpen(true); setUnread(false); }
-  }, [target]);
+  }
   useEffect(() => {
     if (!conversation) return;
     let disposed = false, timer: ReturnType<typeof setTimeout>;

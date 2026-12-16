@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useLocale } from "next-intl";
@@ -23,10 +24,10 @@ export function LinkedRecurringRun({ target, managerName, focus }: {
   const [attempt, setAttempt] = useState(0);
   const { taskId, runId } = target;
 
+  if (useInputsChanged(api, taskId, runId, locale, attempt)) { setThread(undefined); setError(undefined); }
   useEffect(() => {
     if (!api) return;
     const controller = new AbortController();
-    setError(undefined);
     void api.conversation({ taskId, runId, locale, create: false }, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       if (result.run?.id === runId) setThread(result);

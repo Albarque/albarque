@@ -25,22 +25,21 @@ export function useRecurringTaskEditor(api: TaskEditorTransport | undefined) {
   const [referenceUploadBusy, setReferenceUploadBusy] = useState(false);
   const read = useRef<AbortController | null>(null);
 
-  const refresh = useCallback(async (reportError = false) => {
+  const refresh = useCallback((reportError = false) => {
     if (!api || writing.current || read.current) return;
     const controller = new AbortController();
     read.current = controller;
-    try {
-      const result = await api.list(controller.signal);
+    return api.list(controller.signal).then(result => {
       if (controller.signal.aborted) return;
       setLoaded(true);
       setTasks(result.enabled ? result.tasks : undefined);
       setNow(Date.now());
       setError(current => reportError || current === "refresh" ? undefined : current);
-    } catch {
+    }).catch(() => {
       if (reportError && !controller.signal.aborted) setError("refresh");
-    } finally {
+    }).finally(() => {
       if (read.current === controller) read.current = null;
-    }
+    });
   }, [api]);
 
   useEffect(() => {

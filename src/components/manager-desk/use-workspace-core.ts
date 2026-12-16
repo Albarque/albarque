@@ -1,6 +1,7 @@
 "use client";
+import { useHydrated, useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { mergeStartupWorkspace } from "@/lib/workspace-content";
 import { useWorkspaceContent } from "./use-workspace-content";
 import { useWorkspacePersistence } from "./use-workspace-persistence";
@@ -25,19 +26,20 @@ export function useWorkspaceCore({ userId, initialWorkspace, beforeCachedRefresh
 }) {
   const { desk } = useProductTransport();
   const tBootstrapStatus = useTranslations("bootstrap.status");
-  // Starts empty on the server and the client alike, so hydration matches; the
-  // startup layout effect below swaps in the cached copy before the first paint.
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [activeSessionId, setActiveSessionId] = useState(initialWorkspace.sessions[0]?.id);
-  const [activeNoteId, setActiveNoteId] = useState(initialWorkspace.notes[0]?.id);
+  const ready = useHydrated();
+  const initialCache = useMemo(() => ready ? loadStoredWorkspaceIfPresent(initialWorkspace, userId) ?? null : null, [ready, initialWorkspace, userId]);
+  const cachedState = useMemo(() => initialCache && replacementStateForWorkspace(initialCache), [initialCache]);
+  const [workspace, setWorkspace] = useState<Workspace | null>(initialCache);
+  const [activeSessionId, setActiveSessionId] = useState((initialCache ?? initialWorkspace).sessions[0]?.id);
+  const [activeNoteId, setActiveNoteId] = useState((initialCache ?? initialWorkspace).notes[0]?.id);
   const [newFolderName, setNewFolderName] = useState("");
   const [bootstrapAnswers, setBootstrapAnswers] = useState<BootstrapAnswers>(
-    normalizeBootstrapAnswers(initialWorkspace.bootstrapAnswers ?? emptyBootstrapAnswers)
+    cachedState?.bootstrapAnswers ?? normalizeBootstrapAnswers(initialWorkspace.bootstrapAnswers ?? emptyBootstrapAnswers)
   );
-  const [bootstrapStep, setBootstrapStep] = useState<BootstrapStep>(normalizeBootstrapStep(initialWorkspace.bootstrapStep));
+  const [bootstrapStep, setBootstrapStep] = useState<BootstrapStep>(cachedState?.bootstrapStep ?? normalizeBootstrapStep(initialWorkspace.bootstrapStep));
   const [userDisplayName, setUserDisplayName] = useState("");
   const savedProfileDisplayName = useRef("");
-  const [agentStatus, setAgentStatus] = useState("");
+  const [agentStatus, setAgentStatus] = useState(() => tBootstrapStatus("loadingWorkspace"));
   const [agentBusy, setAgentBusy] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("agent");
   const workspaceRevision = useRef(0);
@@ -47,9 +49,10 @@ export function useWorkspaceCore({ userId, initialWorkspace, beforeCachedRefresh
 
   const persistence = useWorkspacePersistence(userId);
   const content = useWorkspaceContent(userId, workspace, hydrationRevision > 0, setWorkspace);
+  const completeContent = content.complete;
 
   const replaceWorkspace = useCallback((nextWorkspace: Workspace, persist = true, contentComplete = true) => {
-    if (contentComplete) content.complete();
+    if (contentComplete) completeContent();
     const next = replacementStateForWorkspace(nextWorkspace);
     if (persist) persistence.schedule(next.workspace);
     setWorkspace(next.workspace);
@@ -57,12 +60,12 @@ export function useWorkspaceCore({ userId, initialWorkspace, beforeCachedRefresh
     setBootstrapStep(next.bootstrapStep);
     setActiveSessionId(next.activeSessionId);
     setActiveNoteId(next.activeNoteId);
-  }, [content.complete, persistence]);
+  }, [completeContent, persistence]);
 
-  function updateWorkspaceState(updater: (current: Workspace) => Workspace) {
+  const updateWorkspaceState = useCallback((updater: (current: Workspace) => Workspace) => {
     workspaceRevision.current += 1;
     setWorkspace((current) => (current ? updater(current) : current));
-  }
+  }, []);
 
   async function patchWorkspaceSettings(settings: Record<string, unknown>, options: { replace?: boolean } = {}) {
     const response = await desk.workspace.patchSettings(settings);
@@ -101,20 +104,19 @@ export function useWorkspaceCore({ userId, initialWorkspace, beforeCachedRefresh
     return payload;
   }
 
-  // A layout effect, so the cached workspace replaces the loading screen before
-  // the browser paints it.
+  if (useInputsChanged(initialCache, beforeCachedRefresh, initialWorkspace, replaceWorkspace, tBootstrapStatus, userId, desk.workspace)) {
+    setHydrationRevision(0);
+    setWorkspaceHydrationState("pending");
+    if (initialCache) replaceWorkspace(initialCache, false, false);
+    else setWorkspace(null);
+    setAgentStatus(tBootstrapStatus("loadingWorkspace"));
+  }
+
   useLayoutEffect(() => {
     let mounted = true;
     hydrated.current = false;
-    setHydrationRevision(0);
-    setWorkspaceHydrationState("pending");
-    const cachedWorkspace = loadStoredWorkspaceIfPresent(initialWorkspace, userId);
-    if (cachedWorkspace) {
-      replaceWorkspace(cachedWorkspace, false, false);
-    } else {
-      setWorkspace(null);
-    }
-    setAgentStatus(tBootstrapStatus("loadingWorkspace"));
+    if (!ready) return;
+    const cachedWorkspace = initialCache;
 
     const refreshWorkspace = async () => {
       if (cachedWorkspace && isWorkspaceBootstrapReady(cachedWorkspace)) {
@@ -152,7 +154,7 @@ export function useWorkspaceCore({ userId, initialWorkspace, beforeCachedRefresh
     return () => {
       mounted = false;
     };
-  }, [beforeCachedRefresh, initialWorkspace, replaceWorkspace, tBootstrapStatus, userId, desk.workspace]);
+  }, [ready, initialCache, beforeCachedRefresh, initialWorkspace, replaceWorkspace, tBootstrapStatus, userId, desk.workspace]);
 
   useEffect(() => {
     let mounted = true;
@@ -161,6 +163,7 @@ export function useWorkspaceCore({ userId, initialWorkspace, beforeCachedRefresh
         if (!response.ok) return;
         const payload = (await response.json().catch(() => ({}))) as { displayName?: string };
         const displayName = typeof payload.displayName === "string" ? payload.displayName.trim() : "";
+        if (!mounted) return;
         savedProfileDisplayName.current = displayName;
         // Alpha profiles are seeded with the email address; don't prefill that as a name.
         if (mounted && displayName && !displayName.includes("@")) {
@@ -171,7 +174,7 @@ export function useWorkspaceCore({ userId, initialWorkspace, beforeCachedRefresh
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [desk.profile]);
 
   const loadedWorkspace = workspace;
   const activeSession = loadedWorkspace?.sessions.find((session) => session.id === activeSessionId) ?? loadedWorkspace?.sessions[0];
@@ -229,6 +232,7 @@ export function useWorkspaceCore({ userId, initialWorkspace, beforeCachedRefresh
     userDisplayName,
     setUserDisplayName,
     savedProfileDisplayName,
+    markProfileNameSaved: (name: string) => { savedProfileDisplayName.current = name; },
     agentStatus,
     setAgentStatus,
     agentBusy,

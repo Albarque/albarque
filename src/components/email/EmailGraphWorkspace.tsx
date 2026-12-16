@@ -1,4 +1,5 @@
 "use client";
+import { useBrowserState, useInputsChanged } from "@/lib/use-render-inputs";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -11,7 +12,7 @@ export function EmailGraphWorkspace({ sourceId, reading, children }: {
 }) {
   const t = useTranslations("emailConversation");
   const titleId = useId();
-  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const [host] = useBrowserState<HTMLDivElement | null>(null, () => document.createElement("div"));
   const [fullScreen, setFullScreen] = useState(false);
   const inline = useRef<HTMLDivElement>(null);
   const modal = useRef<HTMLDialogElement>(null);
@@ -19,14 +20,10 @@ export function EmailGraphWorkspace({ sourceId, reading, children }: {
   const closeButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
-    const element = document.createElement("div");
-    setHost(element);
-    return () => element.remove();
-  }, []);
-  useEffect(() => setFullScreen(false), [sourceId]);
+  useEffect(() => () => host?.remove(), [host]);
+  if (useInputsChanged(sourceId)) { setFullScreen(false); }
   useLayoutEffect(() => {
-    if (host) host.className = `email-conversation-reader email-conversation-graph-host is-graph ${reading ? "is-reading" : ""}`;
+    host?.setAttribute("class", `email-conversation-reader email-conversation-graph-host is-graph ${reading ? "is-reading" : ""}`);
   }, [host, reading]);
   useLayoutEffect(() => {
     if (!host) return;
@@ -64,7 +61,7 @@ export function EmailGraphWorkspace({ sourceId, reading, children }: {
   };
   return <>
     <div ref={inline} className="email-graph-inline-slot" />
-    {host ? createPortal(children(open, fullScreen), host) : null}
+    {host ? createPortal(<GraphContent open={open} fullScreen={fullScreen}>{children}</GraphContent>, host) : null}
     {host ? createPortal(
       <DismissibleDialog ref={modal} className="email-graph-fullscreen" aria-labelledby={titleId}
         onCancel={event => { event.preventDefault(); event.stopPropagation(); setFullScreen(false); }}
@@ -78,4 +75,8 @@ export function EmailGraphWorkspace({ sourceId, reading, children }: {
       </DismissibleDialog>, document.body,
     ) : null}
   </>;
+}
+
+function GraphContent({ open, fullScreen, children }: { open: () => void; fullScreen: boolean; children: (open: () => void, fullScreen: boolean) => ReactNode }) {
+  return children(open, fullScreen);
 }

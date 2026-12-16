@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { discoveryLimits, type DiscoveryApproval, type DiscoveryDecision, type DiscoveryIdea, type DiscoveryReceipt, type DiscoveryOption, type DiscoveryReview, type DiscoveryRecord, type DiscoveryRecordRef, type DiscoverySelection, type DiscoverySource, type DiscoveryTransport } from "@/lib/discovery";
@@ -41,7 +42,8 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
   const [lastHidden, setLastHidden] = useState<string>();
   const [currentKey, setCurrentKey] = useState<string>();
   const [error, setError] = useState<"changed" | "unavailable" | "failed" | "saveFailed">();
-  const [busy, setBusy] = useState(false);
+  const initialRequest = Boolean(fromWatch || initialRecord || !api.findRecords);
+  const [busy, setBusy] = useState(initialRequest);
   const pending = useRef<AbortController | undefined>(undefined);
   const body = useRef<HTMLDivElement>(null);
 
@@ -71,23 +73,38 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
     }
   }, []);
 
+  if (useInputsChanged(api, fromWatch, initialRecord)) { setBusy(initialRequest); setError(undefined); }
   useEffect(() => {
-    if (fromWatch) {
-      void run(signal => Promise.all([api.options(signal), api.openWatch(signal)]), ([choices, packet]) => {
-        setOptions(choices);
-        setPreview(packet.preview);
-        setResult(packet.decision);
-      });
-    } else if (initialRecord && api.findRecords) {
-      void run(signal => api.review([initialRecord.source], signal, [initialRecord]), packet => {
-        setPickedRecords(current => current.map(record =>
-          record.source === initialRecord.source && record.id === initialRecord.id
-            ? { ...record, title: packet.excerpts[0]?.title } : record));
-        receiveRecordReview(packet);
-      });
-    } else if (!api.findRecords) void run(signal => api.options(signal), setOptions);
+    const controller = new AbortController();
+    pending.current = controller;
+    async function initialize() {
+      const { signal } = controller;
+      try {
+        if (fromWatch) {
+          const [choices, packet] = await Promise.all([api.options(signal), api.openWatch(signal)]);
+          if (signal.aborted) return;
+          setOptions(choices); setPreview(packet.preview); setResult(packet.decision);
+        } else if (initialRecord && api.findRecords) {
+          const packet = await api.review([initialRecord.source], signal, [initialRecord]);
+          if (signal.aborted) return;
+            setPickedRecords(current => current.map(record =>
+              record.source === initialRecord.source && record.id === initialRecord.id
+                ? { ...record, title: packet.excerpts[0]?.title } : record));
+            receiveRecordReview(packet);
+        } else if (!api.findRecords) {
+          const choices = await api.options(signal);
+          if (!signal.aborted) setOptions(choices);
+        }
+      } catch (reason) {
+        if (!signal.aborted) setError((reason as { status?: number })?.status === 409 ? "changed" : "unavailable");
+      } finally {
+        if (pending.current === controller) { pending.current = undefined; setBusy(false); }
+      }
+    }
+    if (initialRequest) void initialize();
+    else pending.current = undefined;
     return () => { pending.current?.abort(); pending.current = undefined; };
-  }, [api, run, fromWatch, initialRecord]);
+  }, [api, fromWatch, initialRecord, initialRequest]);
 
   // Keep reviewed material in this dialog only, including on mobile app switches.
   useEffect(() => {

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useEffect, useRef } from "react";
 import { announceChange } from "@/lib/change-events";
 import { watchDatabaseChanges, type ChangeWatch } from "@/lib/database-changes";
 import { invalidateMailboxCaches } from "@/lib/mailbox-cache";
@@ -18,7 +18,8 @@ type Callbacks = {
 /** Owns provider subscriptions, burst coalescing and cleanup. List projection,
  * optimistic edits and cache policy stay with their canonical owners. */
 export function useInboxRealtime(userId: string, enabled: boolean, callbacks: Callbacks) {
-  const current = useRef(callbacks); current.current = callbacks;
+  const current = useRef(callbacks);
+  useLayoutEffect(() => { current.current = callbacks; });
   const scope = callbacks.scope;
   useEffect(() => {
     if (!enabled) return;

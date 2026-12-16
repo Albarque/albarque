@@ -58,7 +58,8 @@ export default function DangerSettingsPage() {
         throw new Error(payload.error ?? t("reset.error"));
       }
       toast({ tone: "success", body: t("reset.success") });
-      window.location.assign("/chat");
+      // Discard the previous workspace and its in-memory caches.
+      window.location.replace(new URL("/chat", window.location.origin));
     } catch (error) {
       toast({ tone: "error", body: error instanceof Error ? error.message : t("reset.error") });
     } finally {
@@ -78,7 +79,7 @@ export default function DangerSettingsPage() {
         throw new Error(payload.error ?? text("Unable to delete account.", "无法删除账号。", "アカウントを削除できませんでした。"));
       }
       toast({ tone: "success", body: text("Account deleted.", "账号已永久删除。", "アカウントを削除しました。") });
-      window.location.assign("/login");
+      window.location.replace(new URL("/login", window.location.origin));
     } catch (error) {
       toast({ tone: "error", body: error instanceof Error ? error.message : text("Unable to delete account.", "无法删除账号。", "アカウントを削除できませんでした。") });
     } finally {

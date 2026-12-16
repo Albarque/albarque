@@ -1,4 +1,6 @@
 "use client";
+import Image from "next/image";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
 import { BookOpen, Camera, ChevronLeft, ChevronRight, ImagePlus, Lock, LockOpen, Paintbrush, Pencil, Plus, Search, Sparkles, Trash2, X, Zap } from "lucide-react";
 import { joinMediaIds, lookBack, mediaIds, parseRichText, RICH_LIMITS, serializeRichText, type RichDoc } from "@/lib/extensions/journal";
@@ -26,7 +28,7 @@ function Photos({ extensionId, ids, layout, onOpen, onRemove, copy, eager }: { e
       {ids.map((id) => (
         <figure key={id} className={styles.photo}>
           <button type="button" className={styles.photoButton} onClick={() => onOpen?.(id)} aria-label={copy("Open photo", "查看照片", "写真を開く")} disabled={!onOpen}>
-            <img src={journalApi.mediaSrc(extensionId, id)} alt="" loading={eager ? "eager" : "lazy"} />
+            <Image unoptimized width={720} height={720} style={{ height: "auto" }} src={journalApi.mediaSrc(extensionId, id)} alt="" loading={eager ? "eager" : "lazy"} />
           </button>
           {onRemove ? <button type="button" className={styles.photoRemove} onClick={() => onRemove(id)} aria-label={copy("Remove photo", "移除照片", "写真を外す")}><X size={14} aria-hidden="true" /></button> : null}
         </figure>
@@ -42,7 +44,7 @@ function Lightbox({ src, onClose, copy }: { src: string; onClose: () => void; co
   }, [onClose]);
   return (
     <div className={styles.lightbox} onMouseDown={onClose} role="dialog" aria-modal="true" aria-label={copy("Photo", "照片", "写真")}>
-      <img src={src} alt="" />
+      <Image unoptimized width={1280} height={960} style={{ width: "auto", height: "auto" }} src={src} alt="" />
       <button type="button" className={styles.lightboxClose} aria-label={copy("Close", "关闭", "閉じる")} onClick={onClose}><X size={18} aria-hidden="true" /></button>
     </div>
   );
@@ -150,6 +152,7 @@ export function EntryEditor({ ctx, config, date, record, onSaved, onDeleted, aut
   const [drawing, setDrawing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [hasRecord, setHasRecord] = useState(Boolean(record?.id));
   const idRef = useRef<string | null>(record?.id ?? null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -170,6 +173,7 @@ export function EntryEditor({ ctx, config, date, record, onSaved, onDeleted, aut
           ? await journalApi.update(manifest.id, config.collection, idRef.current, data)
           : await journalApi.add(manifest.id, config.collection, { ...data, date, ...(manifest.collections.find((c) => c.id === config.collection)?.fields.some((f) => f.name === "author") ? { author: "you" } : {}) });
         idRef.current = saved.id;
+        setHasRecord(true);
         setStatus("saved");
         onSaved({ id: saved.id, data: saved.data });
       } catch {
@@ -356,7 +360,7 @@ export function EntryEditor({ ctx, config, date, record, onSaved, onDeleted, aut
             {draft.private ? copy("Private from Alba", "不让 Alba 读", "Alba に非公開") : copy("Alba can read", "Alba 可以读", "Alba が読める")}
           </button>
         ) : null}
-        {idRef.current ? (confirm ? (
+        {hasRecord ? (confirm ? (
           <span className={styles.confirm}>
             {copy("Delete this entry and its photos?", "删除这篇日记及其照片？", "この日記と写真を削除しますか？")}
             {learned ? <ForgetBox ctx={ctx} checked={forget} onChange={setForget} /> : null}
@@ -461,17 +465,16 @@ function DayDialog({ ctx, config, date, onClose }: { ctx: JournalCtx; config: Jo
 }
 /** Opens a day: the day dialog, plus `?date=` in the address so Calendar can link here. */
 export function useDay(ctx: JournalCtx, config: JournalConfig) {
-  const [day, setDay] = useState<string | null>(null);
-  useEffect(() => {
+  const [day, setDay] = useBrowserState<string | null>(null, () => {
     const requested = new URLSearchParams(window.location.search).get("date");
-    if (requested && /^\d{4}-\d{2}-\d{2}$/.test(requested)) setDay(requested);
-  }, []);
+    return requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : null;
+  });
   const close = useCallback((changed: boolean) => {
     setDay(null);
     const params = new URLSearchParams(window.location.search);
     if (params.has("date")) { params.delete("date"); window.history.replaceState(window.history.state, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`); }
     if (changed) ctx.reload();
-  }, [ctx]);
+  }, [ctx, setDay]);
   const dialog = day ? <DayDialog ctx={ctx} config={config} date={day} onClose={close} /> : null;
   return { open: setDay, dialog };
 }
@@ -506,7 +509,7 @@ export function MonthBlock({ block, ctx }: { block: Block<"month">; ctx: Journal
           return (
             <button key={date} type="button" role="gridcell" className={styles.monthDay} data-today={date === today ? "true" : undefined} data-has={day ? "true" : undefined} data-alba={day?.alba ? "true" : undefined} data-future={date > today ? "true" : undefined}
               aria-label={label} onClick={() => open(date)} disabled={date > today && !day}>
-              {day?.media ? <img className={styles.monthPhoto} src={journalApi.mediaSrc(config.manifest.id, day.media)} alt="" loading="lazy" /> : null}
+              {day?.media ? <Image unoptimized width={144} height={144} className={styles.monthPhoto} src={journalApi.mediaSrc(config.manifest.id, day.media)} alt="" loading="lazy" /> : null}
               <span className={styles.monthNumber}>{Number(date.slice(8))}</span>
               {mark ? <span className={styles.monthMark} aria-hidden="true">{mark.icon}</span> : day && !day.media ? <span className={styles.monthDot} aria-hidden="true" /> : null}
             </button>
@@ -590,7 +593,6 @@ export function TimelineBlock({ block, ctx }: { block: Block<"timeline">; ctx: J
   const [shown, setShown] = useState(PAGE);
   const words = query.trim().toLowerCase();
   const filtered = block.entries.filter((e) => (!words || e.excerpt.toLowerCase().includes(words)) && (!mark || e.mark === mark) && (!photosOnly || e.media.length));
-  let lastMonth = "";
   return (
     <section className={styles.section}>
       <div className={styles.filters}>
@@ -606,10 +608,9 @@ export function TimelineBlock({ block, ctx }: { block: Block<"timeline">; ctx: J
       {!block.entries.length ? <p className={styles.empty}>{ctx.copy("Your entries will appear here.", "你的日记会显示在这里。", "日記はここに表示されます。")}</p>
         : !filtered.length ? <p className={styles.empty}>{ctx.copy("No entries match.", "没有匹配的日记。", "一致する日記はありません。")}</p> : null}
       <ol className={styles.timeline}>
-        {filtered.slice(0, shown).map((e) => {
+        {filtered.slice(0, shown).map((e, index) => {
           const month = e.date.slice(0, 7);
-          const heading = month !== lastMonth ? <li key={`h-${month}`} className={styles.timelineMonth}>{formatDay(`${month}-01`, ctx.locale, { year: "numeric", month: "long" })}</li> : null;
-          lastMonth = month;
+          const heading = month !== filtered[index - 1]?.date.slice(0, 7) ? <li key={`h-${month}`} className={styles.timelineMonth}>{formatDay(`${month}-01`, ctx.locale, { year: "numeric", month: "long" })}</li> : null;
           return [heading, <TimelineItem key={e.id} entry={e} ctx={ctx} config={config} onOpen={() => open(e.date)} marks={marks} />];
         })}
       </ol>
@@ -634,7 +635,7 @@ function TimelineItem({ entry, ctx, config, onOpen, marks }: { entry: JournalEnt
         </span>
         {entry.media.length ? (
           <span className={styles.timelineThumbs}>
-            {entry.media.slice(0, 3).map((id) => <img key={id} src={journalApi.mediaSrc(config.manifest.id, id)} alt="" loading="lazy" />)}
+            {entry.media.slice(0, 3).map((id) => <Image unoptimized width={56} height={56} key={id} src={journalApi.mediaSrc(config.manifest.id, id)} alt="" loading="lazy" />)}
           </span>
         ) : null}
       </button>
@@ -659,7 +660,7 @@ export function OnThisDayBlock({ block, ctx }: { block: Block<"onthisday">; ctx:
           const mark = marks.find((m) => m.key === e.mark);
           return (
             <button key={e.id} type="button" className={styles.memory} onClick={() => open(e.date)}>
-              {e.media[0] ? <img src={journalApi.mediaSrc(config.manifest.id, e.media[0])} alt="" loading="lazy" /> : null}
+              {e.media[0] ? <Image unoptimized width={72} height={72} src={journalApi.mediaSrc(config.manifest.id, e.media[0])} alt="" loading="lazy" /> : null}
               <span className={styles.memoryText}>
                 <strong>{ago}{mark ? ` ${mark.icon}` : ""}</strong>
                 <span>{e.excerpt || formatDay(e.date, ctx.locale, { year: "numeric", month: "long", day: "numeric" })}</span>

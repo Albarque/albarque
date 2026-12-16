@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { ComposeSignatureEditor } from "./compose-signature-editor";
 import { useProductTransport } from "@/lib/product-transport/context";
 import styles from "./mailbox-panel.module.css";
@@ -88,8 +89,8 @@ export function StandaloneMailboxPanel({
   const [fromEmail, setFromEmail] = useState("");
   const [smtpIdentityId, setSmtpIdentityId] = useState<string>();
   // Freeze the scope for this editor. Inbox filtering must not change a draft.
-  const initialSenderScope = useRef({ selectedAccountIds, primaryAccountId });
-  const senderInitialized = useRef(false);
+  const [initialSenderScope] = useState({ selectedAccountIds, primaryAccountId });
+  const [senderInitialized, setSenderInitialized] = useState(false);
   const contextAccountRef = useRef(accountId);
   contextAccountRef.current = accountId;
   const interfaceLocale = useLocale(), zh = interfaceLocale.startsWith("zh"), ja = interfaceLocale.startsWith("ja");
@@ -119,17 +120,15 @@ export function StandaloneMailboxPanel({
   const sendPending = useRef(false);
   const statusRefreshPending = useRef(false);
   const activeDraftRef = useRef(draft);
-  activeDraftRef.current = draft;
+  useLayoutEffect(() => { activeDraftRef.current = draft; }, [draft]);
   const [checkingSendStatus, setCheckingSendStatus] = useState(false);
   const sendBlocked = draft ? !emailDeliveryStatus(draft.state, interfaceLocale).canSend : false;
-  const defaultSender = resolveNewMailSender(initialSenderScope.current.selectedAccountIds,
-    initialSenderScope.current.primaryAccountId ?? mailAccounts.primaryAccountId, mailAccounts.accounts);
-  useEffect(() => {
-    if (senderInitialized.current || mailAccounts.loaded === false || mailAccounts.error) return;
-    if (draft) { senderInitialized.current = true; return; }
-    senderInitialized.current = true;
-    setAccountId(defaultSender.accountId);
-  }, [defaultSender.accountId, mailAccounts.loaded, mailAccounts.error, draft]);
+  const defaultSender = resolveNewMailSender(initialSenderScope.selectedAccountIds,
+    initialSenderScope.primaryAccountId ?? mailAccounts.primaryAccountId, mailAccounts.accounts);
+  if (!senderInitialized && mailAccounts.loaded !== false && !mailAccounts.error) {
+    setSenderInitialized(true);
+    if (!draft) setAccountId(defaultSender.accountId);
+  }
   const [justSent, setJustSent] = useState<PendingEmailDraft | null>(null);
   const [selectedSentMessage, setSelectedSentMessage] =
     useState<PendingEmailDraft | null>(null);
@@ -160,7 +159,7 @@ export function StandaloneMailboxPanel({
   useEffect(() => () => bodyRequest.current?.abort(), []);
   useEffect(() => {
     if (!suggestion || !suggestionOpen || draft) return;
-    if (!senderEdited.current && suggestion.accountId) { senderInitialized.current = true; setAccountId(suggestion.accountId); }
+    if (!senderEdited.current && suggestion.accountId) { setSenderInitialized(true); setAccountId(suggestion.accountId); }
     if (!suggestionEdited.current.subject && suggestion.subject) setSubject(suggestion.subject);
     if (!suggestionEdited.current.to && suggestion.toEmails.length) setToRecipients(toComposeRecipients(suggestion.toEmails));
     if (!suggestionEdited.current.cc && suggestion.ccEmails.length) {
@@ -252,10 +251,10 @@ export function StandaloneMailboxPanel({
   const mailboxLoading = resource.items === undefined && !resource.error;
   const listRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  if (useInputsChanged(initialMode)) {
     setMode(initialMode);
     setSelectedSentMessage(null);
-  }, [initialMode]);
+  }
   useEffect(() => {
     if (mode !== "compose") return;
     const controller = new AbortController();
@@ -274,7 +273,7 @@ export function StandaloneMailboxPanel({
     queuedFiles.clear();
     safety.reset(next);
     signatureReviewed.current = Boolean(next.composeSignature);
-    senderInitialized.current = true;
+    setSenderInitialized(true);
     setDraft(next);
     setToRecipients(toComposeRecipients(next.toEmails ?? [next.toEmail]));
     setCcRecipients(toComposeRecipients(next.ccEmails ?? []));
@@ -341,7 +340,7 @@ export function StandaloneMailboxPanel({
     queuedFiles.clear();
     safety.reset();
     signatureReviewed.current = false;
-    senderInitialized.current = mailAccounts.loaded !== false;
+    setSenderInitialized(mailAccounts.loaded !== false);
     setDraft(null);
     setToRecipients(initialRecipient ? [initialRecipient] : []);
     setCcRecipients([]);
@@ -383,7 +382,7 @@ export function StandaloneMailboxPanel({
   useEffect(() => {
     if (editorOwner.current === manager.userId) return;
     editorOwner.current = manager.userId;
-    resetDraftSafety(); signatureReviewed.current = false; senderInitialized.current = false;
+    resetDraftSafety(); signatureReviewed.current = false; setSenderInitialized(false);
     setDraft(null); setToRecipients([]); setCcRecipients([]); setBccRecipients([]); setCcVisible(false); setBccVisible(false);
     setHighPriority(false); setScheduledAt(""); setScheduleOpen(false);
     setSubject(""); setBody(""); setAccountId(""); setFromEmail(""); setSmtpIdentityId(undefined); setComposeSignature(defaultSignature); setError(null);
@@ -393,7 +392,7 @@ export function StandaloneMailboxPanel({
     try {
       const snapshot = await safety.restore();
       if (!snapshot) return;
-      senderInitialized.current = true;
+      setSenderInitialized(true);
       signatureReviewed.current = true;
       setAccountId(snapshot.accountId ?? "");
       setSmtpIdentityId(snapshot.smtpIdentityId);
@@ -863,7 +862,7 @@ export function StandaloneMailboxPanel({
               <fieldset className={styles.editFields + " om-composer"} disabled={composeLocked}>
               {mailAccounts.enabled ? <div className="om-compose-from"><UnifiedFromPicker accounts={mailAccounts.accounts} accountId={accountId} fromEmail={fromEmail} smtpIdentityId={smtpIdentityId} nativeTransportLocked={Boolean(draft && !draft.smtpIdentityId)} ownerId={manager.userId} lockedAccountId={draft?.accountId ?? undefined} requiredSenderEmail={draft && !draft.accountId && draft.draftKind !== "new" ? draft.senderEmail ?? draft.fromEmail : undefined} disabled={busy || signatureSaving || Boolean(draft?.smtpIdentityId || (draft?.accountId && draft.draftKind !== "new"))} onChange={(id, email, identityId) => {
                 senderEdited.current = true;
-                senderInitialized.current = true;
+                setSenderInitialized(true);
                 if (id !== accountId || identityId !== smtpIdentityId) {
                   signatureReviewed.current = false;
                   setSignatureStatus(null);

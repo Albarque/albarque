@@ -21,18 +21,17 @@ export function BackgroundWorkStatus() {
   const [status, setStatus] = useState<Status | null>(null);
   const [failed, setFailed] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const response = await fetch("/api/workspace/background", { cache: "no-store" });
-      if (response.status === 404) { setStatus(null); return; }
-      if (!response.ok) throw new Error();
-      setStatus(await response.json() as Status);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
+  const load = useCallback((signal?: AbortSignal) =>
+    fetch("/api/workspace/background", { cache: "no-store", signal }).then(async response => {
+      if (!response.ok && response.status !== 404) throw new Error();
+      const next = response.status === 404 ? null : await response.json() as Status;
+      if (!signal?.aborted) { setStatus(next); setFailed(false); }
+    }).catch(() => { if (!signal?.aborted) setFailed(true); }), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
 
   if (!status && !failed) return null;
   const problems = status?.queues.filter((queue) => queue.state === "failing" || queue.state === "stale") ?? [];

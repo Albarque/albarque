@@ -1,5 +1,6 @@
 "use client";
-import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { useInputsChanged } from "@/lib/use-render-inputs";
+import { Fragment, useState, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import { MessageCircle, Trash2, Users } from "lucide-react";
 import type { ExtensionCollection, ExtensionField, ExtensionManifest } from "@/lib/extensions/manifest";
@@ -307,7 +308,7 @@ function Form({ block, ctx }: { block: Extract<ResolvedBlock, { type: "form" }>;
     return true;
   });
   const [open, setOpen] = useState(block.single && !block.initial);
-  useEffect(() => { setValues(blank()); }, [block.initial]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (useInputsChanged(block.initial)) { setValues(blank()); }
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setState("saving"); setProblems([]);

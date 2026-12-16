@@ -1,6 +1,7 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NotificationSlot } from "@/components/primitives/NotificationDock";
 import { useOptionalToast } from "@/components/primitives/Toast";
 import { EmailSendSafetyContext, type EmailSendSafety } from "./email-send-safety-context";
@@ -20,7 +21,7 @@ export function EmailSendSafetyProvider({ userId, children, reopenDraftAfterUndo
   const interfaceLocale = useLocale(), zh = interfaceLocale.startsWith("zh"), ja = interfaceLocale.startsWith("ja");
   const [enabled, setEnabled] = useState(false);
   const [sends, setSends] = useState<QueuedEmailSend[]>([]);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
   const [error, setError] = useState("");
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
@@ -69,10 +70,9 @@ export function EmailSendSafetyProvider({ userId, children, reopenDraftAfterUndo
     }
   }, [emailTools, settle]);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const refresh = useCallback((signal?: AbortSignal) => {
     const version = ++refreshVersion.current;
-    try {
-      const response = await emailTools.sendQueue.list(signal);
+    return emailTools.sendQueue.list(signal).then(response => {
       if (!response.ok) throw new Error();
       const data = response.value;
       if (!signal?.aborted && version === refreshVersion.current) {
@@ -80,7 +80,9 @@ export function EmailSendSafetyProvider({ userId, children, reopenDraftAfterUndo
         setEnabled(data.enabled === true); setSends(listed); setNow(Date.now()); setRefreshFailed(false);
         void reconcile(listed, signal);
       }
-    } catch { if (!signal?.aborted && version === refreshVersion.current) setRefreshFailed(true); }
+    }).catch(() => {
+      if (!signal?.aborted && version === refreshVersion.current) setRefreshFailed(true);
+    });
   }, [emailTools, reconcile]);
 
   const cancel = useCallback(async (send: QueuedEmailSend) => {
@@ -99,7 +101,7 @@ export function EmailSendSafetyProvider({ userId, children, reopenDraftAfterUndo
     } finally { setCancelling(null); }
   }, [cancelling, emailTools, settle, zh, ja]);
   const cancelRef = useRef(cancel);
-  cancelRef.current = cancel;
+  useLayoutEffect(() => { cancelRef.current = cancel; });
 
   const startUndoWindow = useCallback((send: QueuedEmailSend, onUndo?: EmailSendEventDetail["onUndo"]) => {
     const remaining = Date.parse(send.undoUntil) - Date.now();
@@ -143,8 +145,8 @@ export function EmailSendSafetyProvider({ userId, children, reopenDraftAfterUndo
     } finally { setCancelling(null); }
   }, [cancelling, emailTools, settle, startUndoWindow, t]);
 
+  if (useInputsChanged(userId)) { setSends([]); setError(""); setEnabled(false); }
   useEffect(() => {
-    setSends([]); setError(""); setEnabled(false);
     const controller = new AbortController();
     void refresh(controller.signal);
     const queued = (event: Event) => {

@@ -1,6 +1,6 @@
 "use client";
 import { newerChatRun } from "@/lib/chat-run-reconciliation";
-import { createContext, createElement, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, createContext, createElement, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useProductTransport } from "@/lib/product-transport/context";
 import type { AgentChatRequest } from "@/lib/api/manager";
 import { chatRunActive, type ManagerChatRun } from "@/lib/manager-chat-runs";
@@ -17,7 +17,8 @@ export function useManagerChatRuns(onWorkspaceChanges?:(changes:ChatWorkspaceCha
 }
 function useLocalManagerChatRuns(onWorkspaceChanges?:(changes:ChatWorkspaceChanges)=>void,enabled=true) {
   const { chat } = useProductTransport();
-  const onChangesRef=useRef(onWorkspaceChanges);onChangesRef.current=onWorkspaceChanges;
+  const onChangesRef=useRef(onWorkspaceChanges);
+  useLayoutEffect(() => { onChangesRef.current=onWorkspaceChanges; });
   const receipts=useRef(new Map<string,string>());
   const [runs, setRuns] = useState<ManagerChatRun[]>([]);
   const [refreshFailed, setRefreshFailed] = useState(false);

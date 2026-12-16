@@ -1,4 +1,6 @@
 "use client";
+import Image from "next/image";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useState } from "react";
 import { ShieldCheck, Smartphone, LogOut } from "lucide-react";
 import { useLocale } from "next-intl";
@@ -18,11 +20,9 @@ export function SecurityMfaCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  if (useInputsChanged(mfa)) { setLoadingFactors(Boolean(mfa)); setFactors([]); }
   useEffect(() => {
-    if (!mfa) {
-      setLoadingFactors(false);
-      return;
-    }
+    if (!mfa) return;
     let active = true;
     void (async () => {
       try {
@@ -149,7 +149,7 @@ export function SecurityMfaCard() {
                 )}
               </p>
               {pendingEnroll.qrCode ? (
-                <img
+                <Image unoptimized
                   src={pendingEnroll.qrCode}
                   alt={text("Two-factor authentication QR code", "双重验证二维码", "二要素認証QRコード")}
                   width={160}

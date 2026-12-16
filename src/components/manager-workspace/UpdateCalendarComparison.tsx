@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { CalendarDays, MapPin } from "lucide-react";
@@ -16,9 +17,12 @@ function UpdateCalendarMergeComparison({id,disabled,onAsk,assistantName,onComple
  const {calendarReview}=useProductTransport();
  const locale=useLocale(),l=useCallback((en:string,zh:string,ja:string)=>localizedCopy(locale,en,zh,ja),[locale]);
  const name=assistantName?.trim()||"Alba";
- const [review,setReview]=useState<Review>(),[busy,setBusy]=useState(false),[error,setError]=useState(""),[outcome,setOutcome]=useState<string>(),[attempt,setAttempt]=useState(0);
+ const [review,setReview]=useState<Review>(),[busy,setBusy]=useState(true),[error,setError]=useState(""),[outcome,setOutcome]=useState<string>(),[attempt,setAttempt]=useState(0);
  const mounted=useRef(true),lock=useRef(false);
- useEffect(()=>{mounted.current=true;const controller=new AbortController();setReview(undefined);setOutcome(undefined);setBusy(true);setError("");
+  if (useInputsChanged(id, locale, attempt, l, name, calendarReview)) {
+    setReview(undefined); setOutcome(undefined); setBusy(true); setError("");
+  }
+  useEffect(()=>{mounted.current=true;const controller=new AbortController();
   void (async()=>{try{
    const result=await calendarReview.prepareMerge(id,locale,controller.signal);if(controller.signal.aborted)return;
    if("resolution" in result)setOutcome(result.resolution);else setReview(result.review);

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type FormEvent } from "react";
 import { Copy as CopyIcon, Lock } from "lucide-react";
 import type { ResolvedBlock } from "@/lib/server/extensions/runtime";
 import type { Copy } from "./copy";
@@ -127,7 +127,7 @@ export function LockScreen({ extensionId, name, copy: c, onUnlocked }: { extensi
 export function useLockKeeper(extensionId: string | undefined, enabled: boolean, onLocked: () => void) {
   const last = useRef(0);
   const locked = useRef(onLocked);
-  locked.current = onLocked;
+  useLayoutEffect(() => { locked.current = onLocked; });
   useEffect(() => {
     if (!extensionId || !enabled) return;
     const touch = () => {

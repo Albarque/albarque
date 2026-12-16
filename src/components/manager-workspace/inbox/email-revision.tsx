@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { localizedCopy } from "@/lib/preferences";
 import { useLocale } from "next-intl";
@@ -9,33 +10,33 @@ export function EmailRevision({ text, onApply, disabled, managerName }: { text: 
   const locale = useLocale();
   const lc = (en: string, zh: string, ja: string) => localizedCopy(locale, en, zh, ja);
   const request = useRef<AbortController | null>(null);
-  const activeInstructions = useRef("");
+  const [activeInstructions, setActiveInstructions] = useState("");
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [instructions, setInstructions] = useState("");
   const [revision, setRevision] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  if (useInputsChanged(text)) {
     setRevision("");
     setError("");
     setBusy(false);
     if (!text.trim()) {
       setInstructionsOpen(false);
       setInstructions("");
-      activeInstructions.current = "";
+      setActiveInstructions("");
     }
-    return () => { request.current?.abort(); request.current = null; };
-  }, [text]);
+  }
+  useEffect(() => () => { request.current?.abort(); request.current = null; }, [text]);
 
   async function revise(customInstructions = instructions) {
     if (!text.trim()) return;
     const normalized = customInstructions.trim();
-    if (request.current && normalized === activeInstructions.current) return;
+    if (request.current && normalized === activeInstructions) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    activeInstructions.current = normalized;
+    setActiveInstructions(normalized);
     setInstructionsOpen(true);
     setBusy(true);
     setError("");
@@ -56,14 +57,14 @@ export function EmailRevision({ text, onApply, disabled, managerName }: { text: 
   const labelName = managerName || "AI";
   const revisingLabel = lc("Revising…", "正在修改…", "修正中…");
   const reviseLabel = lc(`Revise with ${labelName}`, `用 ${labelName} 修改`, `${labelName} で修正`);
-  const samePendingInstructions = busy && instructions.trim() === activeInstructions.current;
+  const samePendingInstructions = busy && instructions.trim() === activeInstructions;
 
   return <>
     {revision ? <div className="om-composer-revision" role="region" aria-label={lc("Suggested revision", "建议的修改", "修正案")}>
       <strong>{lc("Suggested revision", "建议的修改", "修正案")}</strong>
       <p>{revision}</p>
       <div className="om-row-actions">
-        <button type="button" className="om-button om-button-secondary" disabled={disabled} onClick={() => { onApply(revision); setRevision(""); setInstructionsOpen(false); setInstructions(""); activeInstructions.current = ""; }}>{lc("Use revision", "使用修改", "修正案を使う")}</button>
+        <button type="button" className="om-button om-button-secondary" disabled={disabled} onClick={() => { onApply(revision); setRevision(""); setInstructionsOpen(false); setInstructions(""); setActiveInstructions(""); }}>{lc("Use revision", "使用修改", "修正案を使う")}</button>
         <button type="button" className="om-button om-button-quiet" onClick={() => setRevision("")}>{lc("Dismiss", "忽略", "閉じる")}</button>
       </div>
     </div> : busy ? <p className="om-composer-revision om-draft-progress-status" role="status" aria-live="polite">
@@ -98,7 +99,7 @@ export function EmailRevision({ text, onApply, disabled, managerName }: { text: 
         onClick={() => {
           request.current?.abort();
           request.current = null;
-          activeInstructions.current = "";
+          setActiveInstructions("");
           setBusy(false);
           setError("");
           setInstructionsOpen(false);

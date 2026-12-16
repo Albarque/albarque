@@ -201,7 +201,7 @@ function ProfileForm({profile, t, change, saved, close}:{profile?:SmtpProfileSum
   const name = useRef<HTMLInputElement>(null);
   useEffect(()=>{ name.current?.focus(); },[]);
   const [provider, setProvider] = useState("custom");
-  const custom = useRef({ hostname: profile?.hostname ?? "", port: String(profile?.port ?? 465), username: "" });
+  const [custom, setCustom] = useState({ hostname: profile?.hostname ?? "", port: String(profile?.port ?? 465), username: "" });
   const preset = provider === "resend";
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -210,9 +210,9 @@ function ProfileForm({profile, t, change, saved, close}:{profile?:SmtpProfileSum
     if (result?.id) saved(result.id, name.current?.value.trim() ?? "");
   }
   const connectionFields = <div className="om-smtp-fields" key={provider}>
-      <label>{t("SMTP hostname","SMTP 主机名","SMTP ホスト名")}<input className="om-input" name="hostname" required defaultValue={preset?"smtp.resend.com":custom.current.hostname}/></label>
-      <label>{t("Encryption and port","加密方式和端口","暗号化とポート")}<select className="om-select" name="port" defaultValue={preset?465:custom.current.port}><option value="465">SSL/TLS · 465</option><option value="587">STARTTLS · 587</option></select></label>
-      <label>{t("SMTP username","SMTP 用户名","SMTP ユーザー名")}<input className="om-input" name="username" autoComplete="off" required defaultValue={preset?"resend":custom.current.username}/></label>
+      <label>{t("SMTP hostname","SMTP 主机名","SMTP ホスト名")}<input className="om-input" name="hostname" required defaultValue={preset?"smtp.resend.com":custom.hostname}/></label>
+      <label>{t("Encryption and port","加密方式和端口","暗号化とポート")}<select className="om-select" name="port" defaultValue={preset?465:custom.port}><option value="465">SSL/TLS · 465</option><option value="587">STARTTLS · 587</option></select></label>
+      <label>{t("SMTP username","SMTP 用户名","SMTP ユーザー名")}<input className="om-input" name="username" autoComplete="off" required defaultValue={preset?"resend":custom.username}/></label>
     </div>;
   return <form className="om-mail-connect-form om-smtp-form" onSubmit={submit}>
     <label>{t("Profile name","配置名称","設定名")}<input className="om-input" ref={name} name="name" required maxLength={120} defaultValue={profile?.name}/></label>
@@ -220,7 +220,7 @@ function ProfileForm({profile, t, change, saved, close}:{profile?:SmtpProfileSum
       <select className="om-select" value={provider} onChange={event=>{
         if (!preset) {
           const fields = new FormData(event.currentTarget.form!);
-          custom.current = { hostname: String(fields.get("hostname")), port: String(fields.get("port")), username: String(fields.get("username")) };
+          setCustom({ hostname: String(fields.get("hostname")), port: String(fields.get("port")), username: String(fields.get("username")) });
         }
         setProvider(event.currentTarget.value);
       }}>

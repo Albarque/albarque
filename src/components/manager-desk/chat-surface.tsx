@@ -1,4 +1,5 @@
 "use client";
+import { useClock, useInputsChanged } from "@/lib/use-render-inputs";
 import { onManagerComposerKeyDown } from "@/lib/manager-composer-keyboard";
 import Link from "next/link";
 import { ChatSavedContext } from "../manager-workspace/ChatSavedContext";
@@ -148,6 +149,7 @@ export function ChatSurface({
     else thread.scrollTop = top;
   }, [routineBriefing, latestBriefingId]);
 
+  const now = useClock(60_000, Boolean(continuousChatSession?.lastRotatedAt));
   const shouldShowReminder = useMemo(() => {
     if (
       !continuousChatSession?.lastRotatedAt &&
@@ -157,12 +159,13 @@ export function ChatSurface({
     const oneMonth = 1000 * 60 * 60 * 24 * 30;
     if (continuousChatSession.lastRotatedAt) {
       const age =
-        Date.now() - new Date(continuousChatSession.lastRotatedAt).getTime();
+        now - new Date(continuousChatSession.lastRotatedAt).getTime();
       if (age > oneMonth) return true;
     }
     if ((continuousChatSession.messageCount ?? 0) > 1000) return true;
     return false;
   }, [
+    now,
     continuousChatSession?.lastRotatedAt,
     continuousChatSession?.messageCount,
   ]);
@@ -197,12 +200,12 @@ export function ChatSurface({
   }, [messages, stuck, routineBriefing, autoScrollToLatest, modernChat]);
 
   // Track whether the user has scrolled up (so we can pause auto-scroll and show jump button)
+  if (useInputsChanged(showWelcome) && showWelcome) setStuck(false);
   useEffect(() => {
     const el = threadRef.current;
     if (!el) return;
     if (showWelcome) {
       el.scrollTo?.({ top: 0, behavior: "instant" });
-      setStuck(false);
       return;
     }
     const handleScroll = () => {

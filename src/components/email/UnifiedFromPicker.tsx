@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, RefreshCw } from "lucide-react";
@@ -13,7 +14,7 @@ export function UnifiedFromPicker({ accounts, accountId, fromEmail, smtpIdentity
   const interfaceLocale = useLocale(), zh = interfaceLocale.startsWith("zh"), ja = interfaceLocale.startsWith("ja");
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<{ ownerId: string; groups: MailSenderGroup[] }>({ ownerId, groups: [] });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -30,9 +31,9 @@ export function UnifiedFromPicker({ accounts, accountId, fromEmail, smtpIdentity
   const selectedAccount = accounts.find(account => account.id === accountId);
   const currentEmail = fromEmail || selectedAccount?.email || "";
   const selected = groups.find(group => group.accountId === accountId)?.senders.find(sender => sender.email.toLowerCase() === currentEmail.toLowerCase() && sender.smtpIdentityId === smtpIdentityId);
+  if (useInputsChanged(ownerId, revision, mailApi)) { setLoading(true); setFailed(false); }
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setFailed(false);
     void (async () => {
       try {
         const response = await mailApi.senders(controller.signal);
@@ -51,7 +52,7 @@ export function UnifiedFromPicker({ accounts, accountId, fromEmail, smtpIdentity
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
-  useEffect(() => { setOpen(false); }, [ownerId]);
+  if (useInputsChanged(ownerId)) { setOpen(false); }
   function close() { setOpen(false); trigger.current?.focus(); }
   return <div className={styles.root} ref={root} onKeyDown={event => { if (event.key === "Escape" && open) { event.preventDefault(); close(); } }}>
     <span className="om-label" id={`${panelId}-label`}>{(interfaceLocale === "ja" ? "送信者" : zh ? "发件人" : "From")}</span>

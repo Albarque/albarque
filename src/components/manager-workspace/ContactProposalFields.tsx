@@ -1,7 +1,8 @@
 "use client";
+import { useInputsChanged, useBrowserState } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { notifyContextualReviewChanged } from "@/lib/contextual-review-events";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ChevronRight, FileText, Pencil } from "lucide-react";
 import { useLocale } from "next-intl";
 import { useManagerWorkspace } from "./ManagerWorkspaceProvider";
@@ -25,18 +26,20 @@ export function ContactProposalFields({packet,mutationId,onSaved,onEditingChange
  const [parentId,setParentId]=useState(draft.parentOrganizationId??target?.parentOrganizationId??"");
  const [fields,setFields]=useState({label:draft.label??target?.label??"",email:draft.email??"",organization:draft.organization??"",relationshipSummary:draft.relationshipSummary??""});
  const [localizedLabels,setLocalizedLabels]=useState(()=>({...normalizeLocalizedLabels(target?.localizedLabels),...normalizeLocalizedLabels(draft.localizedLabels)}));
- const [editing,setEditing]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[answer,setAnswer]=useState("");
+ const storageKey=`contact-answer:${packet.id}:${mutation?.id}`;
+  const storedAnswer = () => {
+    try { return sessionStorage.getItem(storageKey) ?? ""; } catch { return ""; }
+  };
+ const [editing,setEditing]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[answer,setAnswer]=useBrowserState("", storedAnswer);
  const suggestionCard = suggestionEvidence !== undefined;
- const [showAnswer, setShowAnswer] = useState(false);
+ const [showAnswer, setShowAnswer] = useBrowserState(false, () => Boolean(storedAnswer()));
+  if (useInputsChanged(storageKey)) {
+    const next = storedAnswer();
+    setAnswer(next); setShowAnswer(Boolean(next));
+  }
  const [linkContactId,setLinkContactId]=useState("");
  const answerKey = useRef<{ text: string; key: string } | undefined>(undefined);
  const inFlight = useRef(false);
- const storageKey=`contact-answer:${packet.id}:${mutation?.id}`;
- useEffect(() => {
-  const draftAnswer = sessionStorage.getItem(storageKey) ?? "";
-  setAnswer(draftAnswer);
-  setShowAnswer(Boolean(draftAnswer));
- }, [storageKey]);
  const meta=isOrganization?undefined:contactProposalPresentation(
   {...fields,localizedLabels},manager.workspace.contacts??[],mutation?.contactReconciliation
  );
@@ -53,7 +56,8 @@ export function ContactProposalFields({packet,mutationId,onSaved,onEditingChange
    meta?.classification === "clarification" && !meta.identityConfirmed && candidates.length > 0 &&
    candidates.length === new Set([...meta.candidateContactIds, ...(existing ? [existing.id] : [])]).size;
  const blocked=editing||busy||(meta?.classification==="clarification"||meta?.classification==="existing_update");
- const gate=useRef(onEditingChange);gate.current=onEditingChange;
+ const gate=useRef(onEditingChange);
+ useLayoutEffect(() => { gate.current=onEditingChange; });
  useEffect(()=>{gate.current(blocked);},[blocked]);useEffect(()=>()=>gate.current(false),[]);
  if(!mutation)return null;
  async function reload(){const r=await proposals.get(packet.id);if(!r.ok)throw new Error(r.error);const p=r.value;const {workspace}=await workspaceOps.workspace.get<typeof manager.workspace>();if(workspace)manager.updateWorkspaceState(current=>({...current,contacts:workspace.contacts}));await onSaved(p.proposal);notifyContextualReviewChanged();}

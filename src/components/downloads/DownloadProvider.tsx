@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowDownToLine, CheckCircle2, FolderOpen, AlertTriangle, X } from "lucide-react";
@@ -68,9 +69,9 @@ export function DownloadProvider({ userId, children }: { userId: string; childre
       schedule(item.id, COMPLETED_MS);
     }
   }, [items, schedule]);
+  if (useInputsChanged(userId)) { setItems([]); setFading(new Set()); }
   useEffect(() => {
     mounted.current = true;
-    setItems([]); setFading(new Set());
     const active = controllers.current, blobs = urls.current, saved = handles.current;
     const activeTimers = timers.current, clocks = expiry.current, holds = paused.current;
     clocks.clear(); holds.clear();
@@ -173,28 +174,28 @@ export function DownloadProvider({ userId, children }: { userId: string; childre
     document.addEventListener("click", capture, true);
     return () => document.removeEventListener("click", capture, true);
   }, [start]);
-  const pause = (item: DownloadItem, reason: "hover" | "focus") => {
+  const pause = (item: DownloadItem, reason: "hover" | "focus", now: number) => {
     const reasons = paused.current.get(item.id) ?? new Set<"hover" | "focus">();
     const alreadyPaused = reasons.size > 0;
     reasons.add(reason); paused.current.set(item.id, reasons);
     if (alreadyPaused) return;
     const clock = expiry.current.get(item.id);
     if (!clock) return;
-    clock.remaining = Math.max(FADE_MS, clock.remaining - (Date.now() - clock.started));
+    clock.remaining = Math.max(FADE_MS, clock.remaining - (now - clock.started));
     const timer = timers.current.get(item.id);
     if (timer) clearTimeout(timer);
     timers.current.delete(item.id);
     setFading(current => { if (!current.has(item.id)) return current; const next = new Set(current); next.delete(item.id); return next; });
   };
-  const resume = (item: DownloadItem, reason: "hover" | "focus") => {
+  const resume = (item: DownloadItem, reason: "hover" | "focus", now: number) => {
     const reasons = paused.current.get(item.id);
     if (!reasons?.delete(reason) || reasons.size > 0) return;
     paused.current.delete(item.id);
     if (!canAutoDismiss(item)) return;
     // A transfer that finished while hovered has no countdown yet; start one now.
-    const clock = expiry.current.get(item.id) ?? { remaining: COMPLETED_MS, started: Date.now() };
+    const clock = expiry.current.get(item.id) ?? { remaining: COMPLETED_MS, started: now };
     expiry.current.set(item.id, clock);
-    clock.started = Date.now();
+    clock.started = now;
     schedule(item.id, clock.remaining);
   };
   const nativeAction = (item: DownloadItem, action: string) => desktopDownloadBridge()?.postMessage({ type: "downloads:" + action, id: item.id });
@@ -246,8 +247,8 @@ export function DownloadProvider({ userId, children }: { userId: string; childre
         const finished = item.state === "completed" || item.state === "handed-off";
         const Icon = busy ? ArrowDownToLine : item.state === "failed" ? AlertTriangle : CheckCircle2;
         return <article key={item.id} data-fading={fading.has(item.id) || undefined}
-          onMouseEnter={() => pause(item, "hover")} onMouseLeave={() => resume(item, "hover")}
-          onFocus={() => pause(item, "focus")} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) resume(item, "focus"); }}
+          onMouseEnter={() => pause(item, "hover", Date.now())} onMouseLeave={() => resume(item, "hover", Date.now())}
+          onFocus={() => pause(item, "focus", Date.now())} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) resume(item, "focus", Date.now()); }}
           className={`om-notice om-download om-notice-${item.state === "failed" ? "error" : "success"}`}>
           <Icon size={18} className="om-notice-icon" aria-hidden />
           <div className="om-notice-content">

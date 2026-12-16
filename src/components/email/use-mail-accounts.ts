@@ -14,9 +14,8 @@ export function useMailAccounts(active = true) {
   const [independentSmtp, setIndependentSmtp] = useState(false);
   const [additional, setAdditional] = useState(false);
   const [error, setError] = useState(false);
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const outcome = await mailApi.list(signal);
+  const refresh = useCallback((signal?: AbortSignal) =>
+    mailApi.list(signal).then(outcome => {
       if (!outcome.ok) throw new Error();
       const data = outcome.value;
       if (!signal?.aborted) {
@@ -29,10 +28,9 @@ export function useMailAccounts(active = true) {
         setError(false);
         setLoaded(true);
       }
-    } catch {
+    }).catch(() => {
       if (!signal?.aborted) { setError(true); setLoaded(true); }
-    }
-  }, [mailApi]);
+    }), [mailApi]);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();

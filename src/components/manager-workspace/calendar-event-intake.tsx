@@ -1,7 +1,7 @@
 "use client";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { onManagerComposerKeyDown } from "@/lib/manager-composer-keyboard";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocale } from "next-intl";
 import { ArrowUp, Paperclip, FileText, X, CalendarDays, Clock3, MapPin } from "lucide-react";
 import { calendarAttachmentAccept, prepareCalendarAttachment, type CalendarReviewAttachment } from "@/lib/calendar-intake-attachments";
@@ -55,8 +55,10 @@ export function CalendarEventIntake({ scheme, eventColors, existing, onSave, act
   const input = useRef<HTMLInputElement>(null), composer = useRef<HTMLTextAreaElement>(null);
   const locked = useRef(false), controller = useRef<AbortController | null>(null), mounted = useRef(true);
   const attachmentCount = useRef(0), nextDraftId = useRef(0);
-  const visible = useRef(active); visible.current = active;
-  const activityCallback = useRef(onActivity); activityCallback.current = onActivity;
+  const visible = useRef(active);
+  useLayoutEffect(() => { visible.current = active; });
+  const activityCallback = useRef(onActivity);
+  useLayoutEffect(() => { activityCallback.current = onActivity; });
   useEffect(() => { activityCallback.current?.({ busy, messages: messages.length, drafts: drafts.length, status, error }); }, [busy, messages.length, drafts.length, status, error]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort(); }; }, []);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;

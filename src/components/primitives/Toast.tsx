@@ -77,7 +77,7 @@ function ToastContent({ children }: { children: ReactNode }) {
     [schedule]
   );
 
-  const pause = (id: string, reason: "hover" | "focus") => {
+  const pause = (id: string, reason: "hover" | "focus", now: number) => {
     const reasons = paused.current.get(id) ?? new Set<"hover" | "focus">();
     const alreadyPaused = reasons.size > 0;
     reasons.add(reason);
@@ -85,19 +85,19 @@ function ToastContent({ children }: { children: ReactNode }) {
     if (alreadyPaused) return;
     const clock = expiry.current.get(id);
     if (clock) {
-      clock.remaining = Math.max(FADE_MS, clock.remaining - (Date.now() - clock.started));
+      clock.remaining = Math.max(FADE_MS, clock.remaining - (now - clock.started));
       clearTimeout(timers.current.get(id));
       timers.current.delete(id);
       setFading(current => { const next = new Set(current); next.delete(id); return next; });
     }
   };
-  const resume = (id: string, reason: "hover" | "focus") => {
+  const resume = (id: string, reason: "hover" | "focus", now: number) => {
     const reasons = paused.current.get(id);
     if (!reasons?.delete(reason) || reasons.size > 0) return;
     paused.current.delete(id);
     const clock = expiry.current.get(id);
     if (clock) {
-      clock.started = Date.now();
+      clock.started = now;
       schedule(id, clock.remaining);
     }
   };
@@ -118,8 +118,8 @@ function ToastContent({ children }: { children: ReactNode }) {
             key={t.id}
             className={`om-toast om-notice om-toast-${t.tone}`}
             data-fading={fading.has(t.id) || undefined}
-            onMouseEnter={() => pause(t.id, "hover")} onMouseLeave={() => resume(t.id, "hover")}
-            onFocus={() => pause(t.id, "focus")} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) resume(t.id, "focus"); }}
+            onMouseEnter={() => pause(t.id, "hover", Date.now())} onMouseLeave={() => resume(t.id, "hover", Date.now())}
+            onFocus={() => pause(t.id, "focus", Date.now())} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) resume(t.id, "focus", Date.now()); }}
             role={t.tone === "error" ? "alert" : "status"}
           >
             <span aria-hidden="true" className="om-sr-only">

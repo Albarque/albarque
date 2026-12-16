@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { knowledgeReviewRevisions } from "@/lib/memory-reconciliation";
 import type { ProposalEdit } from "./TodayEventProposal";
 import { startBackoffPolling } from "@/lib/visible-polling";
@@ -9,7 +10,7 @@ import { SnoozePicker } from "@/components/primitives/SnoozePicker";
 import { snoozeChoiceTime, type SnoozeChoice } from "@/lib/snooze";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { RelationshipReviewSheet } from "./RelationshipReviewSheet";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ContactProposalFields, ContactReconciliationLabel } from "./ContactProposalFields";
 import { contactChangeForDisplay, contactProposalPresentation } from "@/lib/contact-reconciliation";
 import { ContactName } from "@/components/relationships/ContactName";
@@ -73,7 +74,15 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
   const [cursor, setCursor] = useState("0");
-  const [data, setData] = useState<ApprovalList | null>(null);
+  function cachedApprovals() {
+    if (reviewOnly || proposalId) return null;
+    const cached = readClientResource<{ query: string; data: ApprovalList }>(
+      manager.userId,
+      `contextual-review:${destination}`,
+    );
+    return cached?.query === new URLSearchParams({ view, search, type, cursor, destination }).toString() ? cached.data : null;
+  }
+  const [data, setData] = useState<ApprovalList | null>(cachedApprovals);
   useEffect(() => {
     if (data) onCountChange?.(data.counts.suggested ?? 0);
   }, [data, onCountChange]);
@@ -125,7 +134,7 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
   const sequence = useRef(0);
   const detailSequence = useRef(0);
   const openProposalId = useRef<string | undefined>(undefined);
-  openProposalId.current = detail?.proposal?.id;
+  useLayoutEffect(() => { openProposalId.current = detail?.proposal?.id; });
   const contactMutation = destination === "relationships" && detail?.proposal?.mutations.length === 1
     ? detail.proposal.mutations[0]
     : undefined;
@@ -148,13 +157,30 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
     setDetail(null);
     setFeedback("");
     onDismiss?.();
-  }, [onDismiss]);
+  }, [onDismiss, setContactEditingIds, setFeedback]);
+  const dismissPanel = useEffectEvent(() => {
+    detailSequence.current++;
+    openProposalId.current = undefined;
+    onDismiss?.();
+  });
+  const panelClosed = embedded && !panelOpen;
+  const away = pathname !== (destination === "work" ? "/proposals" : "/" + destination);
+  const leftPanel = useInputsChanged(panelClosed);
+  const changedRoute = useInputsChanged(manager.userId, destination, followLinks, embedded, proposalId, approvalsApi);
+  const leftDestination = useInputsChanged(away, params);
+  if ((leftPanel && panelClosed) || (followLinks && !proposalId && (changedRoute || (leftDestination && away)))) {
+    setContactEditingIds([]);
+    setSourceEmailId(null);
+    setOpened(null);
+    setDetail(null);
+    setFeedback("");
+  }
   useEffect(() => {
     if (embedded && !panelOpen) {
       previousPage.current = "list";
-      close();
+      dismissPanel();
     }
-  }, [close, embedded, panelOpen]);
+  }, [embedded, panelOpen]);
   function saveContactProposal(proposal: ReviewPacketSummary) {
     if (openProposalId.current !== proposal.id) return;
     if (["approved", "superseded"].includes(proposal.status)) {
@@ -177,7 +203,7 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
       const params = new URLSearchParams({ view, search, type, cursor, destination });
       const next = await approvalsApi.listApprovals({ view, search, type, cursor, destination });
       if (sequence.current !== seq) return;
-      if (!next.counts || !Array.isArray(next.items)) throw new Error(lc("Could not load suggestions. Please retry.", "无法加载建议，请重试。", "提案を読み込めませんでした。もう一度お試しください。"));
+      if (!next.counts || !Array.isArray(next.items)) throw new Error(localizedCopy(locale, "Could not load suggestions. Please retry.", "无法加载建议，请重试。", "提案を読み込めませんでした。もう一度お試しください。"));
       if (Number(cursor) > 0 && Number(cursor) >= next.total) {
         setCursor(String(Math.max(0, Math.floor((next.total - 1) / 30) * 30)));
         return;
@@ -197,19 +223,10 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
     } finally {
       if (sequence.current === seq) setLoading(false);
     }
-  }, [view, search, type, cursor, manager.userId, destination, reviewOnly, proposalId, approvalsApi, lc]);
+  }, [view, search, type, cursor, manager.userId, destination, reviewOnly, proposalId, approvalsApi, locale]);
+  if (useInputsChanged(manager.userId, view, search, type, cursor, destination, reviewOnly, proposalId)) { setData(cachedApprovals()); }
   useEffect(() => {
     if (reviewOnly || proposalId) return;
-    const cached = readClientResource<{ query: string; data: ApprovalList }>(
-      manager.userId,
-      `contextual-review:${destination}`,
-    );
-    setData(
-      cached?.query ===
-        new URLSearchParams({ view, search, type, cursor, destination }).toString()
-        ? cached.data
-        : null,
-    );
     const timer = setTimeout(() => void load(), 200);
     return () => {
       clearTimeout(timer);
@@ -226,10 +243,10 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
       stopPolling();
     };
   }, [load]);
+  if (changedRoute && followLinks && !proposalId) setNotice("");
   useEffect(() => {
     if (!followLinks || proposalId) return;
-    close();
-    setNotice("");
+    dismissPanel();
     const params = new URLSearchParams(window.location.search);
     const id = params.get("proposal") ?? params.get("reply");
     if (!id) return;
@@ -251,15 +268,15 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
     return () => {
       active = false;
     };
-  }, [manager.userId, close, destination, followLinks, embedded, proposalId, approvalsApi]);
+  }, [manager.userId, destination, followLinks, embedded, proposalId, approvalsApi]);
   // Today owns the window. Load just its selected packet, without a queue or URL transition.
+  if (useInputsChanged(proposalId, manager.userId, approvalsApi, lc)) {
+    if (proposalId) { setOpened(null); setDetail(null); setError(""); }
+  }
   useEffect(() => {
     if (!proposalId) return;
-    setOpened(null);
-    setDetail(null);
     const seq = ++detailSequence.current;
     let live = true;
-    setError("");
     void approvalsApi.getApprovalDetail("proposal", proposalId).then(next => {
       if (!live || detailSequence.current !== seq) return;
       if (!next.item || !next.proposal) throw new Error(lc("Could not load this proposal. Please retry.", "无法加载这条提案，请重试。", "この提案を読み込めませんでした。もう一度お試しください。"));
@@ -318,7 +335,7 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
   useEffect(() => {
     if (!followLinks || proposalId) return;
     const destinationPath = destination === "work" ? "/proposals" : `/${destination}`;
-    if (pathname !== destinationPath) {close();return;}
+    if (pathname !== destinationPath) {dismissPanel();return;}
     const id = params.get("review"); if (!id) return;
     const seq = detailSequence.current;
     let live = true; const kind = params.get("reviewKind") === "email_reply" ? "email_reply" : "proposal";
@@ -328,7 +345,7 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
       if(history)setView("history");
       setOpened({...next.item,view:history?"history":next.item.view}); setDetail(next.proposal ? {...next, proposal:projectReviewPacket(next.proposal,destination)} : next);
     }).catch(e=>{if(live)setError(e.message);}); return()=>{live=false;};
-  }, [params, destination, pathname, close, followLinks, embedded, manager.userId, proposalId, approvalsApi]);
+  }, [params, destination, pathname, followLinks, embedded, manager.userId, proposalId, approvalsApi]);
   useEffect(() => {
     if (!opened || opened.kind !== "proposal" || detail?.proposal?.id !== opened.id) return;
     let active = true;
@@ -355,7 +372,7 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
       window.removeEventListener("pageshow", refresh);
       window.removeEventListener(contextualReviewChangedEvent, refresh);
     };
-  }, [opened?.id, opened?.kind, detail?.proposal?.id, approvalsApi]);
+  }, [opened, detail?.proposal?.id, approvalsApi]);
   async function batch(
     action: "dismiss" | "snooze",
     items: ApprovalItem[] = [],

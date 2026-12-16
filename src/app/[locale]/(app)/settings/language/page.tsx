@@ -1,4 +1,5 @@
 "use client";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
@@ -21,21 +22,15 @@ export default function LanguageSettingsPage() {
   const { patchWorkspaceSettings } = useManagerWorkspace();
   const [saving, setSaving] = useState(false);
   const [updatesPrefs, setUpdatesPrefs] = useState<UpdatesPreferences | null>(null);
-  const [contentMode, setContentMode] = useState<"product" | "source">("product");
+  const [contentMode, setContentMode] = useBrowserState<"product" | "source">("product", () => {
+    try { return window.localStorage.getItem(CONTENT_LANGUAGE_STORAGE_KEY) === "source" ? "source" : "product"; }
+    catch { return "product"; }
+  });
   const [savingContentMode, setSavingContentMode] = useState(false);
   const [contentSaved, setContentSaved] = useState(false);
   const [contentError, setContentError] = useState("");
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(CONTENT_LANGUAGE_STORAGE_KEY);
-      if (saved === "source" || saved === "product") {
-        setContentMode(saved);
-      }
-    } catch {
-      // Ignore storage errors in restricted contexts.
-    }
-
     const controller = new AbortController();
     app.updatesPreferences.read({ cache: "no-store", signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
@@ -56,7 +51,7 @@ export default function LanguageSettingsPage() {
         // Offline or unauthenticated fallback uses local default.
       });
     return () => controller.abort();
-  }, [app]);
+  }, [app, setContentMode]);
 
   async function select(value: LocalePreference) {
     if (value === localePreference) return;
