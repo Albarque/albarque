@@ -11,6 +11,7 @@ import type { TodayProjectionControl } from "./today-projection-context";
 import { observeTodayProjection, reconcileToday, todayFocusSources, type TodaySources } from "./today-projection";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { createTodaySourceLoader, type TodaySourceReads } from "./today-source-loader";
+import { resolveTodayProposal } from "./today-item-lifecycle";
 import { useTodayState } from "./today-state";
 import { useTodayFocus } from "./use-today-focus";
 /**
@@ -57,9 +58,8 @@ function useTodayProjectionHost(control: TodayProjectionControl, readsFor?: Toda
     const resolved = (event: Event) => {
       const result = (event as CustomEvent<{ ownerId: string; id: string; title: string; status: string; updatedAt: string }>).detail;
       if (result?.ownerId !== manager.userId || !["approved", "rejected"].includes(result.status)) return;
-      const key = "proposal:" + result.id;
-      changeToday(state => result.status === "approved" ? { ...state, done: { ...state.done, [key]: { key, card: "mail", title: result.title, completedAt: result.updatedAt } } }
-        : { ...state, dismissed: { ...state.dismissed, [key]: { key, card: "mail", title: result.title, dismissedAt: result.updatedAt } } });
+      // Usually already recorded by whoever resolved it; the transition is then a no-op and nothing is written.
+      changeToday(state => resolveTodayProposal(state, result).state);
       loader.changeProposals(current => current.filter(packet => packet.id !== result.id));
       // A revised proposal can replace the row we originally loaded. Reconcile its predecessor too.
       loader.reload();
