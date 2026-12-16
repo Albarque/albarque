@@ -21,6 +21,8 @@ import { calendarGapSettings } from "./calendar-gaps";
 import { proposalAdmissionComplete, proposalBatchFromRow, type WorkspaceProposalBatchRow } from "./proposal-batch-row";
 import { reviewPacketLapsed } from "@/lib/review-lapse";
 import { assertNoteSnapshotsCurrent, currentNotesFor, NoteChangedError } from "./note-edit-snapshot";
+import { checkCalendarRanges } from "./workspace-mutation-store";
+import { canUseRpc } from "./database-rpc";
 type SupabaseLike = Pick<SupabaseClient, "from">;
 const REVIEW_PACKET_QUERY_CHUNK_SIZE = 40;
 type SupabaseArrayQuery<T> = PromiseLike<{
@@ -1130,12 +1132,6 @@ async function approveSelectedReviewPacket(
       dependencyQueue.push(nested.dependsOnProposalId);
     }
   }
-  if (dependencyPackets.length > 0 && !canUseRpc(db)) {
-    throw new ReviewPacketValidationError(
-      "Atomic dependency Proposal approval requires the canonical proposal transaction.",
-    );
-  }
-
   if (selectedIds.length === 0 && knowledgeToApprove.length === 0) {
     throw new ReviewPacketValidationError(
       "Select at least one proposal item to approve.",
@@ -1179,7 +1175,7 @@ async function approveSelectedReviewPacket(
     throw error;
   }
 
-  if (canUseRpc(db) && knowledgeToApprove.length === 0) {
+  if (knowledgeToApprove.length === 0) {
     const remainingCount = packet.mutations.filter(
       (mutation) => !selected.has(mutation.id),
     ).length + remainingKnowledgeCount;
@@ -1225,6 +1221,9 @@ async function approveSelectedReviewPacket(
     if (!canUseRpc(db) || !expectedUpdatedAt || !expectedKnowledgeRevisions) {
       throw new ReviewPacketValidationError("Atomic knowledge approval is unavailable.");
     }
+    // Knowledge commits on its own, and the suggestions below are approved one at a time,
+    // so check every selected suggestion before the first write.
+    await checkCalendarRanges(userId, mutationsToApprove, db);
     const { error } = await db.rpc("om_approve_knowledge_review", {
       p_user_id: userId,
       p_id: packet.id,
@@ -1362,14 +1361,6 @@ export async function syncApprovedProposalCalendarItems(
       }
     }),
   );
-}
-function canUseRpc(db: SupabaseLike): db is SupabaseLike & {
-  rpc: (
-    fn: string,
-    args?: Record<string, unknown>,
-  ) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
-} {
-  return typeof (db as { rpc?: unknown }).rpc === "function";
 }
 export async function supersedeMatchedCalendarReviewPackets(
   userId: string, events: BookedTravelOccurrence[], timeZone: string, db: SupabaseLike,

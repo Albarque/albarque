@@ -1,4 +1,6 @@
+import { assertRpcCapable, canUseRpc } from "./database-rpc";
 import { InvalidCalendarRange, validCalendarRange } from "@/lib/calendar-range";
+import { calendarStorageTimestamp } from "@/lib/calendar-time-span";
 import { isExplicitCalendarCommand } from "@/lib/calendar-command";
 import { orderWorkspaceMutations, collectMutationReferences } from "@/lib/relationship-mutation-order";
 import { deleteAlbarqueCalendarItemFromGoogle } from "./google-calendar";
@@ -24,18 +26,6 @@ type ApplyMutationOptions = {
   createdBy?: "user" | "agent";
   objectIdByMutationId?: Map<string, WorkspaceAppliedMutationRef>;
   source?: SourceLinkContext;
-};
-type WorkspaceMutationAuditRow = {
-  id: string;
-  user_id: string;
-  source_type: "chat" | "manual" | "review" | "system";
-  source_id?: string | null;
-  command_text: string;
-  mutation_ids: string[];
-  applied_refs: WorkspaceAppliedMutationRef[];
-  undo_payload: WorkspaceUndoPayload;
-  created_at: string;
-  undone_at?: string | null;
 };
 type WorkspaceUndoPayload = {
   operations?: Array<{
@@ -107,10 +97,8 @@ export async function applyWorkspaceMutationAction(
   }
   if (action.action === "approve") {
     await assertMutationBatchOpen(userId, action.mutationId, db);
-    if (canUseRpc(db)) {
-      const batched = await approvePendingMutationInBatch(userId, action.mutationId, db);
-      if (batched) return batched;
-    }
+    const batched = await approvePendingMutationInBatch(userId, action.mutationId, db);
+    if (batched) return batched;
     const applied = await approvePendingMutation(userId, action.mutationId, db);
     return { appliedRefs: applied ? [applied] : [] };
   }
@@ -603,7 +591,8 @@ export async function applyWorkspaceMutationsDirectly(
   db: SupabaseLike = createSupabaseAdmin(),
   options: { audit?: { sourceType: "chat" | "manual" | "system"; sourceId?: string; commandText?: string } } = {}
 ) {
-  if (options.audit && canUseRpc(db)) {
+  // An audited change can be undone, so it commits with its audit event in one transaction.
+  if (options.audit) {
     return applyWorkspaceMutationBatchTransaction(userId, mutations, db, {
       trustState: "approved",
       upsertCanonicalNote: true,
@@ -611,6 +600,8 @@ export async function applyWorkspaceMutationsDirectly(
     });
   }
 
+  // The writer below is not atomic, so check the whole batch before the first write.
+  await checkCalendarRanges(userId, mutations, db);
   const appliedRefs: WorkspaceAppliedMutationRef[] = [];
   const objectIdByMutationId = new Map<string, WorkspaceAppliedMutationRef>();
 
@@ -626,15 +617,8 @@ export async function applyWorkspaceMutationsDirectly(
     }
   }
 
-  const undoToken = options.audit
-    ? await recordWorkspaceMutationAuditEvent(userId, {
-        sourceType: options.audit.sourceType,
-        sourceId: options.audit.sourceId,
-        commandText: options.audit.commandText ?? "",
-        mutationIds: mutations.map((mutation) => mutation.id),
-        appliedRefs
-      }, db)
-    : undefined;
+  // Without an audit event there is nothing to undo.
+  const undoToken: string | undefined = undefined;
 
   return { appliedRefs, undoToken };
 }
@@ -661,14 +645,8 @@ export async function applyWorkspaceMutationBatchTransaction(
   }
   const expectedMutations = options.reviewedMutations ?? mutations;
   mutations = await resolvePreviouslyApprovedReferences(userId, orderWorkspaceMutations(mutations), db);
-  if (!canUseRpc(db)) {
-    if (options.reviewedPackets || (options.proposalIds?.length ?? 0) > 1) {
-      throw new Error("Atomic dependency Proposal approval requires the canonical proposal transaction RPC.");
-    }
-    return applyWorkspaceMutationBatchFallback(userId, mutations, db, options);
-  }
-
   await checkCalendarRanges(userId, mutations, db);
+  assertRpcCapable(db);
   const built = buildWorkspaceMutationTransaction(userId, mutations, options);
   const proposalIds = Array.from(new Set(options.proposalIds ?? []));
   await options.reviewedNote?.beforeInsert();
@@ -804,48 +782,6 @@ function buildWorkspaceMutationTransaction(
         }
       : null
   };
-}
-async function applyWorkspaceMutationBatchFallback(
-  userId: string,
-  mutations: ProposedWorkspaceMutation[],
-  db: SupabaseLike,
-  options: WorkspaceTransactionOptions
-) {
-  const appliedRefs: WorkspaceAppliedMutationRef[] = [];
-  const sources = uniqueSourceLinkContexts(options.sources ?? (options.source ? [options.source] : []));
-  const objectIdByMutationId = new Map<string, WorkspaceAppliedMutationRef>();
-  for (const mutation of mutations) {
-    const applied = await applyApprovedWorkspaceMutation(userId, mutation, db, {
-      trustState: options.trustState,
-      upsertCanonicalNote: options.upsertCanonicalNote,
-      objectIdByMutationId,
-      source: sources[0]
-    });
-    if (applied) {
-      appliedRefs.push(applied);
-      objectIdByMutationId.set(mutation.id, applied);
-      for (const source of sources.slice(1)) {
-        await upsertWorkspaceObjectSourceRef(userId, applied, source, db);
-      }
-    }
-  }
-
-  if (options.pendingDeleteIds?.length) {
-    for (const id of options.pendingDeleteIds) {
-      await rejectPendingMutation(userId, id, db);
-    }
-  }
-
-  const undoToken = options.audit
-    ? await recordWorkspaceMutationAuditEvent(userId, {
-        sourceType: options.audit.sourceType,
-        sourceId: options.audit.sourceId,
-        commandText: options.audit.commandText ?? "",
-        mutationIds: mutations.map((mutation) => mutation.id),
-        appliedRefs
-      }, db)
-    : undefined;
-  return { appliedRefs, undoToken };
 }
 function shouldUpsertWorkspaceMutation(
   mutation: ProposedWorkspaceMutation,
@@ -992,14 +928,23 @@ async function applyDirectWorkspaceMutation(userId: string, action: LegacyDirect
   const mutation = mutationFromDirectAction(action, `direct-${randomUUID()}`);
   return applyApprovedWorkspaceMutation(userId, mutation, db);
 }
-// Validate effective values for partial edits, including consecutive edits in one batch.
-async function checkCalendarRanges(userId: string, mutations: ProposedWorkspaceMutation[], db: SupabaseLike) {
+/**
+ * The validation every settlement route runs over its whole batch before its first
+ * write, so an invalid event anywhere stops the batch instead of leaving part of it.
+ * Checks effective values for partial edits, including consecutive edits in one
+ * batch and edits to an event that an earlier mutation in the batch creates.
+ */
+export async function checkCalendarRanges(userId: string, mutations: ProposedWorkspaceMutation[], db: SupabaseLike) {
   type Schedule = { starts_at: string; ends_at: string | null; all_day: boolean };
   const schedules = new Map<string, Schedule>();
   for (const mutation of mutations) {
     if (mutation.kind === "create_calendar_item") {
       const { startsAt, endsAt, allDay } = mutation.calendarItem;
       if (!validCalendarRange(startsAt, endsAt, allDay)) throw new InvalidCalendarRange();
+      // Later mutations name an event created in the same batch by reference.
+      const created = { starts_at: startsAt, ends_at: endsAt || null, all_day: allDay ?? false };
+      schedules.set(`mutation:${mutation.id}`, created);
+      schedules.set(`pending:${mutation.id}`, created);
     }
     if (mutation.kind !== "update_calendar_item") continue;
     const { calendarItemId, patch } = mutation;
@@ -1300,11 +1245,6 @@ function replaceMutationReferences(value: unknown, refsByMutationId: Map<string,
   }
   return value;
 }
-// All-day dates use the same UTC-noon date carrier as calendarDraftItem.
-// Preserve the supplied local date before timestamptz converts its offset.
-function calendarStorageTimestamp(value: string | undefined, allDay?: boolean) {
-  return value && allDay ? value.slice(0, 10) + "T12:00:00.000Z" : value;
-}
 export function isExplicitWorkspaceCommand(message: string, mutations: ProposedWorkspaceMutation[]) {
   if (mutations.length === 0) return false;
   const text = message.trim().toLowerCase();
@@ -1348,52 +1288,15 @@ export async function recordWorkspaceMutationAuditEvent(
   return (data as { id: string }).id;
 }
 export async function undoWorkspaceMutationAuditEvent(userId: string, auditEventId: string, db: SupabaseLike = createSupabaseAdmin()) {
-  if (canUseRpc(db)) {
-    const { data, error } = await db.rpc("om_undo_workspace_mutation_audit_event", {
-      p_user_id: userId,
-      p_audit_event_id: auditEventId
-    });
-    if (error) throw new Error(error.message);
-    const row = Array.isArray(data) ? data[0] as { undone?: boolean; reason?: string | null } | undefined : undefined;
-    if (!row) throw new Error("Could not undo workspace mutation audit event.");
-    return row.undone ? { undone: true as const } : { undone: false as const, reason: (row.reason ?? "already_undone") as "already_undone" };
-  }
-
-  const event = await checkedSingle<WorkspaceMutationAuditRow>(
-    db
-      .from("workspace_mutation_audit_events")
-      .select("*")
-      .eq("user_id", userId)
-      .eq("id", auditEventId)
-      .single()
-  );
-
-  if (event.undone_at) {
-    return { undone: false, reason: "already_undone" as const };
-  }
-
-  const operations = event.undo_payload?.operations ?? [];
-  for (const operation of operations) {
-    await checked(
-      db
-        .from("workspace_object_source_refs")
-        .delete()
-        .eq("user_id", userId)
-        .eq("object_type", operation.objectType)
-        .eq("object_id", operation.objectId)
-    );
-    await checked(db.from(operation.table).delete().eq("user_id", userId).eq("id", operation.objectId));
-  }
-
-  await checked(
-    db
-      .from("workspace_mutation_audit_events")
-      .update({ undone_at: new Date().toISOString() })
-      .eq("user_id", userId)
-      .eq("id", auditEventId)
-  );
-
-  return { undone: true as const };
+  assertRpcCapable(db);
+  const { data, error } = await db.rpc("om_undo_workspace_mutation_audit_event", {
+    p_user_id: userId,
+    p_audit_event_id: auditEventId
+  });
+  if (error) throw new Error(error.message);
+  const row = Array.isArray(data) ? data[0] as { undone?: boolean; reason?: string | null } | undefined : undefined;
+  if (!row) throw new Error("Could not undo workspace mutation audit event.");
+  return row.undone ? { undone: true as const } : { undone: false as const, reason: (row.reason ?? "already_undone") as "already_undone" };
 }
 function buildUndoPayload(appliedRefs: WorkspaceAppliedMutationRef[]): WorkspaceUndoPayload {
   return {
@@ -1489,11 +1392,6 @@ function compactRow<T extends Record<string, unknown>>(row: T) {
 }
 function mergeTags(existing: string[], additions: string[]) {
   return Array.from(new Set([...existing, ...additions]));
-}
-function canUseRpc(db: SupabaseLike): db is SupabaseLike & {
-  rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
-} {
-  return typeof (db as { rpc?: unknown }).rpc === "function";
 }
 async function checked<T>(query: PromiseLike<{ data: T | null; error: { message: string } | null }>) {
   const { data, error } = await query;

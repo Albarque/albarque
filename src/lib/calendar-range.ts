@@ -1,10 +1,8 @@
+import { calendarSpanProblem } from "./calendar-time-span";
+
 /** All-day dates are inclusive. Timed ranges compare instants, including across midnight. */
 export function validCalendarRange(startsAt: string, endsAt?: string | null, allDay = false) {
-  const instant = (date: string) => Date.parse(allDay ? date.slice(0, 10) : date);
-  const start = instant(startsAt);
-  if (!Number.isFinite(start)) return false;
-  if (!endsAt) return true;
-  return allDay ? instant(endsAt) >= start : instant(endsAt) > start;
+  return calendarSpanProblem({ startsAt, endsAt, allDay }, "albarque") === null;
 }
 
 export class InvalidCalendarRange extends Error {
