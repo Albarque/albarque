@@ -20,13 +20,14 @@ const editable = (draft: PendingEmailDraft) => ["draft", "failed", "bounced", "c
 export function useChatEmailEditor(text: string, ownerId?: string, sourceKey?: string) {
   const { mailDrafts } = useProductTransport();
   const key = ownerId && sourceKey ? `om-chat-email:${ownerId}:${sourceKey}` : undefined;
-  const initial = useRef(recover(key));
-  const [fields, setFields] = useState(() => initial.current?.fields ?? parseChatEmail(text));
+  const [recovered] = useState(() => recover(key));
+  const initial = useRef(recovered);
+  const [fields, setFields] = useState(() => recovered?.fields ?? parseChatEmail(text));
   const [editing, setEditing] = useState(false);
-  const [changed, setChanged] = useState(Boolean(initial.current));
-  const [accountId, setAccountId] = useState(initial.current?.accountId ?? "");
+  const [changed, setChanged] = useState(Boolean(recovered));
+  const [accountId, setAccountId] = useState(recovered?.accountId ?? "");
   const [saved, setSaved] = useState<PendingEmailDraft>();
-  const [version, setVersion] = useState(initial.current?.version);
+  const [version, setVersion] = useState(recovered?.version);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -36,8 +37,8 @@ export function useChatEmailEditor(text: string, ownerId?: string, sourceKey?: s
   const requestId = useRef<string | undefined>(undefined);
   const inFlight = useRef(false);
   const initialized = useRef(false);
-  const touched = useRef(Boolean(initial.current));
-  const senderChosen = useRef(Boolean(initial.current?.accountId));
+  const touched = useRef(Boolean(recovered));
+  const senderChosen = useRef(Boolean(recovered?.accountId));
   const lifetime = useRef({ active: true });
   useEffect(() => { const life = { active: true }; lifetime.current = life; return () => { life.active = false; }; }, []);
   useEffect(() => {

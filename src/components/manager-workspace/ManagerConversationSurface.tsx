@@ -105,7 +105,9 @@ function ManagerChatSurface({ active = true, notice }: { active?: boolean; notic
   const [updatesCheckFailed, setUpdatesCheckFailed] = useState(false);
   const status = statusByPane[draftKey] || (currentRun?.error ? t(currentRun.status === "interrupted" ? "backgroundInterrupted" : "backgroundFailed") : "");
   function setBusy(value:boolean) { setBusyByPane(current=>({...current,[draftKey]:value})); }
-  function setStatus(value:string) { setStatusByPane(current=>({...current,[draftKey]:value})); }
+  const setStatus = useCallback((value: string) => {
+    setStatusByPane(current => ({ ...current, [draftKey]: value }));
+  }, [draftKey]);
   const requestNoticeKey = `${manager.userId}:${draftKey}:request`;
   const requestNoticeVersion = JSON.stringify([currentRun?.id, currentRun?.status, currentRun?.updatedAt, status]);
   const hasRequestNotice = Boolean(status && !busy);
@@ -215,7 +217,7 @@ function ManagerChatSurface({ active = true, notice }: { active?: boolean; notic
 
   useEffect(() => {
     void loadLists().catch((error) => setStatus(error instanceof Error ? error.message : t("errorLoadHistory")));
-  }, [loadLists, t]);
+  }, [loadLists, t, setStatus]);
 
   const refreshConversation = useCallback((id: string, selection: number, revision?: string) => {
     const previous = runHistoryRead.current;

@@ -1,4 +1,5 @@
 "use client";
+import { useClock } from "@/lib/use-render-inputs";
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, FileText, Archive, ArchiveRestore, FolderPlus, LayoutGrid, List, NotebookPen, Pin, PinOff, Search } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -145,10 +146,11 @@ export function KnowledgeLibrary({ notes, managerName, onNoteChange, creationsOn
     }
   }
 
+  const now = useClock(60_000, view === "recent");
   const results = useMemo(() => {
     const terms = query.trim().toLocaleLowerCase(locale).split(/\s+/).filter(Boolean);
     const names = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
-    const cutoff = Date.now() - 30 * 86400000;
+    const cutoff = now - 30 * 86400000;
     return items.filter(item => {
       if (item.library.archived !== (view === "archived")) return false;
       if (view === "pinned" && !item.library.pinned) return false;
@@ -167,7 +169,7 @@ export function KnowledgeLibrary({ notes, managerName, onNoteChange, creationsOn
         : compareDates(a.created, b.created, sort === "oldest");
       return primary || names.compare(a.title, b.title) || a.query.localeCompare(b.query);
     });
-  }, [author, items, kind, locale, query, sort, view, filter]);
+  }, [author, items, kind, locale, query, sort, view, filter, now]);
 
   const managerLabel = t("manager", { name: managerName });
   return <section className="om-library" aria-label={creationsOnly ? ct("title") : t("title")}>

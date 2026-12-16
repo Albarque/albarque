@@ -1,6 +1,7 @@
 "use client";
+import { useInputsChanged, useBrowserState } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useCallback, useEffect, useRef, useState } from "react";
 import type { EmailDraftSignature, PendingEmailDraft } from "@/lib/types";
 export type ComposeSnapshot = {
   accountId?: string; fromEmail?: string; smtpIdentityId?: string; toEmails: string[]; ccEmails: string[]; bccEmails: string[];
@@ -30,21 +31,36 @@ export function useComposeDraftSafety({ ownerId, snapshot, active, canSave, paus
   onSaved: (draft: PendingEmailDraft) => void;
 }) {
   const { mailDrafts } = useProductTransport();
-  const [state, setState] = useState<ComposeSaveState>("empty");
+  const [state, setState] = useState<ComposeSaveState>(initialDraft ? "saved" : "empty");
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [localCopy, setLocalCopy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const slot = initialDraft?.id ?? recoverySlot ?? "active";
+  const readRecovery = () => {
+    try {
+      const record = JSON.parse(sessionStorage.getItem(keyFor(ownerId, slot)) ?? "null") as Recovery | null;
+      if (record?.ownerId === ownerId && typeof record.clientId === "string" && record.snapshot
+        && typeof record.snapshot.body === "string" && typeof record.snapshot.subject === "string"
+        && Array.isArray(record.snapshot.toEmails) && Array.isArray(record.snapshot.ccEmails) && Array.isArray(record.snapshot.bccEmails)
+        && record.snapshot.composeSignature && !(initialDraft && record.version === initialDraft.updatedAt && record.snapshot.body === snapshot.body)) return record;
+    } catch { /* An unavailable or malformed recovery copy never replaces the editor. */ }
+    return null;
+  };
+  const [recovery, setRecovery] = useBrowserState<Recovery | null>(null, readRecovery);
+  if (useInputsChanged(ownerId, slot)) {
+    setState(initialDraft ? "saved" : "empty");
+    setRecovery(readRecovery());
+    setError(null); setLocalCopy(false); setLastSavedAt(null);
+  }
   const session = useRef({ ownerId, clientId: "", draftId: undefined as string | undefined, version: undefined as string | undefined, saved: "", generation: 0 });
   const current = useRef({ snapshot, active, canSave, onSaved, recoveryPending: Boolean(recovery) });
-  current.current = { snapshot, active, canSave, onSaved, recoveryPending: Boolean(recovery) };
+  useLayoutEffect(() => { current.current = { snapshot, active, canSave, onSaved, recoveryPending: Boolean(recovery) }; });
   const pending = useRef<Promise<PendingEmailDraft | null> | null>(null);
   const lastDraft = useRef<PendingEmailDraft | null>(null);
   const mounted = useRef(false);
-  const slot = initialDraft?.id ?? recoverySlot ?? "active";
   const readDraft = bodyOnly ? mailDrafts.getEmailDraftSnapshot : mailDrafts.getStandaloneDraft;
   const options = useRef({ slot, readDraft, bodyOnly });
-  options.current = { slot, readDraft, bodyOnly };
+  useLayoutEffect(() => { options.current = { slot, readDraft, bodyOnly }; });
   const initialVersion = useRef(initialDraft?.updatedAt);
   const fingerprint = JSON.stringify(snapshot);
 
@@ -52,14 +68,6 @@ export function useComposeDraftSafety({ ownerId, snapshot, active, canSave, paus
     mounted.current = true;
     session.current = { ownerId, clientId: initialDraft?.id ?? crypto.randomUUID(), draftId: initialDraft?.id, version: initialDraft?.updatedAt, saved: initialDraft ? JSON.stringify(snapshot) : "", generation: session.current.generation + 1 };
     lastDraft.current = initialDraft ?? null;
-    setState(initialDraft ? "saved" : "empty");
-    try {
-      const record = JSON.parse(sessionStorage.getItem(keyFor(ownerId, slot)) ?? "null") as Recovery | null;
-      if (record?.ownerId === ownerId && typeof record.clientId === "string" && record.snapshot
-        && typeof record.snapshot.body === "string" && typeof record.snapshot.subject === "string"
-        && Array.isArray(record.snapshot.toEmails) && Array.isArray(record.snapshot.ccEmails) && Array.isArray(record.snapshot.bccEmails)
-        && record.snapshot.composeSignature && !(initialDraft && record.version === initialDraft.updatedAt && record.snapshot.body === snapshot.body)) setRecovery(record);
-    } catch { /* An unavailable or malformed recovery copy never replaces the editor. */ }
     return () => { mounted.current = false; session.current.generation++; };
     // A draft ID defines one editor session; ordinary prop edits retain its version chain.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -156,7 +164,7 @@ export function useComposeDraftSafety({ ownerId, snapshot, active, canSave, paus
     lastDraft.current = draft ?? null;
     setState(draft ? "saved" : "empty"); setError(null); setRecovery(null); setLastSavedAt(draft?.updatedAt ?? null);
     try { sessionStorage.removeItem(keyFor(s.ownerId, options.current.slot)); } catch { /* optional local recovery */ }
-  }, []);
+  }, [setRecovery]);
   const restore = useCallback(async () => {
     if (!recovery) return null;
     // Confirm an existing draft is still editable before restoring its text.
@@ -174,11 +182,11 @@ export function useComposeDraftSafety({ ownerId, snapshot, active, canSave, paus
     const result = recovery.snapshot;
     setRecovery(null); setState("unsaved");
     return result;
-  }, [recovery]);
+  }, [recovery, setRecovery]);
   const forget = useCallback(() => {
     try { sessionStorage.removeItem(keyFor(session.current.ownerId, options.current.slot)); } catch { /* optional recovery */ }
     setRecovery(null);
-  }, []);
+  }, [setRecovery]);
   function acknowledgeAttachments(draft: PendingEmailDraft) {
     if (lastDraft.current?.id === draft.id) {
       lastDraft.current = { ...lastDraft.current, attachments: draft.attachments };

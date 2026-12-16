@@ -148,7 +148,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
   const [detail, setDetail] = useState<TodayDetail>();
   const feedback = discoveryFeedback(today, changeToday);
   const [discoveryOpen, setDiscoveryOpen] = useState<false | "manual" | "settings" | "watch">(false);
-  useEffect(() => { if (!active) setDiscoveryOpen(false); }, [active]);
+  if (!active && discoveryOpen) setDiscoveryOpen(false);
   const closeDetail = useCallback(() => setDetail(undefined), []);
   // Mount the existing progressive reader from list data instead of waiting for
   // expensive conversation hydration before its body-only request can start.
@@ -159,10 +159,8 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     : undefined;
   const [openingArchiveKey, setOpeningArchiveKey] = useState<string>();
   const archiveLookup = useRef<AbortController | null>(null);
-  useEffect(() => {
-    if (!active) setOpeningArchiveKey(undefined);
-    return () => { archiveLookup.current?.abort(); archiveLookup.current = null; };
-  }, [active]);
+  if (!active && openingArchiveKey) setOpeningArchiveKey(undefined);
+  useEffect(() => () => { archiveLookup.current?.abort(); archiveLookup.current = null; }, [active]);
   const [chatTarget, setChatTarget] = useState<TodayChatTarget>();
   useEffect(() => {
     if (!active || detail?.kind !== "project") return;
@@ -187,12 +185,9 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
   const pinned = today?.pinned;
 
   const scheduleReady = !calendarLoading && !projectsLoading && !calendarError && !projectsError;
-  useEffect(() => {
-    if (!scheduleReady || !referenceDay) return;
-    const selected = projection.defaultScheduleDay;
-    setSettledSchedule(previous => previous?.date === referenceDay && previous.day === selected
-      ? previous : { date: referenceDay, day: selected });
-  }, [scheduleReady, referenceDay, projection.defaultScheduleDay]);
+  if (scheduleReady && referenceDay && (settledSchedule?.date !== referenceDay || settledSchedule.day !== projection.defaultScheduleDay)) {
+    setSettledSchedule({ date: referenceDay, day: projection.defaultScheduleDay });
+  }
   const defaultDay = scheduleReady ? projection.defaultScheduleDay
     : settledSchedule && settledSchedule.date === referenceDay ? settledSchedule.day : "today";
   const selectedScheduleDay = scheduleChoice && scheduleChoice.date === referenceDay

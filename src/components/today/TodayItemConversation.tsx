@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
@@ -20,8 +21,9 @@ export function TodayItemConversation({target,readerMessages=[],preview,selected
  const [saveState, setSaveState] = useState<"saving" | "failed">();
  const [error,setError]=useState(false),[attempt,setAttempt]=useState(0);
  const {kind,id}=target,scope=userId+":"+kind+":"+id;
- useEffect(()=>{
-  let live=true;setError(false);
+  if (useInputsChanged(scope, locale, attempt, todayActions)) { setError(false); }
+  useEffect(() => {
+    let live = true;
   void todayActions.conversation({kind,id},locale).then(value=>{if(live)setResult({scope,value});}).catch(()=>{if(live)setError(true);});
   return()=>{live=false;};
  },[scope,kind,id,locale,attempt,todayActions]);

@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import type { Outcome } from "@/lib/api/outcome";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { startBackoffPolling } from "@/lib/visible-polling";
@@ -33,6 +34,7 @@ export function MailAccountsPanel({
   initialProvider?: MailProvider;
   accountState?: Omit<ReturnType<typeof useMailAccounts>, "independentSmtp"> & { independentSmtp?: boolean };
 } = {}) {
+  const router = useRouter();
   const { mailAccounts: mailApi } = useProductTransport();
   const locale = useLocale();
   const tPanel = useTranslations("mailAccountsPanel");
@@ -158,8 +160,15 @@ export function MailAccountsPanel({
       {error ? <p role="status">{text("Could not refresh account status. Previously loaded information may be out of date.", "邮箱状态刷新失败，当前显示的信息可能已过期。", "状態を更新できませんでした。表示されている情報が古い可能性があります。")}</p> : null}
       {addressState === "pending" ? (
         <MailOAuthAddressForm
-          onConnected={() => window.location.assign("/settings/email?mail_oauth=connected")}
-          onCancelled={() => window.location.assign("/settings/email")}
+          onConnected={() => {
+            setAddressState("none");
+            void refresh();
+            router.replace("/settings/email?mail_oauth=connected" as Route);
+          }}
+          onCancelled={() => {
+            setAddressState("none");
+            router.replace("/settings/email" as Route);
+          }}
         />
       ) : null}
       {accounts.map((account) => (

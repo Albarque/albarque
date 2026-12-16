@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useInputsChanged } from "@/lib/use-render-inputs";
+import { useRef, useState } from "react";
 import type { InboxMessageDetail } from "@/lib/types";
 import type { InboxMailbox } from "./mailbox-picker";
 /** Outbound mailbox navigation/composition is independent of Inbox list filters. */
@@ -19,7 +20,7 @@ export function useInboxMailboxState(requested: string | null, legacy: string | 
   const [mailboxChanged, setMailboxChanged] = useState(mailboxView !== "inbox");
   const outboundLeaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const mailboxSourceRef = useRef<InboxMessageDetail | null>(null);
-  useEffect(() => { if (requested === "compose") setComposeOpen(true); }, [requested]);
+  if (useInputsChanged(requested) && requested === "compose") setComposeOpen(true);
   return { mailboxView, outboundView, specialWorkflow, snoozedView, mutedView, composeOpen, setComposeOpen, mailboxSearch, setMailboxSearch,
     mailboxAccount, setMailboxAccount, mailboxRange, setMailboxRange, mailboxChanged, setMailboxChanged, outboundLeaveRef, mailboxSourceRef };
 }

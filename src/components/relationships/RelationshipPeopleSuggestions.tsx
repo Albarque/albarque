@@ -1,4 +1,5 @@
 "use client";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronDown, ChevronRight, Undo2, UserPlus, X } from "lucide-react";
@@ -35,7 +36,7 @@ export function RelationshipPeopleSuggestions({ onAdded, onRemoved, hidden = fal
   const locale = useLocale();
   const [suggestions, setSuggestions] = useState<PersonSuggestion[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useBrowserState(false, readCollapsed);
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -45,13 +46,12 @@ export function RelationshipPeopleSuggestions({ onAdded, onRemoved, hidden = fal
   // Suggestions are optional, so a failed first load stays quiet; a failed reload after
   // Undo says so, because the people taken back would otherwise just be missing.
   const load = (signal?: AbortSignal, report = false) => relationships.suggestions.list(signal)
-    .then(result => setSuggestions(result.suggestions ?? []))
+    .then(result => { if (!signal?.aborted) setSuggestions(result.suggestions ?? []); })
     .catch(() => {
       if (report && !signal?.aborted) setError(t("reloadError"));
     });
 
   useEffect(() => {
-    setCollapsed(readCollapsed());
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();

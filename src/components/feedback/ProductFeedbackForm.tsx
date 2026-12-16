@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CheckCircle2, ClipboardPaste, ImagePlus, LoaderCircle, Send, Trash2, UploadCloud } from "lucide-react";
@@ -115,7 +116,7 @@ export function ProductFeedbackForm() {
         <span className="om-feedback-paste-tip"><ClipboardPaste size={14} /> {t("pasteTip")}</span>
       </div>
       {images.length ? <div className="om-feedback-image-grid" aria-label={t("attachedScreenshots")}>
-        {images.map((image) => <figure key={image.id}><img src={image.preview} alt={image.file.name || t("defaultScreenshotName")} /><figcaption>{image.file.name || t("defaultScreenshotName")}<button type="button" onClick={() => removeImage(image.id)} disabled={busy} aria-label={t("removeScreenshot", { name: image.file.name || t("defaultScreenshotName") })}><Trash2 size={15} /></button></figcaption></figure>)}
+        {images.map((image) => <figure key={image.id}><Image unoptimized width={180} height={116} src={image.preview} alt={image.file.name || t("defaultScreenshotName")} /><figcaption>{image.file.name || t("defaultScreenshotName")}<button type="button" onClick={() => removeImage(image.id)} disabled={busy} aria-label={t("removeScreenshot", { name: image.file.name || t("defaultScreenshotName") })}><Trash2 size={15} /></button></figcaption></figure>)}
       </div> : null}
       {error ? <div className="om-banner om-banner-error" role="alert">{error}</div> : null}
       {notice ? <div className="om-banner om-banner-info" role="status"><CheckCircle2 size={16} /> {notice}</div> : null}

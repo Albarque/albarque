@@ -99,7 +99,7 @@ export async function renderLandingShareCard(locale: AppLocale, fetcher?: Fetche
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-        <img src={iconDataUri} alt="" width="60" height="60" style={{ borderRadius: 14 }} />
+        <div style={{ width: 60, height: 60, borderRadius: 14, backgroundImage: "url(" + iconDataUri + ")", backgroundSize: "cover" }} />
         <div style={{ fontSize: 32, fontWeight: 700 }}>Albarque</div>
       </div>
       <div style={{ display: "flex", flexDirection: "column" }}>

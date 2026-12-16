@@ -34,9 +34,11 @@ export function AccountAutomaticAi({ account, busy, mutate }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal).catch(() => undefined);
+    void mailApi.recentTriage.status(account.id, controller.signal).then(response => {
+      if (response.ok && !controller.signal.aborted) setStatus(response.value.recentTriage);
+    }).catch(() => undefined);
     return () => controller.abort();
-  }, [load, aiOn, account.automation_revision]);
+  }, [mailApi, account.id, aiOn, account.automation_revision]);
 
   useEffect(() => {
     if (!isRecentTriageInProgress(status?.status)) return;

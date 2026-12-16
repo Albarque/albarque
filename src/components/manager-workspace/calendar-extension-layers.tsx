@@ -1,4 +1,6 @@
 "use client";
+import Image from "next/image";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, X } from "lucide-react";
 import { localize, type Localized } from "@/lib/extensions/manifest";
@@ -27,8 +29,7 @@ function localDate(date: Date) {
 /** Layers for the days on screen, the ones turned on, and a mark per day. */
 export function useCalendarLayers(first: Date | undefined, last: Date | undefined, locale: string) {
   const [layers, setLayers] = useState<Layer[]>([]);
-  const [shown, setShown] = useState<string[]>([]);
-  useEffect(() => { setShown(readShown()); }, []);
+  const [shown, setShown] = useBrowserState<string[]>([], readShown);
   const from = first ? localDate(first) : null, to = last ? localDate(last) : null;
   useEffect(() => {
     if (!from || !to) return undefined;
@@ -82,7 +83,7 @@ export function CalendarLayerMarks({ marks, onOpen, locale }: { marks: CalendarL
       {marks.map((mark) => (
         <button key={mark.extensionId} type="button" className="om-month-layer-mark" onClick={(e) => { e.stopPropagation(); onOpen(mark); }}
           title={mark.day.excerpt || mark.label} aria-label={localizedCopy(locale, `${mark.label} entry`, `${mark.label}内容`, `${mark.label}の記録`)}>
-          {mark.day.media ? <img src={`/api/extensions/${encodeURIComponent(mark.extensionId)}/media/${encodeURIComponent(mark.day.media)}`} alt="" loading="lazy" /> : null}
+          {mark.day.media ? <Image unoptimized width={22} height={22} src={`/api/extensions/${encodeURIComponent(mark.extensionId)}/media/${encodeURIComponent(mark.day.media)}`} alt="" loading="lazy" /> : null}
           <span aria-hidden="true">{mark.icon || "📝"}</span>
         </button>
       ))}
@@ -98,7 +99,7 @@ export function CalendarLayerPreview({ mark, onClose, locale }: { mark: Calendar
       <button type="button" className="om-button om-button-secondary om-calendar-editor-close" aria-label={localizedCopy(locale, "Close", "关闭", "閉じる")} onClick={onClose}><X size={16} aria-hidden="true" /></button>
       <p className="om-eyebrow">{mark.label}</p>
       <strong>{mark.icon ? `${mark.icon} ` : ""}{date}</strong>
-      {mark.day.media ? <img src={`/api/extensions/${encodeURIComponent(mark.extensionId)}/media/${encodeURIComponent(mark.day.media)}`} alt="" /> : null}
+      {mark.day.media ? <Image unoptimized width={480} height={220} style={{ height: "auto" }} src={`/api/extensions/${encodeURIComponent(mark.extensionId)}/media/${encodeURIComponent(mark.day.media)}`} alt="" /> : null}
       {mark.day.excerpt ? <p className="om-calendar-layer-excerpt">{mark.day.excerpt}</p> : null}
       {mark.locked ? <p className="quiet">{localizedCopy(locale, `${mark.label} is locked. Open it and enter your PIN to read this day.`, `${mark.label}已上锁。打开后输入 PIN 即可查看这一天。`, `${mark.label}はロック中です。開いて PIN を入力すると読めます。`)}</p> : null}
       {mark.day.count > 1 ? <p className="quiet">{localizedCopy(locale, `${mark.day.count} entries this day`, `这一天有 ${mark.day.count} 篇`, `この日は${mark.day.count}件`)}</p> : null}

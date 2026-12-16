@@ -1,4 +1,6 @@
 "use client";
+import { startConnectorAuthorization } from "@/lib/client-navigation";
+import { useInputsChanged, useClock } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useEffect, useState } from "react";
 import { CheckCircle2, ChevronDown, Copy, ExternalLink, Mail, RefreshCw } from "lucide-react";
@@ -54,7 +56,8 @@ export function EmailSetupWizard({
   const mailAccounts = useMailAccounts(open);
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
   const [lastCheckedAt, setLastCheckedAt] = useState<Date | null>(null);
-  const [openCards, setOpenCards] = useState<Set<number>>(new Set([0]));
+  const now = useClock(1000, open && Boolean(lastCheckedAt));
+  const [openCards, setOpenCards] = useState<Set<number>>(new Set((initialStep ?? 0) === 3 ? [1] : [0]));
   const [manualFallback, setManualFallback] = useState(false);
   const [testEmailSentAt, setTestEmailSentAt] = useState<Date | null>(null);
   const [forwardingAddressSelected, setForwardingAddressSelected] = useState(false);
@@ -68,31 +71,18 @@ export function EmailSetupWizard({
   // connector's auth method rather than from the provider name alone.
   const useGmailApi = provider === "gmail" && connectorAuthMethod === "oauth";
 
-  useEffect(() => {
-    if (open) {
-      setStep(initialStep ?? 0);
-      setProvider(initialProvider ?? detected ?? "gmail");
-      setFromEmail(authEmail ?? "");
-      setConfirmedUseAuthEmail(true);
-      setLastCheckedAt(null);
-      setOpenCards(new Set((initialStep ?? 0) === 3 ? [1] : [0]));
-      setManualFallback(false);
-      setTestEmailSentAt(null);
-      setForwardingAddressSelected(false);
-      setGmailSettingsSaved(false);
-      return;
-    }
-
-    if (!open) {
-      setStep(0);
-      setLastCheckedAt(null);
-      setOpenCards(new Set([0]));
-      setManualFallback(false);
-      setTestEmailSentAt(null);
-      setForwardingAddressSelected(false);
-      setGmailSettingsSaved(false);
-    }
-  }, [authEmail, detected, initialProvider, initialStep, open]);
+  if (useInputsChanged(authEmail, detected, initialProvider, initialStep, open)) {
+     setStep(initialStep ?? 0);
+     setProvider(initialProvider ?? detected ?? "gmail");
+     setFromEmail(authEmail ?? "");
+     setConfirmedUseAuthEmail(true);
+     setLastCheckedAt(null);
+     setOpenCards(new Set((initialStep ?? 0) === 3 ? [1] : [0]));
+     setManualFallback(false);
+     setTestEmailSentAt(null);
+     setForwardingAddressSelected(false);
+     setGmailSettingsSaved(false);
+  }
 
   useEffect(() => {
     if (!open || !route?.forwardingVerified) {
@@ -144,11 +134,11 @@ export function EmailSetupWizard({
       setStep(1);
     } else if (step === 1) {
       if (provider === "gmail") {
-        window.location.assign("/api/email/connectors/gmail/oauth/authorize");
+        startConnectorAuthorization("gmail");
         return;
       }
       if (mailAccounts.providers.outlook?.available) {
-        window.location.assign("/api/email/accounts/oauth/authorize?provider=outlook");
+        startConnectorAuthorization("outlook");
       }
     } else if (step === 2) {
       setOpenCards(new Set([1]));
@@ -194,7 +184,7 @@ export function EmailSetupWizard({
 
   function formatLastChecked(date: Date | null): string {
     if (!date) return "";
-    const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+    const seconds = Math.max(0, Math.floor((now - date.getTime()) / 1000));
     if (seconds < 5) return t("lastCheckedJustNow");
     if (seconds < 60) return t("lastCheckedSecondsAgo", { seconds });
     return t("lastCheckedMinutesAgo", { minutes: Math.floor(seconds / 60) });

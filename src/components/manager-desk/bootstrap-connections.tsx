@@ -1,4 +1,6 @@
 "use client";
+import { startConnectorAuthorization } from "@/lib/client-navigation";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { CalendarDays, Mail } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -16,16 +18,14 @@ export function BootstrapConnections({
   const { desk } = useProductTransport();
   const t = useTranslations("bootstrap.connections");
   const [calendarState, setCalendarState] = useState<CalendarState>("loading");
-  const [calendarOAuthFailed, setCalendarOAuthFailed] = useState(false);
-  const [emailOAuthFailed, setEmailOAuthFailed] = useState(false);
+  const [calendarOAuthFailed] = useBrowserState(false, () => new URLSearchParams(window.location.search).get("calendar_oauth") === "error");
+  const [emailOAuthFailed] = useBrowserState(false, () => ["gmail_oauth", "mail_oauth"].some(key => new URLSearchParams(window.location.search).get(key) === "error"));
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     heading.current?.focus();
     const url = new URL(window.location.href);
-    setEmailOAuthFailed(["gmail_oauth", "mail_oauth"].some((key) => url.searchParams.get(key) === "error"));
     if (url.searchParams.has("calendar_oauth")) {
-      setCalendarOAuthFailed(url.searchParams.get("calendar_oauth") === "error");
       url.searchParams.delete("calendar_oauth");
       url.searchParams.delete("reason");
       window.history.replaceState(window.history.state, "", url);
@@ -45,7 +45,7 @@ export function BootstrapConnections({
       });
 
     return () => controller.abort();
-  }, []);
+  }, [desk.calendarConnector]);
 
   const calendarConnected = calendarState === "connected";
   const count = Number(emailConnected) + Number(calendarConnected);
@@ -82,7 +82,7 @@ export function BootstrapConnections({
             {!calendarConnected && calendarState !== "loading" && (
               <button
                 className="secondary-button"
-                onClick={() => window.location.assign("/api/calendar/connectors/google/oauth/authorize?from=setup")}
+                onClick={() => startConnectorAuthorization("calendarSetup")}
                 type="button"
               >
                 {t(calendarState === "reauth" ? "reconnectCalendar" : "connectCalendar")}

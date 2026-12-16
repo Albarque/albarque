@@ -17,7 +17,7 @@ export function CalendarSchemeColorPicker({ id, label, value, colors: supplied, 
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
   }, [open, selectedIndex]);
-  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+  if (disabled && open) setOpen(false);
   return <div ref={root} className="om-scheme-color-picker" onBlur={(event) => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={(event) => {

@@ -10,22 +10,20 @@ import { ProjectAttachmentLink } from "./ProjectAttachmentLink";
 import styles from "./projects.module.css";
 export type ExampleEmail = Pick<ProjectEmail, "id"> & Partial<Pick<ProjectEmail, "subject" | "sender" | "receivedAt">>;
 export function ProjectEmailButton({ id, label }: { id: string; label: string }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   return <>
-    <button ref={trigger} type="button" className={styles.mailLink} aria-haspopup="dialog" onClick={() => setOpen(true)}>{label}</button>
-    {open && <ProjectEmailPreview messageId={id} trigger={trigger.current} onClose={() => setOpen(false)} />}
+    <button type="button" className={styles.mailLink} aria-haspopup="dialog" onClick={event => setTrigger(event.currentTarget)}>{label}</button>
+    {trigger && <ProjectEmailPreview messageId={id} trigger={trigger} onClose={() => setTrigger(null)} />}
   </>;
 }
 export function ProjectExampleEmailsButton({ examples }: { examples: ExampleEmail[] }) {
   const t = useTranslations("projects");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   return <>
-    <button ref={trigger} type="button" className="om-button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <button type="button" className="om-button" aria-haspopup="dialog" onClick={event => setTrigger(event.currentTarget)}>
       <Mail size={16} aria-hidden />{t("viewExamples", { count: examples.length })}
     </button>
-    {open && <ProjectEmailPreview examples={examples} trigger={trigger.current} onClose={() => setOpen(false)} />}
+    {trigger && <ProjectEmailPreview examples={examples} trigger={trigger} onClose={() => setTrigger(null)} />}
   </>;
 }
 function ProjectEmailPreview({

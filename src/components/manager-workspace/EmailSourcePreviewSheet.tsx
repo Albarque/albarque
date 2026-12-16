@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -81,9 +82,9 @@ export function EmailSourcePreviewSheet({
     };
   }, [onBack, embedded]);
 
+  if (useInputsChanged(emailId, t, email)) { setResult({ emailId, message: null, error: "" }); }
   useEffect(() => {
     const controller = new AbortController();
-    setResult({ emailId, message: null, error: "" });
     void email.message(
       emailId,
       { request: t("loadEmailError"), missingMessage: t("loadEmailError") },

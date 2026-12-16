@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useBrowserState } from "@/lib/use-render-inputs";
+import { useState, type FormEvent } from "react";
 import { Bell, ChevronRight, ExternalLink, Mail, Plus } from "lucide-react";
 import { billCollection, cycleLabels, cycles, EXPENSE_BOOK, nextBillDate, type BillOverview, type BillRow } from "@/lib/extensions/bills";
 import { addDays, type RecordData } from "@/lib/extensions/records";
@@ -67,8 +68,11 @@ function BillForm({ bill, accept, view, locale, copy: t, busy, save, back }: Pro
 }
 export function RecurringBills(props: Props) {
   const { view, locale, copy: t, reload } = props;
-  const [tab, setTab] = useState<Tab>("active");
-  const [screen, setScreen] = useState<Screen>({ kind: "list" });
+  const [tab, setTab] = useBrowserState<Tab>("active", () => new URLSearchParams(window.location.search).get("list") === "review" ? "review" : "active");
+  const [screen, setScreen] = useBrowserState<Screen>({ kind: "list" }, () => {
+    const id = new URLSearchParams(window.location.search).get("bill");
+    return id ? { kind: "detail", id } : { kind: "list" };
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [payment, setPayment] = useState("");
@@ -78,12 +82,6 @@ export function RecurringBills(props: Props) {
   // An older-mail scan stops after 40 batches; this keeps where it stopped so Continue picks up there.
   // Changing the bill-mail setting changes what the scan may read, so it drops this and asks for a new preview.
   const [resume, setResume] = useState<{ after: string; read: number; until?: string } | null>(null);
-  useEffect(() => {
-    const query = new URLSearchParams(window.location.search);
-    const bill = query.get("bill");
-    if (bill) setScreen({ kind: "detail", id: bill });
-    if (query.get("list") === "review") setTab("review");
-  }, []);
   const tabs = { active: t("Upcoming", "即将到期", "今後の予定"), review: t("Needs review", "待审核", "要確認"), ended: t("Ended", "已结束", "終了") };
   const date = (value: unknown) => typeof value === "string" ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`)) : "—";
   function go(next: Screen) { setScreen(next); setError(""); setPayment(""); setConfirmEnd(false); }

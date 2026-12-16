@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useState } from "react";
 import { useLocale } from "next-intl";
 import { useProductTransport } from "@/lib/product-transport/context";
@@ -14,10 +15,10 @@ export function ReadWithAiSenders() {
   const [busy, setBusy] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const list = email.readWithAiSenders, stop = email.stopReadingSenderWithAi;
+  if (useInputsChanged(list, attempt)) { setFailed(false); }
   useEffect(() => {
     if (!list) return;
     let live = true;
-    setFailed(false);
     list("error").then(found => { if (live) setSenders(found); }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [list, attempt]);

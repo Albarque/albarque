@@ -48,7 +48,7 @@ export function useBootstrapWorkflow(core: WorkspaceCore, agent: AgentWorkflow) 
         try {
           const response = await desk.profile.save({ displayName: trimmedDisplayName });
           if (response.ok) {
-            savedProfileDisplayName.current = trimmedDisplayName;
+            core.markProfileNameSaved(trimmedDisplayName);
           }
         } catch {
           // Best-effort: bootstrap continues even if the display name save fails.

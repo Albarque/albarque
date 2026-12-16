@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
@@ -19,9 +20,9 @@ export function NoteVersionHistory({ note, close }: { note: Note; close: () => v
   const [retry, setRetry] = useState(0);
   const api = useProductTransport().workspaceOps.notes;
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  if (useInputsChanged(api, note.id, before, retry)) { setListState("loading"); }
   useEffect(() => {
     const controller = new AbortController();
-    setListState("loading");
     api.versions(note.id, before, controller.signal).then(page => {
         if (controller.signal.aborted) return;
         setList(previous => before ? [...previous.filter(row => row.version >= before), ...page.versions] : page.versions);
@@ -30,9 +31,8 @@ export function NoteVersionHistory({ note, close }: { note: Note; close: () => v
       }).catch(() => { if (!controller.signal.aborted) setListState("error"); });
     return () => controller.abort();
   }, [api, note.id, before, retry]);
+  if (useInputsChanged(api, note.id, selected, retry)) { setBody(undefined); setDetailError(false); }
   useEffect(() => {
-    setBody(undefined);
-    setDetailError(false);
     if (selected === null) return;
     const controller = new AbortController();
     api.version(note.id, selected, controller.signal).then(result => {

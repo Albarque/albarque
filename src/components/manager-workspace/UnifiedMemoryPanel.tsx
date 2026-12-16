@@ -59,7 +59,7 @@ export function UnifiedMemoryPanel({ userId = "memory-panel", headerActions }: {
   const cachedDashboard = readClientResource<MemoryDashboard>(userId, memoryCacheKey);
   const [dashboard, setDashboard] = useState<MemoryDashboard | null>(() => cachedDashboard ?? null);
   const [instruction, setInstruction] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(!cachedDashboard);
   const [status, setStatus] = useState("");
   const [composerFeedback, setComposerFeedback] =
     useState<ComposerFeedback | null>(null);
@@ -68,19 +68,11 @@ export function UnifiedMemoryPanel({ userId = "memory-panel", headerActions }: {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const lastMemoryLink = useRef("");
 
-  const load = useCallback(async (force = false) => {
-    if (!readClientResource<MemoryDashboard>(userId, memoryCacheKey)) setBusy(true);
-    try {
-      const nextDashboard = await loadClientResource(userId, memoryCacheKey, async () => {
-        return memory.dashboard<MemoryDashboard>(tDocErrors("loadMemory"));
-      }, { force });
-      setDashboard(nextDashboard);
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  }, [userId, tDocErrors, memory]);
+  const load = useCallback((force = false) =>
+    loadClientResource(userId, memoryCacheKey, () => memory.dashboard<MemoryDashboard>(tDocErrors("loadMemory")), { force })
+      .then(setDashboard)
+      .catch(error => setStatus(error instanceof Error ? error.message : String(error)))
+      .finally(() => setBusy(false)), [userId, tDocErrors, memory]);
 
   useEffect(() => {
     void load();
@@ -107,7 +99,7 @@ export function UnifiedMemoryPanel({ userId = "memory-panel", headerActions }: {
   useEffect(() => {
     if (!dashboard?.notebook?.processing || !["pending","running"].includes(dashboard.notebook.processing.status)) return;
     return startBackoffPolling(15000, () => { if (document.visibilityState === "visible") void load(true); });
-  },[dashboard?.notebook?.processing?.status,load]);
+  },[dashboard?.notebook?.processing, load]);
 
   function showView(view: MemoryView) {
     setOptionsOpen(false);

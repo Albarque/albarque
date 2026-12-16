@@ -46,9 +46,12 @@ export function useInboxProjection({
   // made between render and subscription is not lost.
   const [state, setState] = useState(store.getSnapshot);
   useEffect(() => {
-    setState(store.getSnapshot());
-    return store.subscribe(() => setState(store.getSnapshot()));
-  }, [store]);
+    const publish = () => setState(store.getSnapshot());
+    const unsubscribe = store.subscribe(publish);
+    // Close the gap between render and subscription without scheduling a redundant update.
+    if (state !== store.getSnapshot()) publish();
+    return unsubscribe;
+  }, [store, state]);
 
   useEffect(() => store.attach(), [store]);
   useEffect(() => { store.cancelPagination(); }, [activeInboxQuery, store]);

@@ -200,7 +200,7 @@ export function TodayDiscoveryNotice({ api, name, feedback, onOpen, hidden }: {
   const request = useRef<AbortController | undefined>(undefined);
   const refresh = useCallback(() => {
     request.current?.abort();
-    if (document.hidden) { setStatus(undefined); return; }
+    if (document.hidden) return;
     const controller = request.current = new AbortController();
     const checkedAt = Date.now();
     void api.watch(controller.signal).then(info => {
@@ -210,11 +210,15 @@ export function TodayDiscoveryNotice({ api, name, feedback, onOpen, hidden }: {
   useEffect(() => {
     refresh();
     const stop = startBackoffPolling(180000, refresh);
-    document.addEventListener("visibilitychange", refresh);
+    const visibilityChanged = () => {
+      if (document.hidden) setStatus(undefined);
+      refresh();
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
     return () => {
       stop();
       request.current?.abort();
-      document.removeEventListener("visibilitychange", refresh);
+      document.removeEventListener("visibilitychange", visibilityChanged);
     };
   }, [refresh]);
 

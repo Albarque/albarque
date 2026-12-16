@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlow, Background, Controls, Handle, Position, MarkerType, type Node, type NodeProps, type Edge, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -97,9 +98,7 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
 }) {
   const t = useTranslations("emailConversation"), locale = useLocale();
   const [activeSummary, setActiveSummary] = useState<string | null>(null);
-  useEffect(() => {
-    setActiveSummary(null);
-  }, [selected, highlighted]);
+  if (useInputsChanged(selected, highlighted)) { setActiveSummary(null); }
   const flow = useRef<ReactFlowInstance<Node<Data>, Edge> | null>(null);
   const format = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }), [locale]);
   const dayFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }), [locale]);

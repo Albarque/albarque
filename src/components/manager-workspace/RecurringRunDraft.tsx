@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useState, type FormEvent } from "react";
 import { Mail } from "lucide-react";
 import { useLocale } from "next-intl";
@@ -18,13 +19,11 @@ export function RecurringRunDraft({ id, initialDraft, initiallyOpen }: { id: str
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
-  const [to, setTo] = useState("");
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
+  const [to, setTo] = useState(() => draft ? (draft.toEmails ?? [draft.toEmail]).filter(Boolean).join(", ") : "");
+  const [subject, setSubject] = useState(draft?.subject ?? "");
+  const [body, setBody] = useState(draft?.suggestedReply ?? "");
 
-  useEffect(() => {
-    if (initialDraft) setOpen(true);
-  }, [initialDraft]);
+  if (useInputsChanged(initialDraft)) { if (initialDraft) { setOpen(true); setDraft(initialDraft); } }
 
   useEffect(() => {
     if (!open || draft) return;
@@ -39,12 +38,11 @@ export function RecurringRunDraft({ id, initialDraft, initiallyOpen }: { id: str
     return () => { current = false; };
   }, [id, draft, open, mailDrafts, version, locale]);
 
-  useEffect(() => {
-    if (!draft) return;
+  if (useInputsChanged(draft) && draft) {
     setTo((draft.toEmails ?? [draft.toEmail]).filter(Boolean).join(", "));
     setSubject(draft.subject);
     setBody(draft.suggestedReply);
-  }, [draft]);
+  }
 
   async function save(event: FormEvent) {
     event.preventDefault();

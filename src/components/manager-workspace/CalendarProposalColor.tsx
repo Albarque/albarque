@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useEffect, useState } from "react";
 import { useLocale } from "next-intl";
@@ -10,10 +11,12 @@ export function CalendarProposalColor({ title, colorId, compact }: { title: stri
   const [saved, setSaved] = useState<SavedCalendarScheme>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
+  if (useInputsChanged(retry, workspaceOps)) {
     setError(false);
     setSaved(undefined);
+  }
+  useEffect(() => {
+    const controller = new AbortController();
     async function load() {
       try {
         const value = await workspaceOps.calendar.readScheme("Color scheme unavailable", controller.signal);

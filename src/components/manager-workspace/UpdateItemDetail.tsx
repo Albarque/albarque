@@ -1,4 +1,7 @@
 "use client";
+import type { Workspace } from "@/lib/types";
+import Image from "next/image";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { UpdateScheduleDeletionReview } from "./UpdateScheduleDeletionReview";
 import scheduleStyles from "./schedule-removal.module.css";
 import { useDurableChatComposer } from "./use-durable-chat-composer";
@@ -10,7 +13,7 @@ import { SharedUpdateActionStatus } from "./SharedUpdateActionStatus";
 import { mutationDestination } from "@/lib/contextual-review";
 import { useOptionalToast } from "@/components/primitives/Toast";
 import { UpdateCalendarComparison } from "./UpdateCalendarComparison";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLayoutEffect, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft, EyeOff, Paperclip, Send, X } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -66,21 +69,23 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
         : l("Both events will stay.", "保留两条日程。", "2件とも残します。") });
     onClose?.();
   }
+  const { updateWorkspaceState } = manager;
   const replyTargetId = anchorMessageId ?? message.id;
   const shared=useSharedUpdateActions([message]);
   const linkedActions=actionsForUpdate(message,shared.actions);
   const [showLinkedActionLoading, setShowLinkedActionLoading] = useState(false);
+  if (useInputsChanged(shared.ready, shared.error, message.id)) { setShowLinkedActionLoading(false); }
   useEffect(() => {
-    if (shared.ready || shared.error) { setShowLinkedActionLoading(false); return; }
+    if (shared.ready || shared.error) return;
     const timer = setTimeout(() => setShowLinkedActionLoading(true), 500);
     return () => clearTimeout(timer);
   }, [shared.ready, shared.error, message.id]);
   const [newsHidden,setNewsHidden]=useState(false);
   const [showMergeComposer,setShowMergeComposer]=useState(false);
   const [reviewAction,setReviewAction]=useState<{id:string;kind:string}|undefined>(initialProposalId ? {id:initialProposalId,kind:initialProposalKind??"calendar"} : undefined);
-  useEffect(() => {
+  if (useInputsChanged(initialProposalId, initialProposalKind)) {
     if (initialProposalId) setReviewAction({id: initialProposalId, kind: initialProposalKind ?? "calendar"});
-  }, [initialProposalId, initialProposalKind]);
+  }
   const [sourceId, setSourceId] = useState(initialSourceId);
   const [visitedSources, setVisitedSources] = useState<string[]>(initialSourceId ? [initialSourceId] : []);
   const sourceButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -95,7 +100,8 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
     if (sourceId) backButton.current?.focus({ preventScroll: true });
   }, [sourceId]);
   const { runs, enqueue, retry, refreshFailed } = useManagerChatRuns();
-  const runsRef = useRef(runs); runsRef.current = runs;
+  const runsRef = useRef(runs);
+  useLayoutEffect(() => { runsRef.current = runs; });
   const { draft: input, setDraft: setInput, snapshot, clearSubmitted, isScopeCurrent } = useDurableChatComposer(`albarque.update-draft.${manager.userId}.${conversationId}.${replyTargetId}`);
   const [files, setFiles] = useState<CalendarReviewAttachment[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]), [error, setError] = useState("");
@@ -108,8 +114,11 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
   const earlier = latestFirst ? threadMessages.filter(isEarlier) : [];
   const discussion = latestFirst ? threadMessages.filter(item => !isEarlier(item) &&
     !(standalone && item.role === "assistant" && !item.clientTurnId && item.body === message.body)) : threadMessages;
-  useEffect(()=>{const id=messages.flatMap(item=>item.reviewProposalIds??[]).at(-1);if(id)setReviewAction({id,kind:"calendar"});},[messages]);
-  const firstUnread = useRef(message.updateThread?.firstUnreadId);
+  const latestReview = messages.flatMap(item => item.reviewProposalIds ?? []).at(-1);
+  if (useInputsChanged(latestReview) && latestReview) {
+    setReviewAction({ id: latestReview, kind: "calendar" });
+  }
+  const [firstUnread] = useState(message.updateThread?.firstUnreadId);
   const readThrough = useRef<string | undefined>(undefined);
   const publicationId = readMessageId ?? (!standalone && isPublishedUpdate(message) ? message.id : undefined);
   useEffect(() => {
@@ -128,7 +137,7 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
       window.removeEventListener("online", markRead);
       document.removeEventListener("visibilitychange", markRead);
     };
-  }, [publicationId,manager.userId]);
+  }, [publicationId, manager.userId, productTransport.updates]);
   const scrolled = useRef(false);
   const [busy, setBusy] = useState(false), [preparing, setPreparing] = useState(false);
   const [currentRunId, setCurrentRunId] = useState<string>();
@@ -181,7 +190,7 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
     if (currentRun?.status === "succeeded") {
-      void workspaceOps.workspace.get<typeof manager.workspace>().then(({ workspace }) => { if (workspace && live) manager.updateWorkspaceState(() => workspace); }).catch(() => {});
+      void workspaceOps.workspace.get<Workspace>().then(({ workspace }) => { if (workspace && live) updateWorkspaceState(() => workspace); }).catch(() => {});
       announceChange("updates");
     }
     return () => {
@@ -190,7 +199,7 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [conversationId, replyTargetId, currentRun?.status, active, submitting, standalone, t, conversationReads, updatesReads, workspaceOps]);
+  }, [conversationId, replyTargetId, currentRun?.status, active, submitting, standalone, t, conversationReads, updatesReads, workspaceOps, updateWorkspaceState]);
   useEffect(() => {
     const controller = new AbortController();
     if (message.proactive) void updateActionsApi.state(message.proactive.eventId, controller.signal)
@@ -199,11 +208,11 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
   }, [message, currentRun?.status, updateActionsApi]);
   useEffect(() => {
     if (latestFirst || scrolled.current || !messages.length) return;
-    const id = firstUnread.current;
+    const id = firstUnread;
     const target = id ? document.getElementById("update-thread-message-" + id) : undefined;
     if (target) target.scrollIntoView?.({ block: "start" });
     scrolled.current = true;
-  }, [latestFirst, messages]);
+  }, [latestFirst, messages, firstUnread]);
   const calendarReview = message.updateFinding?.calendarReview;
   const isCalendarReview = Boolean(calendarReview);
   const hasScheduleReview = Boolean(calendarReview?.hasDeletionProposals && !message.updateFinding?.dismissed);
@@ -381,7 +390,7 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
           {earlier.map(item => <article key={item.id} id={"update-thread-message-" + item.id}>{publication(item)}</article>)}
         </details>}
         {discussion.map(item => <div key={chatMessageKey(item)}>
-          {item.id === firstUnread.current && <div className="om-update-thread-unread">{l("New updates", "新动态", "新しいアップデート")}</div>}
+          {item.id === firstUnread && <div className="om-update-thread-unread">{l("New updates", "新动态", "新しいアップデート")}</div>}
           <article id={"update-thread-message-" + item.id} className={isPublishedUpdate(item) ? "om-update-thread-change" : item.role === "user" ? "om-update-user-message" : undefined}>
             {isPublishedUpdate(item) ? publication(item) : <>
               <strong className="om-update-speaker">{item.role === "assistant" ? manager.assistantName : l("You", "你", "あなた")}
@@ -404,7 +413,7 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
         </RecoveryNotice>}
       </div>
       {!message.recurringPublication && (!message.updateFinding?.calendarComparison||showMergeComposer||threadMessages.some(item=>item.role==="user"))&&<form className="om-update-conversation-composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void send(); }}>
-        {!!files.length && <ul className="om-calendar-review-files">{files.map((file, index) => <li key={file.name + index}>{file.contentType.startsWith("image/") && <img src={file.dataUrl} alt={file.name} />}<span>{file.name}</span><button type="button" aria-label={l("Remove attachment", "移除附件", "添付を削除")} onClick={() => setFiles(current => current.filter((_, at) => at !== index))}><X size={14} aria-hidden /></button></li>)}</ul>}
+        {!!files.length && <ul className="om-calendar-review-files">{files.map((file, index) => <li key={file.name + index}>{file.contentType.startsWith("image/") && <Image unoptimized width={44} height={44} src={file.dataUrl} alt={file.name} />}<span>{file.name}</span><button type="button" aria-label={l("Remove attachment", "移除附件", "添付を削除")} onClick={() => setFiles(current => current.filter((_, at) => at !== index))}><X size={14} aria-hidden /></button></li>)}</ul>}
         <textarea disabled={Boolean(opening)} rows={latestFirst ? 1 : undefined} onKeyDown={onManagerComposerKeyDown} ref={inputRef} value={input} maxLength={24000} className="om-input"
           aria-label={l(`Message ${manager.assistantName}`, `给 ${manager.assistantName} 发消息`, `${manager.assistantName} にメッセージ`)}
           placeholder={l(`Message ${manager.assistantName}…`, `给 ${manager.assistantName} 发消息…`, `${manager.assistantName} にメッセージ…`)}

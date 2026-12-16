@@ -1,4 +1,7 @@
 "use client";
+import { startConnectorAuthorization } from "@/lib/client-navigation";
+import { createReaderActions } from "./inbox/reader-actions";
+import { useHydrated, useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { announceChange, onChange } from "@/lib/change-events";
 import { startVisiblePolling } from "@/lib/visible-polling";
@@ -141,6 +144,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
 
   const [gmailSyncBusy, setGmailSyncBusy] = useState(false);
   const gmailSync = useMemo(() => ({
+    owner: manager.userId, connected: gmailOAuthConnected,
     health: null as GmailSyncHealth | null,
     checkedAt: -Infinity,
     healthRequest: null as Promise<GmailSyncHealth | null> | null,
@@ -198,7 +202,15 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   };
   // The address is read once, through the same parser the routes use; the controls own the query after that.
   const [urlInboxQuery] = useState(() => readInboxQueryParams(searchParams));
-  const [statusSelection, setStatusSelection] = useState<string[]>(() => visibleInboxSelection([
+  const [initialFiltersFromUrl] = useState(() =>
+    hasInboxFilterParams(searchParams),
+  );
+  const hydratedChips = useHydrated();
+  const initialChips = useMemo(() =>
+    !hydratedChips || initialFiltersFromUrl ? undefined : readInboxChipSelections(manager.userId, inboxAccountIds(urlInboxQuery).join(",")),
+  [hydratedChips, initialFiltersFromUrl, manager.userId, urlInboxQuery]);
+  const [inboxPreferencesReady, setInboxPreferencesReady] = useState(initialFiltersFromUrl || Boolean(initialChips?.categoryDefaultsMigrated));
+  const [statusSelection, setStatusSelection] = useState<string[]>(() => visibleInboxSelection(initialChips?.categoryDefaultsMigrated ? initialChips.statuses : [
     ...(searchParams.get("mailView") === "following" ? ["fyi"] :
       searchParams.get("mailView") === "inbox" && !urlInboxQuery.workflows.length ? attentionWorkflows :
       urlInboxQuery.workflows.filter(value => value !== "spam" && value !== "trash")),
@@ -211,7 +223,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   const [flaggedOnly, setFlaggedOnly] = useState(urlInboxQuery.flagged);
   const [unreadOnly, setUnreadOnly] = useState(urlInboxQuery.unread);
   const [sortOrder, setSortOrder] = useState<InboxSort>(urlInboxQuery.sort);
-  const [categoryFilter, setCategoryFilter] = useState<string[]>(urlInboxQuery.category);
+  const [categoryFilter, setCategoryFilter] = useState<string[]>(initialChips?.categoryDefaultsMigrated ? initialChips.categories : urlInboxQuery.category);
   const [searchInput, setSearchInput] = useState(urlInboxQuery.q);
   const [searchQuery, setSearchQuery] = useState(urlInboxQuery.q);
   // The plain Inbox leaves out the statuses and categories chosen for that; a pick or a search shows them.
@@ -230,11 +242,11 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   const [contextBulkToolbar, setContextBulkToolbar] = useState<HTMLDivElement | null>(null);
   const [longPressMessage, setLongPressMessage] =
     useState<InboxMessageListItem | null>(null);
-  const [pendingCompactInboxAction, setPendingCompactInboxAction] = useState<{
-    action: CompactInboxAction;
-    command?: EmailMessageCommand;
-    messageId: string;
-  } | null>(null);
+  const [readerActions, setReaderActions] = useState(createReaderActions);
+  if (useInputsChanged(manager.userId)) setReaderActions(createReaderActions());
+  useEffect(() => {
+    readerActions.discardUnlessSelected(selectedInboxMessageId);
+  }, [readerActions, selectedInboxMessageId]);
   const [deepLinkedInboxMessage, setDeepLinkedInboxMessage] =
     useState<InboxMessageDetail | null>(null);
   const [bulkSelection, setBulkSelection] = useState<InboxBulkSelection>(
@@ -307,10 +319,6 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     q: searchQuery,
     sort: sortOrder,
   };
-  const [initialFiltersFromUrl] = useState(() =>
-    hasInboxFilterParams(searchParams),
-  );
-  const [inboxPreferencesReady, setInboxPreferencesReady] = useState(initialFiltersFromUrl);
 
   const [inboxRealtimeConnected, setInboxRealtimeConnected] = useState(false);
   const [pendingCategoryPinIds, setPendingCategoryPinIds] = useState<
@@ -320,10 +328,8 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     () => getCachedInboxLabels(manager.userId) ?? [],
   );
   // A category picked by its id (from an address) is kept as its slug, like every other pick.
-  useEffect(() => {
-    // Runs on every pick change too, so ids from a saved search or a link become slugs.
-    setCategoryFilter(current => categoryPicksAsSlugs(current, categoryLabels));
-  }, [categoryLabels, categoryFilter]);
+  const normalizedPicks = categoryPicksAsSlugs(categoryFilter, categoryLabels);
+  if (normalizedPicks !== categoryFilter) setCategoryFilter(normalizedPicks);
   const inboxMessageListRef = useRef<HTMLDivElement | null>(null);
   const inboxLayoutSnapshotRef = useRef<Map<string, DOMRect> | null>(null);
   const loadCategoriesRef = useRef<() => void>(() => undefined);
@@ -518,7 +524,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
         replace: options.replace ?? true,
       });
     },
-    [searchParams, pathname],
+    [pathname],
   );
 
   const inboxMessageReturnHref = useCallback(() => {
@@ -867,15 +873,15 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     setParams,
   ]);
 
+  if (useInputsChanged(initialChips, manager.userId) && !initialFiltersFromUrl) {
+    setStatusSelection(initialChips?.categoryDefaultsMigrated ? visibleInboxSelection(initialChips.statuses) : []);
+    setCategoryFilter(initialChips?.categoryDefaultsMigrated ? initialChips.categories : []);
+    setInboxPreferencesReady(Boolean(initialChips?.categoryDefaultsMigrated));
+  }
   useEffect(() => {
-    if (initialFiltersFromUrl) { setInboxPreferencesReady(true); return; }
+    if (initialFiltersFromUrl) return;
     const saved = readChipSelections(mailAccountFilterKey);
-    if (saved?.categoryDefaultsMigrated) {
-      setStatusSelection(visibleInboxSelection(saved.statuses));
-      setCategoryFilter(saved.categories);
-      setInboxPreferencesReady(true);
-      return;
-    }
+    if (saved?.categoryDefaultsMigrated) return;
     let cancelled = false;
     const preferences = !saved && !mailAccountFilterKey ? takeInboxPreferences(transport, manager.userId) : undefined;
     const loadCategorySettings = () => loadInboxCategorySettings(transport, manager.userId).catch(() => null);
@@ -908,10 +914,10 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFiltersFromUrl, manager.userId]);
 
-  useEffect(() => {
+  if (useInputsChanged(activeInboxQuery)) {
     setBulkSelection({ mode: "ids", ids: new Set() });
     setBulkSelectionAnchorId(null);
-  }, [activeInboxQuery]);
+  }
 
   useInboxRealtime(manager.userId, true, {
     ignoreMessage: messageId => inboxStore.ignoresRealtimeEvent(messageId),
@@ -1245,11 +1251,9 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     !forwardingVerified &&
     (hasInboxData || hasFallbackInboxData);
 
+  if (useInputsChanged(manager.userId, selectedMessageId, visibleSelectedMessage)) { setDeepLinkedInboxMessage(null); }
   useEffect(() => {
-    if (!selectedMessageId || visibleSelectedMessage) {
-      setDeepLinkedInboxMessage(null);
-      return undefined;
-    }
+    if (!selectedMessageId || visibleSelectedMessage) return;
     const controller = new AbortController();
     const loadMessage = (signal: AbortSignal) => email.message(selectedMessageId, {
       request: lc("Could not load the selected email.", "无法加载所选邮件。", "選択したメールを読み込めませんでした。"),
@@ -1520,7 +1524,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   function requestReadingPaneAction(action: CompactInboxAction, command?: EmailMessageCommand, offered?: (message: InboxMessageListItem) => boolean) {
     const target = singleShortcutTarget();
     if (!target || (offered && !offered(target))) return false;
-    setPendingCompactInboxAction({ action, command, messageId: target.id });
+    readerActions.request(target.id, action, command);
     if (target.id !== selectedInboxMessageId) openInboxMessage(target, shortcutRowButton(target.id) ?? document.body);
   }
   /** Whether the reading pane's Move or danger menu offers this command for the conversation. */
@@ -1627,7 +1631,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     setLongPressMessage(null);
     setContextPosition(null);
     setBulkSelection({ mode: "ids", ids: new Set() });
-    setPendingCompactInboxAction({ action, command, messageId: message.id });
+    readerActions.request(message.id, action, command);
     openInboxMessage(message, longPressTriggerRef.current ?? document.body);
   }
 
@@ -2037,17 +2041,8 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
         toolbarTarget={messageToolbar}
         compactInboxLayout={!outboundView}
         hideToolbarActions={selectedBulkCount > 0}
-        compactActionCommand={pendingCompactInboxAction?.command}
+        readerActions={readerActions}
         showReceivingAccount={showReceivingAccount}
-        compactAction={
-          pendingCompactInboxAction?.messageId ===
-          selectedMessage.id
-            ? pendingCompactInboxAction.action
-            : undefined
-        }
-        onCompactActionHandled={() =>
-          setPendingCompactInboxAction(null)
-        }
         pinBusy={pendingPinMessageIds.has(
           selectedMessage.id,
         )}
@@ -2133,9 +2128,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
               type="button"
               className="om-button om-button-secondary"
               onClick={() =>
-                window.location.assign(
-                  "/api/email/connectors/gmail/oauth/authorize",
-                )
+                startConnectorAuthorization("gmail")
               }
             >
               {reconnectGmailLabel}

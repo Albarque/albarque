@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { Workspace } from "@/lib/types";
@@ -8,13 +9,13 @@ type Scope = { userId: string; active: boolean; controller?: AbortController; re
 export function useWorkspaceContent(userId: string, workspace: Workspace | null, enabled: boolean, setWorkspace: Dispatch<SetStateAction<Workspace | null>>) {
   const { desk } = useProductTransport();
   const [state, setState] = useState<ContentState>("pending");
+  if (useInputsChanged(userId)) { setState("pending"); }
   const scopeRef = useRef<Scope>({ userId, active: true });
   useLayoutEffect(() => {
     let scope = scopeRef.current;
     if (scope.userId !== userId || !scope.active) {
       scope = { userId, active: true };
       scopeRef.current = scope;
-      setState("pending");
     }
     return () => { scope.active = false; scope.controller?.abort(); };
   }, [userId]);
@@ -52,5 +53,5 @@ export function useWorkspaceContent(userId: string, workspace: Workspace | null,
     scope.request = request;
     return request;
   }, [desk.workspace, enabled, setWorkspace, state, userId, workspace]);
-  return { state: scopeRef.current.userId === userId ? state : "pending" as ContentState, ensure, complete };
+  return { state, ensure, complete };
 }

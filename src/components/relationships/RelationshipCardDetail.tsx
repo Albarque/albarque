@@ -1,6 +1,7 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { contextualReviewChangedEvent } from "@/lib/contextual-review-events";
 import { startBackoffPolling } from "@/lib/visible-polling";
 import { ArrowLeft, Building2, CalendarDays, ChevronDown, Mail, Pencil } from "lucide-react";
@@ -56,26 +57,30 @@ export function RelationshipCardDetail({ contactId, contacts, onPatchColor, onPa
   const [showTagEditor, setShowTagEditor] = useState(false);
 
   const followUpOpenRef = useRef(false);
-  followUpOpenRef.current = followUpOpen;
-  const load = useCallback(async (background = false) => {
-    if (!background) { setLoading(true); setError(null); }
-    try {
-      const response = await relationships.detail(contactId);
+  useLayoutEffect(() => { followUpOpenRef.current = followUpOpen; });
+  const requestDetail = useCallback((background: boolean, signal?: AbortSignal) =>
+    relationships.detail(contactId).then(response => {
+      if (signal?.aborted) return;
       const payload = (response.ok ? response.value : response.body) as RelationshipDetailResponse & { error?: string };
       if (!response.ok) throw new Error(payload.error ?? t("loadError"));
       setData(payload);
       // A background refresh never replaces a follow-up date being edited.
       if (!background || !followUpOpenRef.current) setFollowUpDate(relationshipFollowUpDate(payload.relationship.nextFollowUpAt) ?? "");
-    } catch (err) {
-      if (!background) setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (!background) setLoading(false);
-    }
-  }, [contactId, t, relationships]);
-
+    }).catch(err => {
+      if (!background && !signal?.aborted) setError(err instanceof Error ? err.message : String(err));
+    }).finally(() => {
+      if (!background && !signal?.aborted) setLoading(false);
+    }), [contactId, t, relationships]);
+  const load = useCallback((background = false) => {
+    if (!background) { setLoading(true); setError(null); }
+    return requestDetail(background);
+  }, [requestDetail]);
+  if (useInputsChanged(requestDetail)) { setLoading(true); setError(null); }
   useEffect(() => {
-    void load();
-  }, [load]);
+    const controller = new AbortController();
+    void requestDetail(false, controller.signal);
+    return () => controller.abort();
+  }, [requestDetail]);
 
   // Keep the timeline current: refresh every minute while visible and on return to the tab.
   useEffect(() => {

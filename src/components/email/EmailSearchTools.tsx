@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import type { SavedSearch } from "@/lib/email-tools-client";
 import { bodyOf } from "@/lib/api/outcome";
 import { useProductTransport } from "@/lib/product-transport/context";
@@ -79,10 +80,12 @@ function SearchEditor({ userId, query, accounts, accountsLoaded, advancedTarget,
   const enabled = availability === "available";
   const canUseStructuredSearch = enabled || Boolean(applied?.structured && availability !== "unsupported");
 
+  if (useInputsChanged(advancedTarget, attempt, showAdvanced, userId, emailTools)) {
+    if (showAdvanced && advancedTarget) setAvailability("loading");
+  }
   useEffect(() => {
     if (!showAdvanced || !advancedTarget) return;
     const controller = new AbortController();
-    setAvailability("loading");
     emailTools.searches.list(controller.signal).then(async response => {
       if (!response.ok) throw new Error("Search capability request failed");
       const payload = response.value;

@@ -1,4 +1,5 @@
 "use client";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { Lock, MessageCircle, Settings2 } from "lucide-react";
@@ -28,7 +29,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
   const copy = copyFor(locale);
   const go = useGo();
   const [listing, setListing] = useState<ExtensionListing | null | undefined>(undefined);
-  const [viewId, setViewId] = useState<string | null>(null);
+  const [selectedView, setViewId] = useState<string | null>(null);
   const [view, setView] = useState<ResolvedView | null>(null);
   const [failed, setFailed] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -52,11 +53,8 @@ export function ExtensionPage({ slug }: { slug: string }) {
     return () => { active = false; stop(); };
   }, [slug]);
 
-  useEffect(() => {
-    if (!listing) return;
-    const requested = new URLSearchParams(window.location.search).get("view");
-    setViewId((current) => current ?? (listing.manifest.views.some((v) => v.id === requested) ? requested : listing.manifest.views[0].id));
-  }, [listing]);
+  const [requested] = useBrowserState<string | null>(null, () => new URLSearchParams(window.location.search).get("view"));
+  const viewId = selectedView ?? listing?.manifest.views.find(view => view.id === requested)?.id ?? listing?.manifest.views[0]?.id;
 
   const id = listing?.manifest.id;
   const periods = listing?.manifest.views.find((v) => v.id === viewId)?.periods;

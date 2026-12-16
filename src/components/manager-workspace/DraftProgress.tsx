@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged, useBrowserState } from "@/lib/use-render-inputs";
 import { createHttpUpdateActions, type UpdateActionsTransport } from "@/lib/update-actions-client";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -18,11 +19,21 @@ export function useDraftProgress(){return useContext(DraftProgressContext);}
 export function DraftProgressProvider({userId,children}:{userId:string;children:ReactNode}) {
  const t=useTranslations("managerConversation.updates.actions");
  const {updateActions}=useProductTransport();
- const [jobs,setJobs]=useState<ProactiveDraftJob[]>([]);const [hidden,setHidden]=useState<string[]>([]);const [collapsed,setCollapsed]=useState(false);
- const [opened,setOpened]=useState<string>();const [error,setError]=useState(false);const mounted=useRef(true);
  const storageKey=`albarque:draft-progress:${userId}`;
- useEffect(()=>{mounted.current=true;setJobs([]);setHidden([]);setOpened(undefined);try{const stored=JSON.parse(localStorage.getItem(storageKey)??"[]");if(Array.isArray(stored))setHidden(stored.filter(v=>typeof v==="string"));}catch{/* Optional UI preference. */}return()=>{mounted.current=false;};},[storageKey]);
- const makeDraft=useCallback(async(eventId:string)=>{const result=await enqueueWith(updateActions.draftJobs,eventId);if(mounted.current&&result.job){setJobs(current=>[result.job!,...current.filter(j=>j.messageId!==result.job!.messageId)]);setCollapsed(false);setHidden(current=>current.filter(id=>id!==result.job!.id));}return result;},[updateActions]);
+  const readHidden = () => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+      if (Array.isArray(stored)) return stored.filter((id): id is string => typeof id === "string");
+    } catch { /* Optional preference. */ }
+    return [];
+  };
+ const [jobs,setJobs]=useState<ProactiveDraftJob[]>([]);const [hidden,setHidden]=useBrowserState<string[]>([], readHidden);const [collapsed,setCollapsed]=useState(false);
+ const [opened,setOpened]=useState<string>();const [error,setError]=useState(false);const mounted=useRef(true);
+  if (useInputsChanged(storageKey)) {
+    setJobs([]); setHidden(readHidden()); setOpened(undefined); setError(false);
+  }
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, [storageKey]);
+ const makeDraft=useCallback(async(eventId:string)=>{const result=await enqueueWith(updateActions.draftJobs,eventId);if(mounted.current&&result.job){setJobs(current=>[result.job!,...current.filter(j=>j.messageId!==result.job!.messageId)]);setCollapsed(false);setHidden(current=>current.filter(id=>id!==result.job!.id));}return result;},[updateActions, setHidden]);
  const active=jobs.some(j=>j.status==="queued"||j.status==="running");
  useEffect(()=>{
   const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;

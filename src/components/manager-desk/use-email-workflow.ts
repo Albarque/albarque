@@ -84,7 +84,7 @@ export function useEmailWorkflow(core: WorkspaceCore, userId: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [core.hydrationRevision, core.hydrated, core.workspace?.onboardingComplete, userId]);
 
-  async function fetchForwardingConfirmation() {
+  const fetchForwardingConfirmation = useCallback(async () => {
     const response = await desk.emailSetup.forwardingConfirmation();
     const payload = (await response.json()) as {
       confirmation?: EmailForwardingConfirmationSummary | null;
@@ -96,7 +96,7 @@ export function useEmailWorkflow(core: WorkspaceCore, userId: string) {
     }
 
     return payload.confirmation ?? null;
-  }
+  }, [desk.emailSetup]);
 
   async function refreshEmailState() {
     try {
@@ -152,7 +152,7 @@ export function useEmailWorkflow(core: WorkspaceCore, userId: string) {
     } finally {
       setEmailRefreshing(false);
     }
-  }, []);
+  }, [fetchForwardingConfirmation]);
 
   const refreshEmailSetupState = useCallback(async () => {
     setEmailRefreshing(true);
@@ -184,7 +184,7 @@ export function useEmailWorkflow(core: WorkspaceCore, userId: string) {
     } finally {
       setEmailRefreshing(false);
     }
-  }, [desk]);
+  }, [desk, fetchForwardingConfirmation, updateWorkspaceState]);
 
   async function generateEmailSummaryReport() {
     setEmailSummaryBusy(true);

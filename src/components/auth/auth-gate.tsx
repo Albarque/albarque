@@ -1,4 +1,5 @@
 "use client";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { clearUpdatesDevices } from "@/lib/updates-device-client";
 import { Eye, EyeOff, KeyRound, Lock } from "lucide-react";
@@ -59,13 +60,16 @@ function HostedAuthSessionGate({ children, sessionTimeoutMessage }: AuthSessionG
     setIdentity(nextUser ? { user: nextUser } : null);
     setAuthorizedUser((current) => (nextUser && current?.id === nextUser.id ? current : null));
   }, []);
-  const [loading, setLoading] = useState(true);
-  const [inviteToken, setInviteToken] = useState("");
-  const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(Boolean(supabase));
+  const [inviteToken] = useBrowserState("", () => new URLSearchParams(window.location.search).get("invite")?.trim() ?? "");
+  const [email, setEmail] = useBrowserState("", () => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("invite")?.trim() ? params.get("email")?.trim() ?? "" : "";
+  });
   const [password, setPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(() => supabase ? "" : t("supabaseNotConfigured"));
   const [busy, setBusy] = useState(false);
   const [sessionCheckAttempt, setSessionCheckAttempt] = useState(0);
   const [sessionCheckTimedOut, setSessionCheckTimedOut] = useState(false);
@@ -133,16 +137,10 @@ function HostedAuthSessionGate({ children, sessionTimeoutMessage }: AuthSessionG
   }, [identity, supabase]);
 
   useEffect(() => {
-    if (!supabase) {
-      setStatus(t("supabaseNotConfigured"));
-      setLoading(false);
-      return;
-    }
+    if (!supabase) return;
 
     let mounted = true;
     let sessionCheckActive = true;
-    setLoading(true);
-    setSessionCheckTimedOut(false);
 
     const timeoutId = window.setTimeout(() => {
       if (mounted && sessionCheckActive) {
@@ -196,18 +194,6 @@ function HostedAuthSessionGate({ children, sessionTimeoutMessage }: AuthSessionG
     };
   }, [sessionCheckAttempt, resolvedTimeout, setUser, supabase, t]);
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get("invite")?.trim() ?? "";
-    const inviteEmail = params.get("email")?.trim() ?? "";
-
-    if (token) {
-      setInviteToken(token);
-      if (inviteEmail) {
-        setEmail(inviteEmail);
-      }
-    }
-  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -757,7 +743,7 @@ function HostedAuthSessionGate({ children, sessionTimeoutMessage }: AuthSessionG
           inert={blocked}
           style={blocked ? undefined : { display: "contents" }}
         >
-          {children({ user: mountedUser, signOut })}
+          <AuthenticatedContent user={mountedUser} signOut={signOut}>{children}</AuthenticatedContent>
         </div>
       ) : null}
     </AuthSessionContext.Provider>
@@ -808,3 +794,7 @@ function isTransientSupabaseError(message: string | undefined) {
   return Boolean(message && /fetch failed|connect timeout|und_err_connect_timeout|network/i.test(message));
 }
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function AuthenticatedContent({ user, signOut, children }: AuthSessionGateProps & { user: User; signOut: () => Promise<void> }) {
+  return children({ user, signOut });
+}

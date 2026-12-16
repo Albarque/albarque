@@ -1,7 +1,8 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, X } from "lucide-react";
 import type { MailingListActivity, MailingListActivityMessage, MailingListRow } from "@/lib/mailing-lists";
 import type { InboxMessageBody } from "@/lib/types";
@@ -12,7 +13,7 @@ export function MailingListActivityDialog({row,locale,onClose}:{row:MailingListR
   const { emailTools } = useProductTransport();
   const c=mailingListCopy[locale==="ja"?"ja":locale==="zh-CN"?"zh-CN":"en"];
   const dialog=useRef<HTMLDialogElement>(null),close=useRef(onClose);
-  close.current=onClose;
+  useLayoutEffect(() => { close.current=onClose; });
   const [page,setPage]=useState<MailingListActivity|null>(null),[offset,setOffset]=useState(0),[revision,setRevision]=useState(0);
   const [loading,setLoading]=useState(true),[error,setError]=useState(false);
   const [selected,setSelected]=useState<MailingListActivityMessage|null>(null),[body,setBody]=useState<InboxMessageBody|null>(null);
@@ -20,11 +21,13 @@ export function MailingListActivityDialog({row,locale,onClose}:{row:MailingListR
   const readerBack=useRef<HTMLButtonElement>(null),lastSelected=useRef<HTMLButtonElement|null>(null);
   useEffect(()=>{
     const previous=document.activeElement as HTMLElement|null;
-    dialog.current?.showModal();
-    return ()=>{dialog.current?.close();if(previous?.isConnected)previous.focus();};
+    const element = dialog.current;
+    element?.showModal();
+    return ()=>{element?.close();if(previous?.isConnected)previous.focus();};
   },[]);
+  if (useInputsChanged(row.id, offset, revision, emailTools)) { setLoading(true); setError(false); }
   useEffect(()=>{
-    const controller=new AbortController();setLoading(true);setError(false);
+    const controller=new AbortController();
     void emailTools.mailingLists.activity(row.id,offset,controller.signal)
       .then(response=>{if(!response.ok)throw new Error();return response.value;})
       .then(result=>{if(!controller.signal.aborted)setPage(previous=>({messages:[...new Map([...(offset?previous?.messages??[]:[]),...result.messages].map(item=>[item.id,item])).values()],nextOffset:result.nextOffset}));})
@@ -32,10 +35,13 @@ export function MailingListActivityDialog({row,locale,onClose}:{row:MailingListR
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
   },[row.id,offset,revision,emailTools]);
+  if (useInputsChanged(selected, bodyRevision, emailTools)) {
+    setBody(null); setBodyLoading(Boolean(selected)); setBodyError(false);
+  }
   useEffect(()=>{
     if(!selected)return;
     readerBack.current?.focus();
-    const controller=new AbortController();setBody(null);setBodyLoading(true);setBodyError(false);
+    const controller=new AbortController();
     void emailTools.mailingLists.messageBody(selected.id,controller.signal)
       .then(response=>{if(!response.ok||!response.value.message)throw new Error();return response.value.message;})
       .then(result=>{if(!controller.signal.aborted)setBody(result);})

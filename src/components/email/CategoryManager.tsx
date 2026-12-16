@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged, useBrowserState } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { AiFeatureNotice, useAiCapabilities } from "../manager-workspace/AiFeatureNotice";
 import { plainRuleDescription, mathematicalRuleDescription } from "./rule-presentation";
@@ -121,11 +122,13 @@ export function CategoryManager({ variant, open = true, onClose, returnFocusRef 
   const createDirtyRef = useRef(false);
   const allowHistoryExitRef = useRef(false);
   const restoreCreateTriggerRef = useRef(false);
-  const [labels, setLabels] = useState<EmailLabelSummary[]>([]);
-  const [rules, setRules] = useState<EmailTriageRuleSummary[]>([]);
-  const [ruleSets, setRuleSets] = useState<EmailTriageRuleSet[]>([]);
-  const [loadingLabels, setLoadingLabels] = useState(true);
-  const [loadingRules, setLoadingRules] = useState(true);
+  const [cachedLabels] = useBrowserState(null as typeof cache.snapshot | null, () =>
+    cache.snapshot && cache.snapshot.expiresAt > Date.now() ? cache.snapshot : null);
+  const [labels, setLabels] = useState<EmailLabelSummary[]>(cachedLabels?.labels ?? []);
+  const [rules, setRules] = useState<EmailTriageRuleSummary[]>(cachedLabels?.rules ?? []);
+  const [ruleSets, setRuleSets] = useState<EmailTriageRuleSet[]>(cachedLabels?.ruleSets ?? []);
+  const [loadingLabels, setLoadingLabels] = useState(!cachedLabels?.labels);
+  const [loadingRules, setLoadingRules] = useState(!cachedLabels?.rules);
   const [labelError, setLabelError] = useState("");
   const [ruleError, setRuleError] = useState("");
   const [status, setStatus] = useState("");
@@ -139,8 +142,12 @@ export function CategoryManager({ variant, open = true, onClose, returnFocusRef 
   const [createError, setCreateError] = useState("");
   const [createdLabelId, setCreatedLabelId] = useState<string | null>(null);
   const [discardIntent, setDiscardIntent] = useState<PendingCreateExit>(null);
-  const [labelDraft, setLabelDraft] = useState<EmailLabelSummary | null>(null);
+  const [labelDraft, setLabelDraft] = useState<EmailLabelSummary | null>(() => {
+    const key = searchParams.get("manageCategory");
+    return key?.startsWith("custom:") ? labels.find(label => label.id === key.slice(7)) ?? null : null;
+  });
   const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
+  const [draftInitialized, setDraftInitialized] = useState(false);
   const [ruleIntent, setRuleIntent] = useState("");
   const [ruleProposal, setRuleProposal] = useState<EmailTriageRuleProposal | null>(null);
   const [ruleMessage, setRuleMessage] = useState("");
@@ -287,26 +294,11 @@ export function CategoryManager({ variant, open = true, onClose, returnFocusRef 
     }, "replace");
   }, [loadingRules, ruleError, ruleKey, searchParams, selectedRule, updateUrl]);
 
-  const load = useCallback(async () => {
+  const refresh = useCallback(async () => {
     if (!mounted.current) return;
     const cacheKey = cache.getRequestKey();
     const isCurrent = () => mounted.current && cache.requestKey === cacheKey;
     const cached = cache.snapshot && cache.snapshot.expiresAt > Date.now() ? cache.snapshot : null;
-    if (cached?.labels) {
-      setLabels(cached.labels);
-      setLoadingLabels(false);
-    } else {
-      setLoadingLabels(true);
-    }
-    if (cached?.rules && cached.ruleSets) {
-      setRules(cached.rules);
-      setRuleSets(cached.ruleSets);
-      setLoadingRules(false);
-    } else {
-      setLoadingRules(true);
-    }
-    setLabelError("");
-    setRuleError("");
     const labelsRequest = mailLabels.listCategoryManagerLabels(cacheKey, c("loadFailed"))
       .then((labels) => {
         if (!isCurrent()) return;
@@ -335,24 +327,35 @@ export function CategoryManager({ variant, open = true, onClose, returnFocusRef 
         if (isCurrent()) setLoadingRules(false);
       });
     await Promise.all([labelsRequest, rulesRequest]);
-  }, [c("countsUnavailable"), c("loadFailed"), cache, mailLabels, mailTriageRules]);
+  }, [c, cache, mailLabels, mailTriageRules]);
 
-  useEffect(() => {
-    if (open) void load();
-  }, [load, open]);
-
-  useEffect(() => {
-    if (!categoryKey) {
-      setLabelDraft(null);
-      return;
-    }
-    if (categoryKey.startsWith("custom:")) {
-      const label = labels.find((candidate) => candidate.id === categoryKey.slice("custom:".length));
-      setLabelDraft(label ? { ...label } : null);
+  function load() {
+    const cached = cache.snapshot && cache.snapshot.expiresAt > Date.now() ? cache.snapshot : null;
+    if (cached?.labels) {
+      setLabels(cached.labels);
+      setLoadingLabels(false);
     } else {
-      setLabelDraft(null);
+      setLoadingLabels(true);
     }
-  }, [categoryKey, labels]);
+    if (cached?.rules && cached.ruleSets) {
+      setRules(cached.rules);
+      setRuleSets(cached.ruleSets);
+      setLoadingRules(false);
+    } else {
+      setLoadingRules(true);
+    }
+    setLabelError("");
+    setRuleError("");
+    return refresh();
+  }
+  useEffect(() => {
+    if (open) void refresh();
+  }, [refresh, open]);
+
+  if (useInputsChanged(categoryKey, labels)) {
+    const label = categoryKey?.startsWith("custom:") ? labels.find(item => item.id === categoryKey.slice(7)) : null;
+    setLabelDraft(label ? { ...label } : null);
+  }
 
   useEffect(() => {
     if (!categoryKey?.startsWith("custom:")) {
@@ -368,11 +371,10 @@ export function CategoryManager({ variant, open = true, onClose, returnFocusRef 
     observeInterpretation(label.id, label.pendingPolicyVersionId);
   }, [categoryKey, confirmVersion?.id, labels, observeInterpretation, resetInterpretation]);
 
-  useEffect(() => {
-    if (interpretationError) setStatus(interpretationError);
-  }, [interpretationError]);
+  if (useInputsChanged(interpretationError) && interpretationError) setStatus(interpretationError);
 
-  useEffect(() => {
+  if (useInputsChanged(categoryKey, customLabels, managedRules, ruleKey, selectedRule, seedMatch, seedValue, seedKeepOut) || !draftInitialized) {
+    if (!draftInitialized) setDraftInitialized(true);
     const seed = ruleKey === "new" ? similarEmailRuleDraft(seedMatch, seedValue, categoryKey?.replace(/^workflow:/, "") ?? null, { keepOut: seedKeepOut }) : null;
     const nextRuleDraft = seed ?? ruleDraftFor(ruleKey, categoryKey, managedRules, customLabels);
     setRuleDraft(nextRuleDraft);
@@ -380,26 +382,15 @@ export function CategoryManager({ variant, open = true, onClose, returnFocusRef 
       setRuleProposal(seed);
       setRuleIntent("");
       setRuleMessage("");
-      return;
-    }
-    if (!ruleKey) {
+    } else if (!ruleKey || (selectedRule && nextRuleDraft)) {
       setRuleIntent("");
       setRuleProposal(null);
       setRuleMessage("");
-      resetPreview();
-      setLastSavedRule(null);
-      return;
-    }
-    if (selectedRule && nextRuleDraft) {
-      setRuleIntent("");
-      setRuleProposal(null);
-      setRuleMessage("");
-      return;
-    }
-    if (ruleKey === "new") {
+      if (!ruleKey) setLastSavedRule(null);
+    } else if (ruleKey === "new") {
       setRuleMessage("");
     }
-  }, [categoryKey, customLabels, managedRules, ruleKey, selectedRule, resetPreview, seedMatch, seedValue, seedKeepOut]);
+  }
 
   useEffect(() => {
     if (!open || variant !== "sheet") return;
@@ -1192,26 +1183,19 @@ function CategoryList({
   onCreateCategory: () => void;
   onOpenCategory: (key: string) => void;
 }) {
-  const [defaultOpen, setDefaultOpen] = useState(false);
-  const [customizedOpen, setCustomizedOpen] = useState(true);
-  useEffect(() => {
-    try {
-      setDefaultOpen(localStorage.getItem("om-category-default-open") === "true");
-      const storedCustomized = localStorage.getItem("om-category-customized-open");
-      if (storedCustomized !== null) setCustomizedOpen(storedCustomized === "true");
-    } catch { /* storage is optional */ }
-  }, []);
+  const [defaultOpen, setDefaultOpen] = useBrowserState(false, () => {
+    try { return localStorage.getItem("om-category-default-open") === "true"; } catch { return false; }
+  });
+  const [customizedOpen, setCustomizedOpen] = useBrowserState(true, () => {
+    try { return localStorage.getItem("om-category-customized-open") !== "false"; } catch { return true; }
+  });
   function toggleDefault() {
-    setDefaultOpen((open) => {
-      try { localStorage.setItem("om-category-default-open", String(!open)); } catch { /* storage is optional */ }
-      return !open;
-    });
+    setDefaultOpen(!defaultOpen);
+    try { localStorage.setItem("om-category-default-open", String(!defaultOpen)); } catch { /* Optional preference. */ }
   }
   function toggleCustomized() {
-    setCustomizedOpen((open) => {
-      try { localStorage.setItem("om-category-customized-open", String(!open)); } catch { /* storage is optional */ }
-      return !open;
-    });
+    setCustomizedOpen(!customizedOpen);
+    try { localStorage.setItem("om-category-customized-open", String(!customizedOpen)); } catch { /* Optional preference. */ }
   }
   return (
     <div className="om-category-sections">
@@ -1357,7 +1341,6 @@ function CategoryConfirm({
   const [directKind, setDirectKind] = useState<DirectCategoryPolicy["kind"]>("authenticated_domain_family");
   const [directValue, setDirectValue] = useState("");
   const [directSuggestions, setDirectSuggestions] = useState<Array<{ kind: DirectCategoryPolicy["kind"]; value: string; matchCount: number; senderExamples: string[] }>>([]);
-  const [directSuggestionState, setDirectSuggestionState] = useState<"idle" | "loading" | "loaded">("idle");
   const policy = version?.policy;
   const failed = Boolean(version && (version.status === "failed" || version.previewStatus === "failed"));
   const needsFallbackClarification = version?.failureCode === "runtime_contract_failure"
@@ -1387,15 +1370,16 @@ function CategoryConfirm({
   const ai = useAiCapabilities();
   const directSuggestionDefinition = version?.definition || label.routingInstructions || label.description;
 
+  const [directSuggestionState, setDirectSuggestionState] = useState<"idle" | "loading" | "loaded">(showDirectPanel ? "loading" : "idle");
+  const suggestionError = c("errorDirectSuggestions");
+  if (useInputsChanged(showDirectPanel, label.id, directSuggestionDefinition, mailLabels, suggestionError)) {
+    setDirectSuggestions([]);
+    setDirectSuggestionState(showDirectPanel ? "loading" : "idle");
+  }
   useEffect(() => {
-    if (!showDirectPanel) {
-      setDirectSuggestions([]);
-      setDirectSuggestionState("idle");
-      return;
-    }
+    if (!showDirectPanel) return;
     let cancelled = false;
-    setDirectSuggestionState("loading");
-    void mailLabels.requestDirectPolicySuggestions(label.id, directSuggestionDefinition, c("errorDirectSuggestions"))
+    void mailLabels.requestDirectPolicySuggestions(label.id, directSuggestionDefinition, suggestionError)
       .then((suggestions) => suggestions.flatMap((suggestion) => (
         suggestion.kind === "authenticated_domain_family"
           && typeof suggestion.value === "string"
@@ -1416,7 +1400,7 @@ function CategoryConfirm({
       }
     });
     return () => { cancelled = true; };
-  }, [directSuggestionDefinition, label.id, showDirectPanel, mailLabels]);
+  }, [directSuggestionDefinition, label.id, showDirectPanel, mailLabels, suggestionError]);
 
   function toggleClarificationOption(option: string) {
     setSelectedClarificationOption((current) => current === option ? "" : option);

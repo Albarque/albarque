@@ -1,8 +1,9 @@
 "use client";
+import { useBrowserState, useInputsChanged } from "@/lib/use-render-inputs";
 import { ManagerChatRunsProvider } from "./use-manager-chat-runs";
 import { applyChatWorkspaceChanges } from "@/lib/chat-workspace-changes";
 import { clearMailboxCacheForUser } from "@/lib/mailbox-cache";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { PrimarySurfaceLoading } from "./PrimarySurfaceLoading";
@@ -112,7 +113,7 @@ export function ManagerWorkspaceProvider({
     const cancelPreferences = startInboxPreferences(productTransport, userId, new URLSearchParams(window.location.search));
     void loadInboxRouteSurface().catch(() => undefined);
     return cancelPreferences;
-  }, [userId]);
+  }, [productTransport, userId]);
 
   const workflows = useManagerDeskWorkflows({ userId, initialWorkspace, beforeCachedRefresh: waitForInboxFirstPage });
   const tOnboarding = useTranslations();
@@ -148,12 +149,15 @@ export function ManagerWorkspaceProvider({
   } = workflows;
 
   const connectionStepKey = "om-onboarding-connections:" + userId;
-  const [connectionStepOpen, setConnectionStepOpen] = useState(false);
+  const readStep = () => {
+    try { return window.sessionStorage.getItem(connectionStepKey) === "open"; } catch { return false; }
+  };
+  const [connectionStepOpen, setConnectionStepOpen] = useBrowserState(false, readStep);
   const [introductionOwner, setIntroductionOwner] = useState<string | null>(null);
   const [bootstrapStepSaving, setBootstrapStepSaving] = useState(false);
   const introductionCheckedOwner = useRef<string | null>(null);
   const activeOwner = useRef(userId);
-  activeOwner.current = userId;
+  useLayoutEffect(() => { activeOwner.current = userId; });
   useEffect(() => {
     // Local cached onboarding state must not reopen a guide already skipped on the server.
     if (workspaceHydrationState !== "loaded" || !loadedWorkspace?.onboardingComplete || introductionCheckedOwner.current === userId) return;
@@ -181,13 +185,7 @@ export function ManagerWorkspaceProvider({
     } catch { if (activeOwner.current === userId) setAgentStatus(tOnboarding("bootstrap.personal.saveFailed")); }
     finally { if (activeOwner.current === userId) setBootstrapStepSaving(false); }
   }
-  useEffect(() => {
-    try {
-      setConnectionStepOpen(window.sessionStorage.getItem(connectionStepKey) === "open");
-    } catch {
-      setConnectionStepOpen(false);
-    }
-  }, [connectionStepKey]);
+  if (useInputsChanged(connectionStepKey)) { setConnectionStepOpen(readStep()); }
 
   function showConnectionStep() {
     setConnectionStepOpen(true);

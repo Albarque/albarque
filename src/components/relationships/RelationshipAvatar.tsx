@@ -1,6 +1,8 @@
 "use client";
+import Image from "next/image";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ImageUp, RotateCcw, Type } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { WorkspaceContact } from "@/lib/types";
@@ -32,9 +34,7 @@ export function RelationshipAvatar({
   const className = variant === "profile" ? "om-relationship-profile-avatar" : "om-relationship-card-avatar";
   const src = `/api/relationships/${encodeURIComponent(contact.id)}/avatar?v=${encodeURIComponent(contact.avatarUpdatedAt ?? contact.updatedAt)}`;
 
-  useEffect(() => {
-    setImageFailed(false);
-  }, [contact.avatarUpdatedAt, contact.avatarMode]);
+  if (useInputsChanged(contact.id, contact.avatarUpdatedAt, contact.avatarMode)) { setImageFailed(false); }
 
   async function postAction(action: "automatic" | "initials") {
     if (busy) return;
@@ -79,7 +79,7 @@ export function RelationshipAvatar({
 
   const visual = <>
     <span className="om-relationship-avatar-fallback" aria-hidden="true">{relationshipInitials(contact.label)}</span>
-    {showImage ? <img src={src} alt="" onError={() => setImageFailed(true)} /> : null}
+    {showImage ? <Image unoptimized width={96} height={96} src={src} alt="" onError={() => setImageFailed(true)} /> : null}
   </>;
   const trigger = editable ? <button type="button" className={`${className} is-editable`} aria-label={variant === "profile" ? t("changeProfilePhoto") : t("changePhoto")} aria-expanded={open} onClick={() => setOpen(value => !value)}>{visual}</button> : <span className={className} aria-hidden="true">{visual}</span>;
 

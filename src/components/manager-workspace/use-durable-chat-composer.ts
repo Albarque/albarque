@@ -1,14 +1,20 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
+import { useInputsChanged, useBrowserState } from "@/lib/use-render-inputs";
+import { useCallback, useLayoutEffect, useRef, type SetStateAction } from "react";
+function readDraft(key: string) {
+  try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; }
+}
+
 type DraftSnapshot = { key: string; epoch: number; revision: number; value: string };
 /** Shared composer ownership: storage is optional; async work may only clear
  * the draft revision it submitted, and may never edit a different scope. */
 export function useDurableChatComposer(key: string) {
-  const [draft, renderDraft] = useState("");
-  const draftRef = useRef("");
+  const [draft, renderDraft] = useBrowserState("", () => readDraft(key));
+  if (useInputsChanged(key)) { renderDraft(readDraft(key)); }
+  const draftRef = useRef(draft);
+  useLayoutEffect(() => { draftRef.current = draft; }, [draft, key]);
   const scope = useRef({ key, epoch: 0, revision: 0 });
-  const mounted = useRef(true);
-  if (scope.current.key !== key) scope.current = { key, epoch: scope.current.epoch + 1, revision: scope.current.revision + 1 };
+  const mounted = useRef(false);
 
   const setDraft = useCallback((update: SetStateAction<string>) => {
     if (!mounted.current || scope.current.key !== key) return;
@@ -17,14 +23,13 @@ export function useDurableChatComposer(key: string) {
     scope.current.revision += 1;
     renderDraft(value);
     try { if (value) sessionStorage.setItem(key, value); else sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
-  }, [key]);
+  }, [key, renderDraft]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
-    let saved = "";
-    try { saved = sessionStorage.getItem(key) ?? ""; } catch { /* Storage is optional. */ }
-    draftRef.current = saved; renderDraft(saved);
-    return () => { mounted.current = false; scope.current.epoch += 1; scope.current.revision += 1; };
+    scope.current.key = key;
+    const current = scope.current;
+    return () => { mounted.current = false; current.epoch += 1; current.revision += 1; };
   }, [key]);
 
   const snapshot = useCallback((): DraftSnapshot => ({ ...scope.current, value: draftRef.current }), []);

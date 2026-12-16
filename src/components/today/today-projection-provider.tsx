@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { useManagerWorkspace } from "../manager-workspace/ManagerWorkspaceProvider";
 import { TodayProjectionControlContext, TodayProjectionHostContext, TodayUnseenCountContext, type TodayProjectionControl } from "./today-projection-context";
 import type { TodayProjectionPublication, TodayProjectionRunner, TodayReadsFactory } from "./today-projection-host";
@@ -23,17 +23,17 @@ function whenIdle(task: () => void) {
   const handle = window.setTimeout(task, 300);
   return () => window.clearTimeout(handle);
 }
-function useProjectionRunner(urgent: boolean, provided?: Runner) {
-  const [loaded, setRunner] = useState<Runner | null>(null);
-  const runner = provided ?? loaded;
+const LazyRunner = lazy(() => import("./today-projection-host").then(module => ({ default: module.TodayProjectionRunner })));
+
+function ProjectionRunner({ runner: Provided, ...props }: ComponentProps<Runner> & { runner?: Runner }) {
+  const [started, setStarted] = useState(props.open);
+  if (props.open && !started) setStarted(true);
   useEffect(() => {
-    if (runner) return;
-    let live = true;
-    const load = () => void import("./today-projection-host").then(module => { if (live) setRunner(() => module.TodayProjectionRunner); });
-    const cancel = urgent ? (load(), () => {}) : whenIdle(load);
-    return () => { live = false; cancel(); };
-  }, [runner, urgent]);
-  return runner;
+    if (!Provided && !started) return whenIdle(() => setStarted(true));
+  }, [Provided, started]);
+  if (Provided) return <Provided {...props} />;
+  if (!started) return null;
+  return <Suspense fallback={null}><LazyRunner {...props} /></Suspense>;
 }
 /**
  * Pass `control` to drive the projection directly. Without it the projection
@@ -47,13 +47,12 @@ export function TodayProjectionProvider({ control, reads, runner, children }: { 
   const [requested, setRequested] = useState<TodayProjectionControl>(null);
   const [published, setPublished] = useState<TodayProjectionPublication | null>(null);
   const effective = control !== undefined ? control : requested;
-  const Runner = useProjectionRunner(effective?.open === true, runner);
   // A publication belongs to the User who was signed in when it was made.
   const current = published?.owner === manager.userId ? published : null;
   return <TodayProjectionControlContext.Provider value={setRequested}>
     <TodayProjectionHostContext.Provider value={current?.host ?? null}>
       <TodayUnseenCountContext.Provider value={current?.unseen}>{children}</TodayUnseenCountContext.Provider>
     </TodayProjectionHostContext.Provider>
-    {Runner ? <Runner key={manager.userId} owner={manager.userId} enabled={effective !== null} open={effective?.open === true} reads={reads} publish={setPublished} /> : null}
+    <ProjectionRunner runner={runner} key={manager.userId} owner={manager.userId} enabled={effective !== null} open={effective?.open === true} reads={reads} publish={setPublished} />
   </TodayProjectionControlContext.Provider>;
 }

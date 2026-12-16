@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { MoreHorizontal } from "lucide-react";
@@ -29,9 +30,7 @@ export function RelationshipColorMenu({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    setHex(normalizeContactColor(currentColor) ?? "");
-  }, [currentColor]);
+  if (useInputsChanged(currentColor)) { setHex(normalizeContactColor(currentColor) ?? ""); }
 
   useEffect(() => {
     if (!open) return undefined;

@@ -12,7 +12,7 @@
     "build": "next build",
     "start": "next start",
     "check:feature-registry": "node scripts/check-feature-registry.mjs",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "desktop:build": "node scripts/run-with-env.mjs ALBARQUE_DATABASE=local -- next build",
     "desktop:start": "node scripts/run-with-env.mjs NODE_ENV=production -- electron .",

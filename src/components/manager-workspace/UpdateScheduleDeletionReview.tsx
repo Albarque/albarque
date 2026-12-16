@@ -1,4 +1,5 @@
 "use client";
+import { useClock } from "@/lib/use-render-inputs";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { Check, Clock3 } from "lucide-react";
@@ -22,6 +23,7 @@ export function UpdateScheduleDeletionReview({id,disabled,initialProposals,check
 }) {
   const locale = useLocale(), l = (en:string,zh:string,ja:string) => localizedCopy(locale,en,zh,ja);
   const { scheduleReview } = useProductTransport();
+  const now = useClock(60_000);
   const confirmationId = useId();
   const [saved,setSaved] = useState<Proposal[]>();
   const [selected,setSelected] = useState<string[]>([]);
@@ -173,7 +175,7 @@ export function UpdateScheduleDeletionReview({id,disabled,initialProposals,check
           const date = new Date(event.startsAt);
           const result = resultFor(item);
           const label = dateLabel(event.startsAt);
-          const past = Number.isFinite(date.getTime()) && date.getTime() < Date.now();
+          const past = Number.isFinite(date.getTime()) && date.getTime() < now;
           return <div className={styles.row} data-current={evidence?.occurrence.id === event.id || undefined} key={event.id}>
             <label className={styles.choice}>
               <input type="checkbox" aria-label={event.title+" · "+label} checked={selected.includes(event.id)}

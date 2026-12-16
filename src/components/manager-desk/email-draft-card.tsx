@@ -2,7 +2,7 @@
 import { emailDraftSignatureText } from "@/lib/manual-email-drafting-preferences";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { Check, MessageSquareText, RotateCcw, Send, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { DraftRecipientEditor, type DraftRecipientEditorHandle, type ReplyRecipientSource } from "@/components/email/draft-recipient-editor";
 import type { DraftRecipientUpdate } from "@/lib/email-draft-recipients";
@@ -45,7 +45,7 @@ export function EmailDraftCard({
   const recipientEditor = useRef<DraftRecipientEditorHandle>(null);
   const [editorBody, setEditorBody] = useState(draft.suggestedReply);
   const editorBodyRef = useRef(editorBody);
-  editorBodyRef.current = editorBody;
+  useLayoutEffect(() => { editorBodyRef.current = editorBody; });
   const acknowledgedBody = useRef(draft.suggestedReply);
   const editorId = useRef(draft.id);
   useEffect(() => {

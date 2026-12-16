@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { MessageCircle, X } from "lucide-react";
@@ -17,7 +18,7 @@ export function NoteConversation({ api, name, note, dirty, selection, onClose, o
   const [thread, setThread] = useState<NoteThread>();
   const [question, setQuestion] = useState("");
   const [scope, setScope] = useState(selection);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState<"changed" | "failed" | "duplicate">();
   const [refresh, setRefresh] = useState(0);
   const pending = useRef<AbortController | undefined>(undefined);
@@ -31,10 +32,12 @@ export function NoteConversation({ api, name, note, dirty, selection, onClose, o
   const blocked = !thread || busy || dirty || stale || error === "changed";
   const tooLong = (selected ?? note.bodyMd).length > NOTE_AI_MAX_TEXT;
 
-  useEffect(() => {
-    const controller = pending.current = new AbortController();
+  if (useInputsChanged(api, note.id, note.updatedAt, refresh)) {
     setBusy(true);
     setError(undefined);
+  }
+  useEffect(() => {
+    const controller = pending.current = new AbortController();
     void api.read(note.id, controller.signal).then(result => {
       if (!controller.signal.aborted) setThread(result);
     }).catch(() => { if (!controller.signal.aborted) setError("failed"); })
@@ -45,7 +48,7 @@ export function NoteConversation({ api, name, note, dirty, selection, onClose, o
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [latest]);
   useEffect(() => { composer.current?.focus(); }, []);
-  useEffect(() => { if (dirty) setScope(undefined); }, [dirty]);
+  if (useInputsChanged(dirty) && dirty) setScope(undefined);
 
   async function run(input?: NoteRequest) {
     if (!thread || pending.current || (input && blocked)) return;

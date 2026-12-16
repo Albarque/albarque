@@ -1,4 +1,5 @@
 "use client";
+import { useInputsChanged, useBrowserState } from "@/lib/use-render-inputs";
 import { RecurringPublicationLinks } from "./RecurringPublicationLinks";
 import { recurringFindingHref } from "@/lib/recurring-run-link";
 import { navigateClient } from "@/lib/client-navigation";
@@ -34,14 +35,14 @@ export function UpdatesHistoryView({ active = true }: { active?: boolean }) {
   const [state, setState] = useState<UpdatesState>();
   const [monitoringSaving, setMonitoringSaving] = useState(false), [monitoringError, setMonitoringError] = useState("");
   const saving = useRef(false), monitoringVersion = useRef(0);
-  const visitReadAt = useRef<string | undefined>(undefined);
+  const [visitReadAt, setVisitReadAt] = useState<string>();
   const [dismissedHealth, setDismissedHealth] = useState<string>();
   const [checking, setChecking] = useState(false), [checkFailed, setCheckFailed] = useState(false);
   const checkingRef = useRef(false), mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const health = state?.health && ["error", "paused", "unknown"].includes(state.health.state) ? state.health : undefined;
   const healthVersion = JSON.stringify(health);
-  useEffect(() => { if (healthVersion === undefined) setDismissedHealth(undefined); }, [healthVersion]);
+  if (healthVersion === undefined && dismissedHealth !== undefined) setDismissedHealth(undefined);
   async function toggleMonitoring() {
     if (!state?.available || saving.current) return;
     saving.current = true; monitoringVersion.current++; setMonitoringSaving(true); setMonitoringError("");
@@ -59,39 +60,48 @@ export function UpdatesHistoryView({ active = true }: { active?: boolean }) {
     catch { if (mounted.current) setCheckFailed(true); }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   }
-  const [error, setError] = useState(false), [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false), [loading, setLoading] = useState(active);
   const [selected, setSelected] = useState<ChatMessage>();
   const inFlight = useRef(false);
   const requestVersion = useRef(0);
   const openedLink = useRef<string | undefined>(undefined);
-  const load = useCallback(async (before?: string, signal?: AbortSignal) => {
+  const requestPage = useCallback((before?: string, signal?: AbortSignal) => {
     if (inFlight.current) return;
-    inFlight.current = true; const version = ++requestVersion.current; setLoading(true);
-    try {
-      const next = await (before ? updates.history(before, signal) : shareUpdatesHistory(manager.userId, "first-page", sharedSignal => updates.history(undefined, sharedSignal), signal));
+    inFlight.current = true; const version = ++requestVersion.current;
+    const pageRequest = before ? updates.history(before, signal) : shareUpdatesHistory(manager.userId, "first-page", sharedSignal => updates.history(undefined, sharedSignal), signal);
+    return pageRequest.then(next => {
       if (signal?.aborted || version !== requestVersion.current) return;
       if (!Array.isArray(next.messages)) throw new Error("Invalid Updates history response.");
-      visitReadAt.current ??= next.readAt;
+      setVisitReadAt(current => current ?? next.readAt);
       setPage(current => ({ ...next, messages: orderedUpdates([...new Map([...(current?.messages ?? []), ...next.messages].map(item => [item.id, item])).values()]).filter((message,index,all) => !message.updateThread || all.findIndex(item => item.updateThread?.rootId === message.updateThread?.rootId) === index),
         nextCursor: !before && current?.messages.length && current.messages.length > 50 ? current.nextCursor : next.nextCursor }));
       setError(false);
-    } catch { if (!signal?.aborted && version === requestVersion.current) setError(true); }
-    finally { if (version === requestVersion.current) { inFlight.current = false; if (!signal?.aborted) setLoading(false); } }
+    }).catch(() => { if (!signal?.aborted && version === requestVersion.current) setError(true); })
+      .finally(() => {
+        if (version === requestVersion.current) { inFlight.current = false; if (!signal?.aborted) setLoading(false); }
+      });
   }, [manager.userId, updates]);
+  function load(before?: string) {
+    if (inFlight.current) return;
+    setLoading(true);
+    void requestPage(before);
+  }
+  const invalidate = useCallback(() => { requestVersion.current++; }, []);
+  if (useInputsChanged(active, manager.userId)) { setLoading(active); }
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
-    void load(undefined, controller.signal);
+    void requestPage(undefined, controller.signal);
     const refreshState = () => {
       const version = monitoringVersion.current;
       if (saving.current) return;
       void shareUpdatesState(manager.userId, "state", () => updates.state(), controller.signal).then(next => { if (!controller.signal.aborted && version === monitoringVersion.current && !saving.current) setState(next); }).catch(() => {});
     };
     refreshState();
-    const refresh = () => { if (document.hidden) return; void load(undefined, controller.signal); refreshState(); };
+    const refresh = () => { if (document.hidden) return; void requestPage(undefined, controller.signal); refreshState(); };
     const unsubscribe = subscribeUpdatesRefresh(60_000, refresh);
-    return () => { controller.abort(); requestVersion.current++; inFlight.current = false; unsubscribe(); };
-  }, [active, load, manager.userId, updates]);
+    return () => { controller.abort(); invalidate(); inFlight.current = false; unsubscribe(); };
+  }, [active, requestPage, manager.userId, updates, invalidate]);
   const acknowledge = useCallback((id: string) => {
     void acknowledgeUpdateRead(updates, manager.userId, id).catch(() => setError(true));
   }, [updates, manager.userId]);
@@ -102,17 +112,28 @@ export function UpdatesHistoryView({ active = true }: { active?: boolean }) {
       navigateClient(href);
     } else setSelected(message);
   }, [acknowledge]);
+  const [linkedId] = useBrowserState<string | null>(null, () => new URLSearchParams(window.location.search).get("message"));
+  const linked = page?.messages.find(message => message.id === linkedId);
+  const [handledLink, setHandledLink] = useState<string>();
+  if (linked && linked.id !== handledLink) {
+    setHandledLink(linked.id);
+    if (!recurringFindingHref(linked)) setSelected(linked);
+  }
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("message");
+    const id = linkedId;
     if (!id || !page || openedLink.current === id) return;
     openedLink.current = id;
     const found = page.messages.find(message => message.id === id);
-    if (found) open(found);
-    else void updates.messageHistory(id)
+    if (found) {
+      const href = recurringFindingHref(found);
+      if (href) { acknowledge(found.id); navigateClient(href); }
+      return;
+    }
+    void updates.messageHistory(id)
       .then(result => { const target = result.messages.find(message => message.id === id) ?? result.messages.filter(isPublishedUpdate).at(-1); if (target) open(target); })
       .catch(() => setError(true));
-  }, [page, updates, open]);
-  const firstUnreadId = page?.messages.find(message => Date.parse(message.createdAt ?? "") > Date.parse(visitReadAt.current ?? page.readAt))?.id;
+  }, [page, updates, linkedId, acknowledge, open]);
+  const firstUnreadId = page?.messages.find(message => Date.parse(message.createdAt ?? "") > Date.parse(visitReadAt ?? page.readAt))?.id;
   return <main className="om-updates-history">
     <header className="om-updates-history-header"><div><h1><Sparkles size={20} aria-hidden />{t("updates.title")}</h1><p>{l(`Updates from ${manager.assistantName}`, `${manager.assistantName} 的动态`, `${manager.assistantName} からのアップデート`)}</p></div>
       <div><Link href="/today">{l("Back to Today", "返回今天", "今日に戻る")}</Link>

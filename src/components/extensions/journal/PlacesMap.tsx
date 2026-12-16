@@ -1,4 +1,6 @@
 "use client";
+import Image from "next/image";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { MapPin, Minus, Plus, X } from "lucide-react";
 import type { ResolvedBlock, JournalEntry } from "@/lib/server/extensions/runtime";
@@ -151,7 +153,7 @@ export function MapBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
 function SlippyMap({ pins, chosen, onChoose, popup, copy: c }: { pins: PlacePin[]; chosen: string | null; onChoose: (key: string | null) => void; popup: (pin: PlacePin) => React.ReactNode; copy: JournalCtx["copy"] }) {
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 800, height: 460 });
-  const [view, setView] = useState<{ zoom: number; x: number; y: number } | null>(null);
+  const [view, setView] = useState<{ zoom: number; x: number; y: number } | null>(() => fit(pins, size.width, size.height));
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const pinKeys = pins.map((p) => p.key).join("|");
 
@@ -165,8 +167,7 @@ function SlippyMap({ pins, chosen, onChoose, popup, copy: c }: { pins: PlacePin[
     return () => observer.disconnect();
   }, []);
   // A new set of pins (a filter, a lookup) fits the map to them again.
-  useEffect(() => { setView(fit(pins, size.width, size.height)); // eslint-disable-next-line react-hooks/exhaustive-deps -- refit when the pins change
-  }, [pinKeys, size.width, size.height]);
+  if (useInputsChanged(pinKeys, size.width, size.height)) { setView(fit(pins, size.width, size.height)); }
 
   const current = view ?? fit(pins, size.width, size.height);
   const zoomTo = (zoom: number, at?: { x: number; y: number }) => {
@@ -209,7 +210,7 @@ function SlippyMap({ pins, chosen, onChoose, popup, copy: c }: { pins: PlacePin[
     <div className={styles.map} ref={frame} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onWheel={(e) => { const r = frame.current!.getBoundingClientRect(); zoomTo(current.zoom + (e.deltaY < 0 ? 1 : -1), { x: e.clientX - r.left, y: e.clientY - r.top }); }}
       role="region" aria-label={c("Map of places", "地点地图", "場所の地図")}>
-      {tiles.map((t) => <img key={t.key} className={styles.mapTile} src={t.src} alt="" draggable={false} style={{ left: t.x, top: t.y }} />)}
+      {tiles.map((t) => <Image unoptimized width={256} height={256} key={t.key} className={styles.mapTile} src={t.src} alt="" draggable={false} style={{ left: t.x, top: t.y }} />)}
       {pins.map((p) => {
         const at = project(p.lat, p.lon, current.zoom);
         return (

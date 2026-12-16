@@ -14,7 +14,6 @@ export function useChatSessionWorkflow(core: WorkspaceCore) {
     if (core.hydrationRevision > 0 && core.workspace?.onboardingComplete) {
       void loadChatSessionState();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [core.hydrationRevision, core.workspace?.onboardingComplete]);
 
   async function persistContinuousChatSession(target: Workspace, saved: Workspace) {
