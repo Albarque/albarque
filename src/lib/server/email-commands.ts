@@ -12,6 +12,7 @@ import { EmailServiceConflictError, EmailServiceNotFoundError, GmailMirrorFailed
 import type { EmailMessageRow } from "./email-service-types";
 import { inboxScopedMessagesQuery, mapEmailMessageRow, mapInboxMessageRows, resolveAttachmentSearchMessageIds } from "./email-inbox-projection";
 import { inboxQueryFilters, type InboxQueryFilters } from "@/lib/inbox-query";
+import { mirrorsMailboxActions } from "@/lib/email-accounts";
 export async function applyEmailMessageCommand(
   userId: string,
   messageId: string,
@@ -507,7 +508,7 @@ export async function mirrorConversationCommand(
   for (const accountId of new Set(incoming.map(row => row.account_id))) {
     try {
       const account = await loadMailAccount(userId, accountId);
-      accounts.set(accountId, account.enabled !== false && Boolean(account.sync_actions) && account.transport !== "legacy_smtp");
+      accounts.set(accountId, mirrorsMailboxActions(account));
     } catch {
       accounts.set(accountId, false);
     }

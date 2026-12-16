@@ -1,4 +1,5 @@
-import { allDayGoogleEndDate, googleCalendarPayload, type CalendarSyncItem as Item } from "./google-calendar-payload";
+import { googleCalendarPayload, type CalendarSyncItem as Item } from "./google-calendar-payload";
+import { calendarSpanProblem, convertCalendarSpan } from "@/lib/calendar-time-span";
 import { readGoogleCalendarPages } from "./google-calendar-read";
 import { deleteLinkedGoogleCalendarEvent, GOOGLE_CALENDAR_EVENTS_URL, syncGoogleCalendarEvent } from "./google-calendar-sync";
 import { loadCalendarScheme } from "./calendar-scheme-store";
@@ -116,14 +117,15 @@ export async function updateImportedGoogleCalendarEvent(userId: string, id: stri
   if (changes.location !== undefined) patch.location = changes.location;
   if (changes.notes !== undefined) patch.description = changes.notes;
   if (changes.schedule) {
-    const { startsAt, endsAt } = changes.schedule;
-    const allDay = Boolean(event.start?.date);
-    if (!validScheduleDate(startsAt, allDay) || !validScheduleDate(endsAt, allDay)
-      || (allDay ? startsAt > endsAt : Date.parse(startsAt) >= Date.parse(endsAt))) {
+    // The editor sends an all-day event's last day, as a form shows it.
+    const schedule = { ...changes.schedule, allDay: Boolean(event.start?.date) };
+    if (!validScheduleDate(schedule.startsAt, schedule.allDay) || !validScheduleDate(schedule.endsAt, schedule.allDay)
+      || calendarSpanProblem(schedule, "google", "form")) {
       throw new GoogleCalendarEditError(400, "Enter a valid event date range.");
     }
-    patch.start = allDay ? { date: startsAt } : { dateTime: startsAt, timeZone: event.start?.timeZone };
-    patch.end = allDay ? { date: allDayGoogleEndDate(endsAt) } : { dateTime: endsAt, timeZone: event.end?.timeZone };
+    const { startsAt, endsAt } = convertCalendarSpan(schedule, "form", "google");
+    patch.start = schedule.allDay ? { date: startsAt } : { dateTime: startsAt, timeZone: event.start?.timeZone };
+    patch.end = schedule.allDay ? { date: endsAt } : { dateTime: endsAt, timeZone: event.end?.timeZone };
   }
   if (!Object.keys(patch).length) return;
   url.searchParams.set("sendUpdates", "none");

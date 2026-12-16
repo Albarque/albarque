@@ -1,5 +1,6 @@
 import { mailSyncFailureMetadata, mailSyncFailureReason, type MailSyncPhase } from "./mail-sync-diagnostics";
-import { accountSendReceipt, nativeSendId } from "@/lib/email-accounts";
+import { accountSendReceipt, mailCapabilities, nativeSendId, type MailCapabilities, type MailTransport } from "@/lib/email-accounts";
+import type { MailAdapterFactory } from "./mail-adapters";
 import { mailingListHeaders } from "./mailing-list-headers";
 import PostalMime from "postal-mime";
 import { originalRecipientHints } from "./mail-recipient-hints";
@@ -104,9 +105,9 @@ function addresses(
         : [],
   );
 }
-function isOutgoingMail(transport: string, role: string, item: MailItem) {
-  // IMAP flags can include custom keywords; only Gmail supplies a system SENT label.
-  return role === "sent" || (transport === "gmail_api" && item.flags.includes("SENT"));
+function isOutgoingMail(capabilities: MailCapabilities, role: string, item: MailItem) {
+  // IMAP flags can include custom keywords; only a mailbox kept in system labels supplies SENT.
+  return role === "sent" || (capabilities.stateFromLabels && item.flags.includes("SENT"));
 }
 export async function importAccountMail(
   account: StoredMailAccount,
@@ -161,16 +162,17 @@ export async function importAccountMail(
         };
       },
     );
-    const direction = isOutgoingMail(account.transport, role, item) ? "outgoing" : "incoming";
+    const capabilities = mailCapabilities(account.transport);
+    const direction = isOutgoingMail(capabilities, role, item) ? "outgoing" : "incoming";
     let key =
       account.legacy_connector_id && account.provider === "gmail"
         ? `gmail:${item.id}`
-        : `account:${account.id}:${(account.transport === "imap_smtp"
+        : `account:${account.id}:${(capabilities.folderScopedIds
             ? // Disambiguate byte-identical IMAP copies whose inferred direction differs by folder (e.g. Sent vs Archive).
               createHash("sha256").update(`${direction}:`).update(item.raw)
             : createHash("sha256").update(item.id)
           ).digest("hex")}`;
-    if (account.transport === "imap_smtp" && !(account.legacy_connector_id && account.provider === "gmail")) {
+    if (capabilities.folderScopedIds && !(account.legacy_connector_id && account.provider === "gmail")) {
       // Mail imported before the direction prefix used the raw-byte hash. Keep that key when a stored
       // copy with the same direction exists, so moved or re-validated messages are not imported twice.
       const legacyKey = `account:${account.id}:${createHash("sha256").update(item.raw).digest("hex")}`;
@@ -307,40 +309,41 @@ function accountWideFailure(error: unknown) {
   return error instanceof Error && error.message === "Mailbox batch commit rejected.";
 }
 /** Mail already stored that the provider says is no longer in its Inbox. */
-function leftProviderInbox(transport: string, role: string, item: MailItem) {
-  if (transport === "gmail_api") return item.removed === true || !item.flags.includes("INBOX");
+function leftProviderInbox(capabilities: MailCapabilities, role: string, item: MailItem) {
+  if (capabilities.stateFromLabels) return item.removed === true || !item.flags.includes("INBOX");
   return role === "inbox" && item.removed === true;
 }
 /**
  * Incoming mail found outside the provider's Inbox (archived, or filed in a folder or label) is
  * stored where it is instead of being sorted into Needs action as new mail. Sent mail is unchanged.
  */
-export function filedImportOptions(transport: string, role: string, item: MailItem) {
-  if (isOutgoingMail(transport, role, item)) return {};
+export function filedImportOptions(transport: MailTransport, role: string, item: MailItem) {
+  if (isOutgoingMail(mailCapabilities(transport), role, item)) return {};
   return syncImportPlacement(transport, role, item.flags) === "archived"
     ? { searchImport: { placement: "archived" as const, origin: "filed" as const } }
     : {};
 }
 /** Stored or new mail the provider has in its Inbox. */
-function inProviderInbox(transport: string, role: string, item: MailItem) {
-  if (transport === "gmail_api") return item.flags.includes("INBOX");
+function inProviderInbox(capabilities: MailCapabilities, role: string, item: MailItem) {
+  if (capabilities.stateFromLabels) return item.flags.includes("INBOX");
   return role === "inbox";
 }
-export async function syncMailAccount(userId: string, id: string) {
+export async function syncMailAccount(userId: string, id: string, createAdapter: MailAdapterFactory = createMailAdapter) {
   requireMailAccounts();
   const { account, leaseId } = await claimMailAccount(userId, id);
   const imapSignal = imapSyncSignal(account.transport);
-  let adapter: Awaited<ReturnType<typeof createMailAdapter>> | undefined;
+  let adapter: Awaited<ReturnType<MailAdapterFactory>> | undefined;
   let failure: unknown;
   let phase: MailSyncPhase = "authorization";
   try {
     requireMailAccounts(account.provider);
-    if (account.transport === "legacy_smtp")
+    if (!mailCapabilities(account.transport).sync)
       throw new MailAccountError(
         "Reconnect with OAuth for direct synchronization.",
         409,
       );
-    adapter = await createMailAdapter(account, account.email, imapSignal);
+    adapter = await createAdapter(account, account.email, imapSignal);
+    const capabilities = adapter.capabilities;
     const db = createSupabaseAdmin();
     // Changes made in Albarque while the account was busy go to the mailbox before it is read again.
     phase = "queued_actions";
@@ -403,7 +406,7 @@ export async function syncMailAccount(userId: string, id: string) {
     // The Inbox is read on every pass; the other folders take turns behind it.
     // Gmail reads all mail through one "all" folder. An IMAP "All Mail" folder (\All) is not the Inbox.
     const isInbox = (folder: { role: string }) =>
-      folder.role === "inbox" || (folder.role === "all" && account.transport === "gmail_api");
+      folder.role === "inbox" || (folder.role === "all" && capabilities.stateFromLabels);
     const plan = [
       ...(stored ?? []).filter(isInbox),
       ...(stored ?? []).filter((folder) => !isInbox(folder)).slice(0, 1),
@@ -457,11 +460,11 @@ export async function syncMailAccount(userId: string, id: string) {
               if (isInbox(folder) && (folder.role !== "all" || item.flags.includes("INBOX")))
                 arrived.push({ messageId, receivedAt: item.receivedAt });
             }
-            if (old && leftProviderInbox(account.transport, folder.role, item)) {
+            if (old && leftProviderInbox(capabilities, folder.role, item)) {
               leftInbox.push(messageId);
               if (item.flags.includes("TRASH")) placements.set(messageId, "trash");
               else if (item.flags.includes("SPAM")) placements.set(messageId, "spam");
-            } else if (!item.removed && inProviderInbox(account.transport, folder.role, item)) backInInbox.push(messageId);
+            } else if (!item.removed && inProviderInbox(capabilities, folder.role, item)) backInInbox.push(messageId);
           }
           phase = "batch_commit";
           const { error: commitError } = await db.rpc("om_commit_mail_batch", {

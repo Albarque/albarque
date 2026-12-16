@@ -4,6 +4,7 @@
  * Client-safe: no server-only imports. The server builds `EmailCalendarInviteView` from stored
  * `email_calendar_invites` rows; the card formats it in the reader's locale and time zone.
  */
+import { calendarDate, readCalendarSpan } from "./calendar-time-span";
 
 export type EmailCalendarInviteResponse = "accepted" | "tentative" | "declined" | "needs_action" | "delegated";
 export type EmailCalendarInviteView = {
@@ -149,19 +150,13 @@ export function parseInviteRecurrence(rrule: string | null | undefined): InviteR
   if (parts.has("UNTIL") && !until) return null;
   return { frequency, interval, weekdays, count, until };
 }
-/** The UTC date part of an all-day instant. */
-function allDayDate(iso: string) {
-  return iso.slice(0, 10);
-}
 /**
  * The inclusive last date of an all-day event. DTEND is exclusive; a missing or non-advancing end
  * means a one-day event.
  */
 export function allDayLastDate(startsAt: string, endsAt: string | null) {
-  const start = allDayDate(startsAt);
-  if (!endsAt) return start;
-  const last = new Date(Date.parse(`${allDayDate(endsAt)}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-  return last > start ? last : start;
+  const { startDate, lastDate } = readCalendarSpan({ startsAt, endsAt, allDay: true }, "invite");
+  return lastDate !== null && lastDate > startDate ? lastDate : startDate;
 }
 function dateAtNoonUtc(date: string) {
   return new Date(`${date}T12:00:00Z`);
@@ -175,7 +170,7 @@ export function formatInviteWhen(
   if (invite.allDay) {
     // All-day dates are calendar dates, not instants: format them in UTC so no zone shifts them.
     const format = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone: "UTC" });
-    const start = allDayDate(invite.startsAt);
+    const start = calendarDate(invite.startsAt);
     const last = allDayLastDate(invite.startsAt, invite.endsAt);
     return last === start ? format.format(dateAtNoonUtc(start)) : format.formatRange(dateAtNoonUtc(start), dateAtNoonUtc(last));
   }
