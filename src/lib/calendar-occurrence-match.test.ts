@@ -47,3 +47,39 @@ describe("grouping proposals for one occurrence", () => {
     expect(calendarProposalEventKey(packet("one", "invite-1"))).not.toBe(calendarProposalEventKey(packet("two", "invite-2")));
   });
 });
+
+describe("all-day occurrences across calendars", () => {
+  const holiday = { title: "Office closed", allDay: true };
+  const stored = { ...holiday, startsAt: "2026-12-20T12:00:00+00:00", endsAt: "2026-12-20T12:00:00+00:00" };
+  const google = { ...holiday, startsAt: "2026-12-20", endsAt: "2026-12-21" };
+
+  it.each([
+    ["a stored item (UTC noon, inclusive end)", stored],
+    ["a Google event (bare dates, exclusive end)", google],
+    ["a stored item with no end", { ...holiday, startsAt: "2026-12-20T12:00:00+00:00" }],
+  ])("matches a one-day proposal against %s", (_label, saved) => {
+    expect(calendarContainsOccurrence([saved], { ...holiday, startsAt: "2026-12-20", endsAt: "2026-12-20" })).toBe(true);
+    expect(calendarContainsOccurrence([saved], { ...holiday, startsAt: "2026-12-20T12:00:00.000Z", endsAt: "2026-12-20T12:00:00.000Z" })).toBe(true);
+    expect(calendarContainsOccurrence([saved], { ...holiday, startsAt: "2026-12-20" })).toBe(true);
+  });
+
+  it("matches an invitation's midnight, exclusive-end shape", () => {
+    expect(calendarContainsOccurrence([stored], { ...holiday, startsAt: "2026-12-20T00:00:00Z", endsAt: "2026-12-21T00:00:00Z" })).toBe(true);
+  });
+
+  it("matches a two-day span in each shape", () => {
+    const twoDays = { ...holiday, startsAt: "2026-12-20T12:00:00+00:00", endsAt: "2026-12-21T12:00:00+00:00" };
+    expect(calendarContainsOccurrence([{ ...holiday, startsAt: "2026-12-20", endsAt: "2026-12-22" }], twoDays)).toBe(true);
+    expect(calendarContainsOccurrence([twoDays], { ...holiday, startsAt: "2026-12-20", endsAt: "2026-12-21" })).toBe(true);
+  });
+
+  it("keeps different dates and lengths apart", () => {
+    expect(calendarContainsOccurrence([google], { ...holiday, startsAt: "2026-12-21", endsAt: "2026-12-21" })).toBe(false);
+    expect(calendarContainsOccurrence([stored], { ...holiday, startsAt: "2026-12-20T12:00:00Z", endsAt: "2026-12-21T12:00:00Z" })).toBe(false);
+  });
+
+  it("never matches an all-day proposal with a timed event on that day", () => {
+    expect(calendarContainsOccurrence([{ title: "Office closed", startsAt: "2026-12-20T00:00:00Z", endsAt: "2026-12-21T00:00:00Z" }],
+      { ...holiday, startsAt: "2026-12-20", endsAt: "2026-12-20" })).toBe(false);
+  });
+});
