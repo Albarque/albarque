@@ -1,4 +1,5 @@
 import type { NotificationRuleProposal } from "@/lib/email-types";
+import { isNotificationRuleSaved, notificationRuleGroups } from "@/lib/email-notification-rule";
 import { extractEmailAddress } from "./email-routing";
 import { githubNotificationPattern, matchesNotificationPattern, notificationPatternFor } from "./email-notification-pattern";
 import { listEmailTriageRuleSets } from "./email-triage-rules";
@@ -43,16 +44,8 @@ export async function readNotificationRuleProposal(
       .eq("user_id", message.user_id).eq("id", message.account_id).maybeSingle(),
   ]);
   if (!account.data?.email) return;
-  const groups: NotificationRuleProposal["groups"] = [{ conditions: [
-    { matchType: "account", matchValue: message.account_id },
-    { matchType: "exact_sender", matchValue: sender },
-    { matchType: "notification_pattern", matchValue: pattern.toLowerCase() },
-  ] }];
-  if (rules.some(rule => rule.groups.some(group =>
-    groups[0].conditions.every(condition => group.conditions.some(saved =>
-      !saved.negated && saved.matchType === condition.matchType && saved.matchValue === condition.matchValue
-    ))
-  ))) return;
+  const groups: NotificationRuleProposal["groups"] = notificationRuleGroups({ accountId: message.account_id, sender, pattern });
+  if (isNotificationRuleSaved(rules, groups[0])) return;
   return {
     mailbox: account.data.email,
     sender,
