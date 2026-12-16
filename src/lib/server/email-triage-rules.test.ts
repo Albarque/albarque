@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { decidePersonalTriageRulePlacement, mergePersonalTriageRuleCandidates, type PersonalTriageRuleInputs } from "./email-triage-rules";
-import type { EmailMessageTriageRow, EmailTriageRuleRow } from "./email-triage-types";
+import { notificationRuleGroups, notificationRuleTarget } from "@/lib/email-notification-rule";
+import { createEmailTriageRuleSet, decidePersonalTriageRulePlacement, mergePersonalTriageRuleCandidates, type PersonalTriageRuleInputs } from "./email-triage-rules";
+import type { EmailMessageTriageRow, EmailTriageRuleRow, SupabaseLike } from "./email-triage-types";
 
 const message: EmailMessageTriageRow = {
   id: "message",
@@ -186,5 +187,23 @@ describe("mergePersonalTriageRuleCandidates", () => {
       matched: true,
       placement: { queue: "fyi", matchedRuleId: "legacy1", ruleIds: [], ruleSetIds: ["set1"], evidence: { conflicts: [] } },
     });
+  });
+});
+
+describe("saving a notification rule", () => {
+  const groups = notificationRuleGroups({ accountId: "account", sender: "alerts@example.test", pattern: "Weekly build report" });
+  const unreachable = new Proxy({}, { get() { throw new Error("The database was reached."); } }) as SupabaseLike;
+
+  it.each([
+    { name: "Important", target: { kind: "workflow", view: "important" } as const },
+    { name: "a category", target: { kind: "category", labelId: "cat" } as const },
+  ])("refuses to route it to $name before writing anything", async ({ target }) => {
+    await expect(createEmailTriageRuleSet("user", { groups, target }, unreachable))
+      .rejects.toThrow("Notification rules require a specific mailbox, sender and pattern, and route to FYI.");
+  });
+
+  it("lets the FYI target through the notification check", async () => {
+    await expect(createEmailTriageRuleSet("user", { groups, target: notificationRuleTarget }, unreachable))
+      .rejects.toThrow("The database was reached.");
   });
 });

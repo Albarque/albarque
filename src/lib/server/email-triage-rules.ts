@@ -1254,14 +1254,10 @@ function mapEmailTriageRuleSetRow(
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
   };
 }
+import { isNotificationRule, isWellFormedNotificationRule } from "@/lib/email-notification-rule";
 function assertMailboxNotificationRule(groups: EmailTriageRuleConditionGroup[], target: EmailTriageRuleTarget) {
-  if (!groups.some(group => group.conditions.some(condition => condition.matchType === "notification_pattern"))) return;
-  if (target.kind !== "workflow" || target.view !== "fyi" || groups.some(group =>
-    !group.conditions.some(condition => condition.matchType === "notification_pattern" && !condition.negated) ||
-    !group.conditions.some(condition => condition.matchType === "account" && !condition.negated) ||
-    !group.conditions.some(condition => condition.matchType === "exact_sender" && !condition.negated) ||
-    group.conditions.some(condition => condition.matchType === "semantic_matches")
-  )) throw new Error("Notification rules require a specific mailbox, sender and pattern, and route to FYI.");
+  if (isNotificationRule(groups) && !isWellFormedNotificationRule(groups, target))
+    throw new Error("Notification rules require a specific mailbox, sender and pattern, and route to FYI.");
 }
 export function normalizeEmailTriageRuleGroups(
   groups: EmailTriageRuleConditionGroup[],
