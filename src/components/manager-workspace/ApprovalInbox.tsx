@@ -203,7 +203,7 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
       const params = new URLSearchParams({ view, search, type, cursor, destination });
       const next = await approvalsApi.listApprovals({ view, search, type, cursor, destination });
       if (sequence.current !== seq) return;
-      if (!next.counts || !Array.isArray(next.items)) new Error(localizedCopy(locale, "Could not load suggestions. Please retry.", "无法加载建议，请重试。", "提案を読み込めませんでした。もう一度お試しください。"));
+      if (!next.counts || !Array.isArray(next.items)) throw new Error(localizedCopy(locale, "Could not load suggestions. Please retry.", "无法加载建议，请重试。", "提案を読み込めませんでした。もう一度お試しください。"));
       if (Number(cursor) > 0 && Number(cursor) >= next.total) {
         setCursor(String(Math.max(0, Math.floor((next.total - 1) / 30) * 30)));
         return;

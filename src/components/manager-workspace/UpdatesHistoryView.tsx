@@ -1,8 +1,9 @@
 "use client";
-import { useInputsChanged, useBrowserState } from "@/lib/use-render-inputs";
+import { useInputsChanged } from "@/lib/use-render-inputs";
 import { RecurringPublicationLinks } from "./RecurringPublicationLinks";
 import { recurringFindingHref } from "@/lib/recurring-run-link";
-import { navigateClient } from "@/lib/client-navigation";
+import { useSearchParams } from "next/navigation";
+import { navigateClient, useClientSearchParams } from "@/lib/client-navigation";
 import { acknowledgeUpdateRead } from "@/lib/update-read-receipts";
 import { shareUpdatesHistory, shareUpdatesState, subscribeUpdatesRefresh } from "@/lib/updates-refresh";
 import "./updates-highlight.css";
@@ -112,7 +113,7 @@ export function UpdatesHistoryView({ active = true }: { active?: boolean }) {
       navigateClient(href);
     } else setSelected(message);
   }, [acknowledge]);
-  const [linkedId] = useBrowserState<string | null>(null, () => new URLSearchParams(window.location.search).get("message"));
+  const linkedId = useClientSearchParams(useSearchParams()).get("message");
   const linked = page?.messages.find(message => message.id === linkedId);
   const [handledLink, setHandledLink] = useState<string>();
   if (linked && linked.id !== handledLink) {
