@@ -528,15 +528,19 @@ export function CalendarEventEditor({
   const t = useTranslations("route.calendar.editor");
   const tCalendar = useTranslations("route.calendar");
   const [selectedType, setSelectedType] = useState("");
-  const typeLabel = localizedCopy(useLocale(), "Event type", "日程类型", "イベントタイプ");
-  const automaticColor = localizedCopy(useLocale(), "Automatic (use color scheme)", "自动（使用配色方案）", "自動（カラースキームを使用）");
+  const locale = useLocale();
+  const typeLabel = localizedCopy(locale, "Event type", "日程类型", "イベントタイプ");
+  const automaticColor = localizedCopy(locale, "Automatic (use color scheme)", "自动（使用配色方案）", "自動（カラースキームを使用）");
   const fallbackStart = new Date();
   fallbackStart.setMinutes(0, 0, 0);
   fallbackStart.setHours(Math.max(9, fallbackStart.getHours()));
   const start = localDateTimeParts(value.startsAt, fallbackStart, value.allDay);
   const end = value.endsAt ? localDateTimeParts(value.endsAt, fallbackStart, value.allDay) : { date: "", time: "" };
-  const invalidRange = !validCalendarRange(value.startsAt || fallbackStart.toISOString(), value.endsAt, value.allDay);
-  const rangeMessage = localizedCopy(useLocale(), "The end must follow the start. All-day events can end on the same day.", "结束时间必须晚于开始时间。全天日程可以在当天结束。", "終了は開始より後にしてください。終日予定は同日でも構いません。");
+  const missingGoogleEnd = googleEvent && !value.endsAt;
+  const invalidRange = missingGoogleEnd || !validCalendarRange(value.startsAt || fallbackStart.toISOString(), value.endsAt, value.allDay);
+  const rangeMessage = missingGoogleEnd
+    ? localizedCopy(locale, "Google Calendar requires an end for this event.", "Google 日历日程必须填写结束时间。", "Google カレンダーの予定には終了日時が必要です。")
+    : localizedCopy(locale, "The end must follow the start. All-day events can end on the same day.", "结束时间必须晚于开始时间。全天日程可以在当天结束。", "終了は開始より後にしてください。終日予定は同日でも構いません。");
 
   function setDateTime(field: "startsAt" | "endsAt", date: string, time: string) {
     if (field === "endsAt" && (!date || (!time && !value.allDay))) {

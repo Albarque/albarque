@@ -227,7 +227,7 @@
   },
   {
     "id": "calendar-events",
-    "coverage": ["Validate optional, overnight and all-day event ranges"],
+    "coverage": ["Validate optional local ends, required Google ends, overnight and all-day event ranges"],
     "status": "active",
     "route": "/calendar",
     "availability": "all",

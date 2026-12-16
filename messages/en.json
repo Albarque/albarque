@@ -3492,7 +3492,7 @@
       },
       "calendar-events": {
         "title": "Manage calendar events",
-        "body": "Select a date and open an event to inspect or edit its details. If removing an event, verify the event and calendar in the confirmation before continuing. For an event created from a note, choose Open source note to return to it. An end is optional. For timed events it must be later than the start. Use the next date for an overnight event. All-day events can start and end on the same date."
+        "body": "Select a date and open an event to inspect or edit its details. If removing an event, verify the event and calendar in the confirmation before continuing. For an event created from a note, choose Open source note to return to it. An end is optional for local events and required when editing a Google Calendar event. For timed events it must be later than the start. Use the next date for an overnight event. All-day events can start and end on the same date."
       },
       "calendar-connector": {
         "title": "Connect an external calendar",
