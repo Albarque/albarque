@@ -1,5 +1,5 @@
 import { headerId } from "@/lib/email-conversation";
-import { automatedSenderAddress, emailSenderKind, roleSenderAddress, senderFieldsFromRow } from "@/lib/manual-email-sender-kind";
+import { automatedSenderAddress, emailSenderKind, roleSenderAddress, senderFieldsFromRow } from "@/lib/email-sender-kind";
 import { extractEmailAddress } from "./email-routing";
 import type { EmailMessageRow } from "./email-service-types";
 /**

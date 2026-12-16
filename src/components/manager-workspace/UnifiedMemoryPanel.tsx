@@ -1,7 +1,7 @@
 "use client";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { memoryTimingFor } from "@/lib/memory-retention";
-import { memoryRecallDate } from "@/lib/manual-memory-recall-ranking";
+import { memoryRecallDate } from "@/lib/memory-recall-ranking";
 import { MemoryTopicActions } from "./MemoryTopicActions";
 import { startBackoffPolling } from "@/lib/visible-polling";
 import { notifyContextualReviewChanged, contextualReviewChangedEvent } from "@/lib/contextual-review-events";

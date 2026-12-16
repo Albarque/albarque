@@ -1,4 +1,4 @@
-import { normalizePersonalProfile } from "./manual-personal-profile";
+import { normalizePersonalProfile } from "./personal-profile";
 import { workspaceStorageKeyForUser } from "./auth";
 import type { BootstrapAnswers, BootstrapStep, CreatorGoal, RevenueModel, Workspace } from "./types";
 export const workspaceStorageKey = "albarque.workspace.v1";

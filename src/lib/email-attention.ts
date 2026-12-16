@@ -1,6 +1,6 @@
 import { isSnoozed } from "./snooze";
 import { isRoutineScheduledBillingText } from "./billing-notice";
-import { emailSenderKind } from "./manual-email-sender-kind";
+import { emailSenderKind } from "./email-sender-kind";
 import type { InboxMessageListItem } from "./types";
 const DAY = 86_400_000;
 /** How long an unresolved request keeps its Today row, so the feed drains without the User clearing it. */

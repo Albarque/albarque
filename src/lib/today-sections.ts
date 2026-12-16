@@ -1,6 +1,6 @@
 import { actionsForUpdate, type SharedUpdateAction } from "./shared-update-actions";
 import type { ChatMessage, InboxMessageListItem, WorkspaceTask } from "./types";
-import { routineUpdateNotice, updateDueToday } from "./manual-updates-importance";
+import { routineUpdateNotice, updateDueToday } from "./updates-importance";
 import { localDateKey } from "./today-model";
 import { orderedUpdates } from "./update-message";
 const comparable = (text: string) => text.normalize("NFKC").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim().toLocaleLowerCase();

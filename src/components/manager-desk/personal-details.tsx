@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { mbtiTypes, normalizePersonalProfile, westernZodiac } from "@/lib/manual-personal-profile";
+import { mbtiTypes, normalizePersonalProfile, westernZodiac } from "@/lib/personal-profile";
 import type { PersonalProfile } from "@/lib/types";
 export function PersonalDetailsFields({ value, onChange }: {
     value?: PersonalProfile;

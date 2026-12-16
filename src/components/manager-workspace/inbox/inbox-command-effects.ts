@@ -1,4 +1,4 @@
-import { appendEmailDraftSignature } from "@/lib/manual-email-drafting-preferences";
+import { appendEmailDraftSignature } from "@/lib/email-drafting-preferences";
 import type { EmailLabelWithCounts, EmailThreadItem, InboxMessageDetail, InboxMessageListItem, InboxViewCounts, MailStatus } from "@/lib/types";
 import { emptyInboxCounts, type InboxPage } from "../inbox-cache";
 import { getMessageTriage, inboxMessageDrafts } from "./inbox-fallback-projection";

@@ -1,5 +1,5 @@
 import type { ReviewPacketSummary, Workspace } from "./types";
-import { memoryRecallDate } from "./manual-memory-recall-ranking";
+import { memoryRecallDate } from "./memory-recall-ranking";
 // Only objects with owner-scoped evidence links. An extension must support
 // persistent source identity before it can participate.
 export const linkKinds = {

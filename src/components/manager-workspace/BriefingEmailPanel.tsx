@@ -7,7 +7,7 @@ import { useLocale } from "next-intl";
 import { X } from "lucide-react";
 import { useManagerWorkspace } from "./ManagerWorkspaceProvider";
 import { EmailMessageCard } from "./inbox/email-message-card";
-import { normalizeEmailDraftingPreferences, normalizeEmailDraftSignature } from "@/lib/manual-email-drafting-preferences";
+import { normalizeEmailDraftingPreferences, normalizeEmailDraftSignature } from "@/lib/email-drafting-preferences";
 import { useMailAccounts } from "@/components/email/use-mail-accounts";
 import { mergeAccountDraftingPreferences } from "@/lib/email-account-preferences";
 import { writeClientResource } from "@/lib/client-resource-cache";

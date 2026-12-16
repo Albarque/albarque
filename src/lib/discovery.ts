@@ -1,4 +1,4 @@
-import type { UpdateSourceType } from "./manual-updates-policy";
+import type { UpdateSourceType } from "./updates-policy";
 import type { Localized } from "./extensions/manifest";
 export type DiscoverySource = UpdateSourceType | "file" | `extension:${string}` | `feature:${string}`;
 export type DiscoveryOption = { source: DiscoverySource; name?: Localized; creations?: false };

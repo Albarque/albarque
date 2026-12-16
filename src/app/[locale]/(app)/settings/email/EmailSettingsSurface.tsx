@@ -16,7 +16,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Route } from "next";
 import { useEffectEvent, useCallback, Suspense, useEffect, useId, useMemo, useState } from "react";
 import type { EmailDraftingFontFamily, EmailDraftingPreferences, EmailDraftingTone, EmailProvider } from "@/lib/types";
-import { EMAIL_DRAFTING_FONT_FAMILIES, EMAIL_DRAFTING_TONES, MAX_EMAIL_SIGNATURE_LENGTH, emailDraftSignatureText, emailDraftingFontLabel, emailDraftingToneLabel, normalizeEmailDraftingPreferences, resolveReplyStyle } from "@/lib/manual-email-drafting-preferences";
+import { EMAIL_DRAFTING_FONT_FAMILIES, EMAIL_DRAFTING_TONES, MAX_EMAIL_SIGNATURE_LENGTH, emailDraftSignatureText, emailDraftingFontLabel, emailDraftingToneLabel, normalizeEmailDraftingPreferences, resolveReplyStyle } from "@/lib/email-drafting-preferences";
 import { useManagerWorkspace } from "@/components/manager-workspace/ManagerWorkspaceProvider";
 import { CategoryManager } from "@/components/email/CategoryManager";
 import { SavedRepliesSettingsCard } from "@/components/email/SavedRepliesSettingsCard";

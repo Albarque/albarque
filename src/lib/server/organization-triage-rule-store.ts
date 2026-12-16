@@ -1,4 +1,4 @@
-import { patchForMailStatus } from "@/lib/manual-triage-decision";
+import { patchForMailStatus } from "@/lib/triage-decision";
 import type { EmailTriagePriority, EmailTriageRuleMatchType } from "@/lib/types";
 import { createSupabaseAdmin } from "./supabase-admin";
 import { organizationRuleMatchesMessage, organizationRuleProtectionReason } from "./organization-triage-rules";

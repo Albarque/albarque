@@ -1,5 +1,5 @@
 import type { PendingEmailDraft } from "./types";
-import { appendEmailDraftSignature } from "./manual-email-drafting-preferences";
+import { appendEmailDraftSignature } from "./email-drafting-preferences";
 export type ChatEmailFields = { to: string; cc: string; bcc: string; subject: string; body: string };
 export function parseChatEmail(text: string): ChatEmailFields {
   const fields: ChatEmailFields = { to: "", cc: "", bcc: "", subject: "", body: "" };

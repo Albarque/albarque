@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocale } from "next-intl";
 import type { Outcome } from "@/lib/api/outcome";
 import type { MailAccount } from "@/lib/email-accounts";
-import { DEFAULT_RECENT_TRIAGE_DAYS, isRecentTriageInProgress, type RecentTriageDays, type RecentTriageStatus } from "@/lib/manual-email-recent-triage";
+import { DEFAULT_RECENT_TRIAGE_DAYS, isRecentTriageInProgress, type RecentTriageDays, type RecentTriageStatus } from "@/lib/email-recent-triage";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { startBackoffPolling } from "@/lib/visible-polling";
 import { MailboxHelp } from "./AccountHelp";

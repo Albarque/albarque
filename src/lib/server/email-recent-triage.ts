@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdmin } from "./supabase-admin";
 import { recordProductEvent } from "./product-activity";
-import { RECENT_TRIAGE_DAYS, type RecentTriageDays } from "@/lib/manual-email-recent-triage";
+import { RECENT_TRIAGE_DAYS, type RecentTriageDays } from "@/lib/email-recent-triage";
 type Db = Pick<SupabaseClient, "rpc">;
 export type RecentTriageRequestOutcome = "accepted" | "request_limit" | "not_allowed" | "nothing_to_sort" | "invalid_window";
 /** 0 means "don't sort older mail". Anything else is rejected rather than guessed. */

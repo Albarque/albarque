@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { CalendarPlus } from "lucide-react";
 import { localizedCopy } from "@/lib/preferences";
-import { calendarReviewFallbackMs } from "@/lib/manual-calendar-review-reply";
+import { calendarReviewFallbackMs } from "@/lib/calendar-review-reply";
 import { zonedDateTimeISO } from "@/lib/proactive-actions";
 import type { CalendarGapSuggestion } from "@/lib/server/calendar-gap-evidence";
 import { useManagerWorkspace } from "./ManagerWorkspaceProvider";

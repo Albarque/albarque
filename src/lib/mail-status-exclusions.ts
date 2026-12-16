@@ -1,5 +1,5 @@
 import type { ExcludableMailStatus } from "./email-types";
-import { mailStatusFor, type EmailTriageDisposition, type EmailTriageQueue, type MailStatus } from "./manual-triage-decision";
+import { mailStatusFor, type EmailTriageDisposition, type EmailTriageQueue, type MailStatus } from "./triage-decision";
 /**
  * "Never put in" rules keep mail out of a Mail status. When triage (AI or the
  * no-AI fallback) would place a message in an excluded status, it moves to the

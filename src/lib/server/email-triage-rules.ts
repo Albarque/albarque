@@ -1,6 +1,6 @@
 import { matchingSemanticRuleGroups, hasSemanticRuleGroups, assertSemanticRuleTarget } from "./email-semantic-workflow-rules";
 import type { EmailLabelSummary, EmailTriageRuleAction, EmailTriageRuleCondition, EmailTriageRuleConditionGroup, EmailTriageRuleMatchType, EmailTriageRuleSet, EmailTriageRuleSummary, EmailTriageRuleTarget, EmailTriageDisposition, EmailTriagePatch, EmailTriagePriority, EmailTriageQueue, EmailTriageUserLockedField, ExcludableMailStatus, MailStatus } from "@/lib/types";
-import { patchForMailStatus } from "@/lib/manual-triage-decision";
+import { patchForMailStatus } from "@/lib/triage-decision";
 import { isExcludableMailStatus } from "@/lib/mail-status-exclusions";
 import { createSupabaseAdmin } from "./supabase-admin";
 import type { SupabaseLike, EmailTriageRuleRow, EmailTriageRuleSetRow, EmailTriageRuleWriteInput, EmailMessageTriageRow, EmailTriageRuleRecentPreview, EmailTriageRulePreviewRun, EmailTriageRulePreviewRunRow, EmailTriageRuleJobRow } from "./email-triage-types";

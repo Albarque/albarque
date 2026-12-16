@@ -1,10 +1,10 @@
 import type { EmailConversationPage, EmailThreadItem } from "@/lib/types";
-import { defaultUpdatesPreferences, parseUpdatesPreferences } from "@/lib/manual-updates-policy";
+import { defaultUpdatesPreferences, parseUpdatesPreferences } from "@/lib/updates-policy";
 import { emailPeople, headerId } from "@/lib/email-conversation";
 import { isDegradedAttachmentFilename, resolveAttachmentFilename, uniqueEmailAttachments } from "@/lib/email-attachments";
 import { normalizeFullEmailBody } from "@/lib/email-body-text";
 import { latestEmailText } from "@/lib/email-latest-text";
-import { classifyEmailBroadcast } from "./manual-email-triage-classification";
+import { classifyEmailBroadcast } from "./email-triage-classification";
 import { messageRowToInboundEmailEvent } from "./email-triage-message";
 import { sanitizeEmailHtmlBody } from "@/lib/email-html-sanitizer";
 import { extractEmailAddress } from "./email-routing";

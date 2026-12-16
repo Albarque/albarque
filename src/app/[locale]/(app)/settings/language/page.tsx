@@ -6,7 +6,7 @@ import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { usePreferences } from "@/lib/hooks/usePreferences";
 import type { LocalePreference } from "@/lib/preferences";
-import type { UpdatesPreferences } from "@/lib/manual-updates-policy";
+import type { UpdatesPreferences } from "@/lib/updates-policy";
 import { useManagerWorkspace } from "@/components/manager-workspace/ManagerWorkspaceProvider";
 const OPTIONS: { value: LocalePreference; key: "auto" | "en" | "zhCN" | "ja" }[] = [
   { value: "auto", key: "auto" },

@@ -1,7 +1,7 @@
 import { matchesExistingCalendarItem } from "./manual-calendar-proposal-admission";
 export { matchesExistingCalendarItem } from "./manual-calendar-proposal-admission";
 import type { ProposedWorkspaceMutation } from "@/lib/types";
-import { parseUpdatesPreferences } from "@/lib/manual-updates-policy";
+import { parseUpdatesPreferences } from "@/lib/updates-policy";
 import type { SupabaseLike } from "./email-work-job-queue";
 import { listPrimaryCalendarOccurrences } from "./updates-calendar-context";
 const day = 86400000;

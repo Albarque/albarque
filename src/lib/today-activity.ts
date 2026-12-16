@@ -3,12 +3,12 @@ import type { ChatMessage, InboxMessageListItem, ReviewPacketSummary } from "./t
 import { actionsForUpdate, type SharedUpdateAction } from "./shared-update-actions";
 import { scheduleRiskStillSupported } from "./updates-schedule";
 import { calendarBlocksTime } from "./calendar-time-meaning";
-import { routineUpdateNotice, updateDueToday } from "./manual-updates-importance";
-import { calendarTitle, sameProposedOccurrence } from "./manual-updates-calendar-revision";
-import { sameBookedTravelOccurrence } from "./manual-booked-travel-occurrence";
-import type { CalendarComparison } from "./manual-calendar-consistency";
+import { routineUpdateNotice, updateDueToday } from "./updates-importance";
+import { calendarTitle, sameProposedOccurrence } from "./updates-calendar-revision";
+import { sameBookedTravelOccurrence } from "./booked-travel-occurrence";
+import type { CalendarComparison } from "./calendar-consistency";
 import { eventAlreadyPassed as eventPassed, expiredOneTimeWindow as expiredOneTime, type RequestExpiryInput } from "./request-expiry";
-import { automatedSenderAddress, senderEarnsToday } from "./manual-email-sender-kind";
+import { automatedSenderAddress, senderEarnsToday } from "./email-sender-kind";
 import { routineScheduledBilling } from "./email-attention";
 export const todayActionKinds = ["all", "reply", "proposal", "conflict", "task"] as const;
 export type TodayActionKind = Exclude<typeof todayActionKinds[number], "all">;

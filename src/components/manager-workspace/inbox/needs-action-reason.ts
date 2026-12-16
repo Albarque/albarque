@@ -1,5 +1,5 @@
 import type { InboxMessageListItem } from "@/lib/types";
-import { mailStatusFor } from "@/lib/manual-triage-decision";
+import { mailStatusFor } from "@/lib/triage-decision";
 /** Why a conversation is in Needs action: a reply is owed, or there is a task to do. */
 export type NeedsActionReason =
   | { kind: "reply" }

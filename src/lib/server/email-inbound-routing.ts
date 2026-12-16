@@ -8,7 +8,7 @@ import { MAX_INBOUND_ATTACHMENTS, decodeMimeAttachmentHeaderFilename, isDegraded
 import type { EmailAttachmentSummary, InboundEmailEvent } from "@/lib/types";
 import { extractEmailAddress } from "./email-routing";
 import { createSupabaseAdmin } from "./supabase-admin";
-import { fallbackEmailTriageV2 } from "./manual-email-triage-classification";
+import { fallbackEmailTriageV2 } from "./email-triage-classification";
 import { deterministicAutoCategoryLabelIds } from "./email-triage-label-policy";
 import { ensureDefaultEmailLabels, getEmailLabelIdsForSlugs, hydrateEmailLabelsForMessages, listEmailLabels } from "./email-triage-label-store";
 import { settleEmailTriage, triageInsertFields, writeEmailTriage } from "./email-triage-settlement";

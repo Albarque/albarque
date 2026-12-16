@@ -3,7 +3,7 @@ import { createSupabaseAdmin } from "./supabase-admin";
 import { decryptSecret, encryptSecret } from "./secret-crypto";
 import { credentialsReadOnly, mailAccountReadOnly } from "./mail-account-access";
 import { mailCapabilities, MAIL_PROVIDERS, type MailProviderAvailability, MAIL_ACCOUNT_FIELDS, isMailProvider, type MailAccount, type MailProvider } from "@/lib/email-accounts";
-import type { RecentTriageDays } from "@/lib/manual-email-recent-triage";
+import type { RecentTriageDays } from "@/lib/email-recent-triage";
 import type { MailSyncFailureReason } from "@/lib/mail-account-health";
 import { requestRecentMailTriageAfterConnect } from "./email-recent-triage";
 import { recordProductEvent } from "./product-activity";

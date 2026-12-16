@@ -7,7 +7,7 @@ import { localizedCopy } from "@/lib/preferences";
 import { DEFAULT_GOOGLE_EVENT_COLORS, validGoogleColor } from "@/lib/google-calendar-colors";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { announceCalendarReviewDecision, announceCalendarReviewResolution, type CalendarReview as Review, type ColorDecision } from "@/lib/calendar-review-client";
-import type { CalendarComparison } from "@/lib/manual-calendar-consistency";
+import type { CalendarComparison } from "@/lib/calendar-consistency";
 import type { ChatMessage } from "@/lib/types";
 type Entry = { id: string; preview?: CalendarComparison; review?: Review; error?: boolean; result?: string };
 const paletteColor = (id?: string) => DEFAULT_GOOGLE_EVENT_COLORS.find(color => color.id === id)?.background;

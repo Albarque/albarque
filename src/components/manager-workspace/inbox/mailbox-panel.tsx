@@ -33,7 +33,7 @@ import { Banner } from "@/components/primitives/Banner";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
 import { useOptionalToast } from "@/components/primitives/Toast";
 import { NestedBackButton } from "@/components/primitives/NestedBack";
-import { appendEmailDraftSignature, normalizeEmailDraftingPreferences, normalizeEmailDraftSignature, resolveReplyStyle } from "@/lib/manual-email-drafting-preferences";
+import { appendEmailDraftSignature, normalizeEmailDraftingPreferences, normalizeEmailDraftSignature, resolveReplyStyle } from "@/lib/email-drafting-preferences";
 import type { EmailDraftSignature, PendingEmailDraft } from "@/lib/types";
 import { useManagerWorkspace } from "../ManagerWorkspaceProvider";
 import { toComposeRecipients, RecipientInput, SentMessageDetail } from "./compose";

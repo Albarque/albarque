@@ -4,7 +4,7 @@ import { extractEmailAddress } from "./email-routing";
 import type { EmailMessageRow } from "./email-service-types";
 import type { createSupabaseAdmin } from "./supabase-admin";
 import type { InboxMessageListItem } from "@/lib/types";
-import { mailStatusFor } from "@/lib/manual-triage-decision";
+import { mailStatusFor } from "@/lib/triage-decision";
 /** Receiving account and recipient headers differ between copies of the same delivery. */
 export function emailDeliveryKey<T extends Pick<EmailMessageRow, "message_id" | "text_body" | "html_body" | "account_id" | "attachment_summaries" | "user_id" | "sender" | "subject">>(row: T) {
   const messageId = row.message_id?.trim().replace(/^<|>$/g, "");

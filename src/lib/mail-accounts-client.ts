@@ -1,7 +1,7 @@
 import { jsonRequest, requestOutcome, type Outcome } from "./api/outcome";
 import type { MailAccount, MailProvider, MailProviderAvailability } from "./email-accounts";
 import type { MailSenderGroup } from "./email-senders";
-import type { RecentTriageDays, RecentTriageStatus } from "./manual-email-recent-triage";
+import type { RecentTriageDays, RecentTriageStatus } from "./email-recent-triage";
 /**
  * The client's side of the mail account routes (`/api/email/accounts/...`): list and change the
  * connected mailboxes, connect one, finish an Outlook address check, sync, read the sender groups and

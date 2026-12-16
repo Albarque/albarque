@@ -1,7 +1,7 @@
 import type { Workspace } from "./types";
 import { DEFAULT_ONBOARDING_TODOS } from "./onboarding-defaults";
 import { defaultEmailConnectors } from "./email-connector-defaults";
-import { DEFAULT_EMAIL_DRAFTING_PREFERENCES } from "./manual-email-drafting-preferences";
+import { DEFAULT_EMAIL_DRAFTING_PREFERENCES } from "./email-drafting-preferences";
 const now = "2026-05-24T00:00:00.000Z";
 export const initialWorkspace: Workspace = {
   onboardingComplete: false,

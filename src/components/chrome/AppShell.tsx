@@ -20,7 +20,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { localizedCopy } from "@/lib/preferences";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { OnboardingChecklist } from "@/components/onboarding-checklist";
-import { isVisiblePersonalMemory } from "@/lib/manual-personal-memory-policy";
+import { isVisiblePersonalMemory } from "@/lib/personal-memory-policy";
 import { WebUpdateBanner } from "./WebUpdateBanner";
 import { DesktopUpdateNotice } from "./DesktopUpdateNotice";
 import { ReleaseNotesSheet } from "./ReleaseNotesSheet";

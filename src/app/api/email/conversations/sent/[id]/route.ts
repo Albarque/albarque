@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withRouteAuth } from "@/lib/server/route-envelope";
 import { createSupabaseAdmin } from "@/lib/server/supabase-admin";
-import { buildEmailTriageFromRow } from "@/lib/server/manual-email-triage-classification";
+import { buildEmailTriageFromRow } from "@/lib/server/email-triage-classification";
 import type { EmailMessageTriageRow } from "@/lib/server/email-triage-types";
 export const runtime = "nodejs";
 export const GET = withRouteAuth(async (user, _request, context: { params: Promise<{ id: string }> }) => {

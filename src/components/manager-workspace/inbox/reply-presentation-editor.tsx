@@ -3,7 +3,7 @@ import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useState } from "react";
 import type { PendingEmailDraft } from "@/lib/types";
-import { emailDraftSignatureText, MAX_EMAIL_SIGNATURE_LENGTH, normalizeEmailDraftingPreferences, resolveReplyStyle } from "@/lib/manual-email-drafting-preferences";
+import { emailDraftSignatureText, MAX_EMAIL_SIGNATURE_LENGTH, normalizeEmailDraftingPreferences, resolveReplyStyle } from "@/lib/email-drafting-preferences";
 import { detectEmailLanguage } from "@/lib/email-language";
 import { isReplySalutation, prepareReplyPresentation, renderReplyPresentation, replyGreeting, normalizeReplyGreeting } from "@/lib/email-reply-presentation";
 import { useManagerWorkspace } from "../ManagerWorkspaceProvider";

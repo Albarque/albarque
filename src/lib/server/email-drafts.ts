@@ -15,7 +15,7 @@ import { normalizeFullEmailBody } from "@/lib/email-body-text";
 import { joinForwardDraft, splitForwardDraft } from "@/lib/email-forward-draft-body";
 import { renderBasicEmailFormatting } from "@/lib/email-basic-format";
 import { sanitizeEmailHtmlBody } from "@/lib/email-html-sanitizer";
-import { appendEmailDraftSignature, greetingTemplateForLanguage, normalizeEmailDraftSignature, normalizeEmailDraftingPreferences, renderEmailReplyHtml, sanitizeDraftReplyBody } from "@/lib/manual-email-drafting-preferences";
+import { appendEmailDraftSignature, greetingTemplateForLanguage, normalizeEmailDraftSignature, normalizeEmailDraftingPreferences, renderEmailReplyHtml, sanitizeDraftReplyBody } from "@/lib/email-drafting-preferences";
 import { normalizeEmailLanguage, REPLY_NAME_PLACEHOLDERS } from "@/lib/email-language";
 import { hasSavedReplyPlaceholder } from "@/lib/email-saved-replies";
 import type { EmailDraftSignature, EmailDraftingPreferences, EmailDraftState, EmailAttachmentSummary, EmailProvider, PendingEmailDraft, EmailRecipientSuggestion, Workspace } from "@/lib/types";

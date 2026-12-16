@@ -1,5 +1,5 @@
-import { type BookedTravelOccurrence } from "@/lib/manual-booked-travel-occurrence";
-import { sameProposedOccurrence } from "@/lib/manual-updates-calendar-revision";
+import { type BookedTravelOccurrence } from "@/lib/booked-travel-occurrence";
+import { sameProposedOccurrence } from "@/lib/updates-calendar-revision";
 import type { ProposedWorkspaceMutation } from "@/lib/types";
 
 export function matchesExistingCalendarItem(

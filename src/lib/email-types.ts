@@ -1,4 +1,4 @@
-import type { EmailTriageDisposition, EmailTriageFlag, EmailTriagePriority, EmailTriageQueue, MailStatus } from "./manual-triage-decision";
+import type { EmailTriageDisposition, EmailTriageFlag, EmailTriagePriority, EmailTriageQueue, MailStatus } from "./triage-decision";
 export type EmailProvider = "gmail" | "outlook" | "qq" | "163" | "126" | "yahoo" | "yahoo_japan" | "imap";
 export type EmailConnectorSetupStatus =
   | "not_configured"

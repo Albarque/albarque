@@ -1,6 +1,6 @@
 "use client";
 import { useLocale } from "next-intl";
-import { isRecentTriageInProgress, RECENT_TRIAGE_DAYS, type RecentTriageDays, type RecentTriageStatus } from "@/lib/manual-email-recent-triage";
+import { isRecentTriageInProgress, RECENT_TRIAGE_DAYS, type RecentTriageDays, type RecentTriageStatus } from "@/lib/email-recent-triage";
 function useText() {
   const locale = useLocale();
   return (en: string, cn: string, ja: string) => locale === "ja" ? ja : locale === "zh-CN" ? cn : en;

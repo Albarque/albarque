@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { EmailTriageRuleConditionGroup, EmailTriageRuleTarget } from "@/lib/types";
-import { parseEmailTriageRuleGroups, parseEmailTriageRuleTarget, parseScopeLabelId } from "@/lib/manual-email-triage-rule-request";
+import { parseEmailTriageRuleGroups, parseEmailTriageRuleTarget, parseScopeLabelId } from "@/lib/email-triage-rule-request";
 import { deleteEmailTriageRuleSet, updateEmailTriageRuleSet } from "@/lib/server/email-triage-rules";
 import { emailApiErrorResponse } from "@/lib/server/email-api-error";
 import { withRouteAuth } from "@/lib/server/route-envelope";

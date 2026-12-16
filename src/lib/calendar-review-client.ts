@@ -1,4 +1,4 @@
-import type { CalendarComparison } from "./manual-calendar-consistency";
+import type { CalendarComparison } from "./calendar-consistency";
 import type { CalendarMergePreview } from "./calendar-merge-preview";
 import { announceChange } from "./change-events";
 /**

@@ -1,6 +1,6 @@
 import { useLocale } from "next-intl";
 import { localizedCopy } from "@/lib/preferences";
-import { emailDraftSignatureText, MAX_EMAIL_SIGNATURE_LENGTH } from "@/lib/manual-email-drafting-preferences";
+import { emailDraftSignatureText, MAX_EMAIL_SIGNATURE_LENGTH } from "@/lib/email-drafting-preferences";
 import type { EmailDraftSignature } from "@/lib/types";
 export function ComposeSignatureEditor({ signature, defaultSignature, label, className, onChange, onToggle, onSave, saving, disabled, status }: {
   signature: EmailDraftSignature;

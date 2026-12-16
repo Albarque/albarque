@@ -1,9 +1,9 @@
 import { linkableMutation } from "../proposal-link";
 import type { KnowledgeReviewRevision } from "@/lib/memory-reconciliation";
-import type { BookedTravelOccurrence } from "@/lib/manual-booked-travel-occurrence";
+import type { BookedTravelOccurrence } from "@/lib/booked-travel-occurrence";
 import { existingCalendarProposalIds, matchesExistingCalendarItem } from "./calendar-proposal-admission";
 import { parseEmailEvidenceExcerpt } from "@/lib/proposal-evidence";
-import { proposalEvidenceConflicts } from "@/lib/manual-proposal-integration";
+import { proposalEvidenceConflicts } from "@/lib/proposal-integration";
 import { canonicalSuggestionId, suggestionReviewGroups } from "./suggestion-identity";
 import type { SuggestionDuplicateGroup } from "@/lib/suggestion-identity";
 import { mutationDestination } from "@/lib/contextual-review";
