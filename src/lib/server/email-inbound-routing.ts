@@ -22,6 +22,7 @@ import { isSupportVerificationForward } from "./support-verification-mail";
 import { persistEmailCalendarInvites } from "./email-calendar-invites";
 import { routeMutedConversationArrival } from "./email-mute";
 import { finishSearchImport, searchImportInsertFields, type SearchImport } from "./email-search-import";
+import { attachmentAlreadyRecorded } from "./email-attachment-identity";
 const ATTACHMENT_WORK_BUDGET_MS = 10_000;
 const NO_STORED_CONTENT = { storagePath: null, contentSha256: null };
 type RouteInboundEmailOptions = {
@@ -393,7 +394,6 @@ async function persistEmailAttachmentRows(
   let withoutContent = 0;
   for (const attachment of attachments) {
     const overBudget = expired();
-    if (overBudget) withoutContent += 1;
     let filename = resolveAttachmentFilename(
       attachment.filename,
       decodeMimeAttachmentHeaderFilename(attachment.disposition, ["filename", "name"]),
@@ -419,15 +419,8 @@ async function persistEmailAttachmentRows(
         (storedContent.contentSha256 && existing.content_sha256 === storedContent.contentSha256) ||
         (providerAttachmentId && existing.provider_attachment_id === providerAttachmentId),
     );
-    if (
-      overBudget &&
-      (matchingExisting.length > 0 ||
-        existingRows.some((existing) => existing.filename === filename && (existing.content_id ?? null) === contentId))
-    ) {
-      // Already recorded; never replace a stored row with an empty one.
-      withoutContent -= 1;
-      continue;
-    }
+    // Already recorded; never replace a stored row with an empty one.
+    if (overBudget && attachmentAlreadyRecorded(existingRows, { providerAttachmentId, filename, contentId })) continue;
     if (isDegradedAttachmentFilename(filename)) {
       const cleanExisting = matchingExisting.find(
         (existing) => !isDegradedAttachmentFilename(existing.filename),
@@ -494,6 +487,7 @@ async function persistEmailAttachmentRows(
       if (hasExistingPlaceholder) continue;
     }
 
+    if (overBudget) withoutContent += 1;
     rows.push({
       user_id: userId,
       message_id: messageId,

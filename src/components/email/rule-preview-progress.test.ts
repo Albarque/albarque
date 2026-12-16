@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { PREVIEW_IDLE_PAUSE_MS, previewProgress } from "./useRulePreview";
 
+type Progress = Parameters<typeof previewProgress>[0];
+
 describe("rule preview progress", () => {
+  const base: Progress = { status: "running", completed: 3, failed: 0 };
+
   it("changes whenever another email is checked", () => {
-    const base = { status: "running", completed: 3, failed: 0 };
-    expect(previewProgress({ ...base, completed: 4 } as never)).not.toBe(previewProgress(base as never));
-    expect(previewProgress({ ...base, failed: 1 } as never)).not.toBe(previewProgress(base as never));
-    expect(previewProgress({ ...base, status: "done" } as never)).not.toBe(previewProgress(base as never));
-    expect(previewProgress({ ...base } as never)).toBe(previewProgress(base as never));
+    expect(previewProgress({ ...base, completed: 4 })).not.toBe(previewProgress(base));
+    expect(previewProgress({ ...base, failed: 1 })).not.toBe(previewProgress(base));
+    expect(previewProgress({ ...base, status: "succeeded" })).not.toBe(previewProgress(base));
+    expect(previewProgress({ ...base })).toBe(previewProgress(base));
   });
 
   it("only pauses after minutes without progress", () => {

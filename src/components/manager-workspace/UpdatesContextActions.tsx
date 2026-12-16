@@ -38,7 +38,7 @@ export function UpdatesContextActions({eventId, hideCalendar = false}:{eventId:s
     if (!signal?.aborted) setState(result.value);
   }), [eventId, t, updateActions]);
  useEffect(()=>{const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;const startedAt=Date.now();
-  const load=async()=>{try{const r=await updateActions.state(eventId,controller.signal);if(!r.ok)throw new Error(r.error??t("error"));const p=r.value;if(controller.signal.aborted)return;setState(p);if(["pending","running"].includes(p.status)){const delay=updatesActionsPollDelay(Date.now()-startedAt);if(delay===null)setStillPreparingFor(eventId);else timer=setTimeout(()=>void load(),delay);}else setStillPreparingFor(undefined);}catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:t("error"));}};void load();return()=>{controller.abort();clearTimeout(timer);};
+  const load=async()=>{try{const r=await updateActions.state(eventId,controller.signal);if(!r.ok)throw new Error(r.error??t("error"));const p=r.value;if(controller.signal.aborted)return;setState(p);if(["pending","running"].includes(p.status)){const delay=updatesActionsPollDelay(Date.now()-startedAt);if(delay===null)setStillPreparingFor(eventId);else{setStillPreparingFor(undefined);timer=setTimeout(()=>void load(),delay);}}else setStillPreparingFor(undefined);}catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:t("error"));}};void load();return()=>{controller.abort();clearTimeout(timer);};
  },[eventId,t,updateActions]);
  const close=useCallback(()=>{request.current?.abort();setOpened(undefined);setPrepared(undefined);setLoading(false);},[]);
  useEffect(()=>()=>request.current?.abort(),[]);
