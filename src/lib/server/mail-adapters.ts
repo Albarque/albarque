@@ -362,6 +362,15 @@ export async function smtpClient(c: MailCredentials, socket?: Socket) {
       : undefined,
   });
 }
+/**
+ * Opens an account's mailbox. Modules that sync or change mail take one, defaulting to
+ * createMailAdapter, so a test can hand them a fake mailbox.
+ */
+export type MailAdapterFactory = (
+  account: StoredMailAccount,
+  fromEmail?: string,
+  imapSignal?: AbortSignal,
+) => Promise<MailAdapter>;
 export async function createMailAdapter(
   account: StoredMailAccount,
   fromEmail = account.email,
@@ -370,7 +379,7 @@ export async function createMailAdapter(
   const senderEmail = await requireMailSender(account, fromEmail);
   const credentials = accountCredentials(account);
   if (account.transport === "imap_smtp" || account.transport === "legacy_smtp")
-    return new ImapAdapter(credentials, senderEmail, imapSignal);
+    return new ImapAdapter(credentials, senderEmail, imapSignal, account.transport);
   if (account.transport !== "gmail_api" && account.transport !== "graph")
     throw new MailAccountError(
       "Reconnect this legacy account for direct synchronization.",
@@ -421,15 +430,19 @@ export function fromHeader(address: string, name?: string | null) {
   return trimmed ? { name: trimmed, address } : address;
 }
 class ImapAdapter implements MailAdapter {
-  capabilities = mailCapabilities("imap_smtp");
+  capabilities: MailCapabilities;
   private client?: ImapFlow;
   private connecting?: Promise<ImapFlow>;
   private abort = () => this.client?.close();
+  /** A legacy forwarding connection only sends through SMTP; its capabilities say so. */
   constructor(
     private credentials: MailCredentials,
     private email: string,
     private signal?: AbortSignal,
-  ) {}
+    transport: "imap_smtp" | "legacy_smtp" = "imap_smtp",
+  ) {
+    this.capabilities = mailCapabilities(transport);
+  }
   private async connected() {
     this.signal?.throwIfAborted();
     if (this.client?.usable) return this.client;

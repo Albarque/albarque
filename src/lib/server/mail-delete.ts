@@ -1,7 +1,8 @@
 import { createSupabaseAdmin } from "./supabase-admin";
 import { claimMailAccount, loadMailAccount, MailAccountError, releaseMailAccount, requireMailAccounts } from "./mail-accounts";
-import { createMailAdapter, type MailAdapter } from "./mail-adapters";
+import { createMailAdapter, type MailAdapter, type MailAdapterFactory } from "./mail-adapters";
 import { imapImportSourceHash, transientMailboxFailure } from "./mail-actions";
+import { mailCapabilities, mirrorsMailboxActions } from "@/lib/email-accounts";
 type Db = ReturnType<typeof createSupabaseAdmin>;
 /** Only mail already in Trash or Spam can be deleted for good. */
 const DELETABLE = ["trash", "spam"];
@@ -34,14 +35,15 @@ async function loadMappings(db: Db, userId: string, accountId: string, ids: stri
  * Deletes the mailbox copies of one account's messages: now when the account is free, otherwise
  * queued with the mailbox's own ids for the account's next sync.
  */
-async function deleteFromMailbox(db: Db, userId: string, accountId: string, targets: Target[]) {
+async function deleteFromMailbox(db: Db, userId: string, accountId: string, targets: Target[], createAdapter: MailAdapterFactory) {
   const account = await loadMailAccount(userId, accountId);
-  if (account.enabled === false || !account.sync_actions || account.transport === "legacy_smtp") return;
+  if (!mirrorsMailboxActions(account)) return;
   requireMailAccounts(account.provider);
   const mappings = await loadMappings(db, userId, accountId, targets.map(target => target.id));
+  const { folderScopedIds } = mailCapabilities(account.transport);
   const pending = targets.flatMap(target => {
     const mapping = mappings.get(target.id);
-    const imapSourceHash = account.transport === "imap_smtp" ? imapImportSourceHash(accountId, target.resend_email_id) : null;
+    const imapSourceHash = folderScopedIds ? imapImportSourceHash(accountId, target.resend_email_id) : null;
     return mapping ? [{ target, mapping, imapSourceHash }] : [];
   });
   if (!pending.length) return;
@@ -61,7 +63,7 @@ async function deleteFromMailbox(db: Db, userId: string, accountId: string, targ
   let failure: unknown;
   const later: typeof pending = [];
   try {
-    adapter = await createMailAdapter(leased.account);
+    adapter = await createAdapter(leased.account);
     for (const entry of pending) {
       try {
         await adapter.action(
@@ -100,7 +102,12 @@ async function removeLocalCopies(db: Db, userId: string, ids: string[]) {
  * Deletes mail for good, here and in its mailbox. Only mail in Trash or Spam qualifies; other ids
  * are skipped. With `emptyTrash`, every message in Trash goes.
  */
-export async function deleteMailForever(userId: string, input: { messageIds?: string[]; emptyTrash?: boolean }, db: Db = createSupabaseAdmin()) {
+export async function deleteMailForever(
+  userId: string,
+  input: { messageIds?: string[]; emptyTrash?: boolean },
+  db: Db = createSupabaseAdmin(),
+  createAdapter: MailAdapterFactory = createMailAdapter,
+) {
   let deleted = 0;
   let skipped = 0;
   const requested = [...new Set(input.messageIds ?? [])];
@@ -123,7 +130,7 @@ export async function deleteMailForever(userId: string, input: { messageIds?: st
     if (process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL === "true") {
       for (const [accountId, accountTargets] of byAccount) {
         try {
-          await deleteFromMailbox(db, userId, accountId, accountTargets);
+          await deleteFromMailbox(db, userId, accountId, accountTargets, createAdapter);
         } catch (error) {
           // The mailbox keeps its copy in Trash, which the provider empties on its own schedule.
           console.warn("[mail-delete] mailbox copies not deleted", { accountId, error: error instanceof Error ? error.message : String(error) });

@@ -3,6 +3,8 @@ import { claimMailAccount, loadMailAccount, releaseMailAccount, MailAccountError
 import { createMailAdapter, type MailAction, type MailActionHint, type MailAdapter, type MailFolder, type MailLanding } from "./mail-adapters";
 import { setTimeout as delay } from "node:timers/promises";
 type Db = ReturnType<typeof createSupabaseAdmin>;
+import { mailCapabilities, mirrorsMailboxActions } from "@/lib/email-accounts";
+import type { MailAdapterFactory } from "./mail-adapters";
 /** A queued change: a mailbox action, or a move into one of the account's folders. */
 export type QueuedMailboxAction = MailAction | "move";
 /** Changes of one group replace each other: the newest wins. */
@@ -98,7 +100,7 @@ async function recordLanding(db: Db, userId: string, accountId: string, previous
  */
 export async function applyMailboxAction(
   db: Db,
-  account: Pick<StoredMailAccount, "id" | "user_id" | "transport">,
+  account: Pick<StoredMailAccount, "id" | "user_id">,
   adapter: MailAdapter,
   messageId: string,
   action: QueuedMailboxAction,
@@ -126,7 +128,7 @@ export async function applyMailboxAction(
   if (mapping.removed && !returning)
     throw new MailAccountError("Synchronize this account before applying mailbox actions.", 409);
   const hint: MailActionHint = { removed: mapping.removed };
-  if (returning && account.transport === "imap_smtp") {
+  if (returning && adapter.capabilities.folderScopedIds) {
     const row = await db.from("email_messages").select("message_id,resend_email_id").eq("user_id", userId)
       .eq("account_id", account.id).eq("id", messageId).maybeSingle();
     hint.messageIdHeader = row.data?.message_id;
@@ -153,7 +155,7 @@ type QueuedRow = {
   id: string; message_id: string | null; action: QueuedMailboxAction; folder_id: string | null; attempts: number;
   provider_id?: string | null; provider_folder?: string | null; message_header?: string | null; imap_source_hash?: string | null;
 };
-async function applyQueuedRow(db: Db, account: Pick<StoredMailAccount, "id" | "user_id" | "transport">, adapter: MailAdapter, row: QueuedRow) {
+async function applyQueuedRow(db: Db, account: Pick<StoredMailAccount, "id" | "user_id">, adapter: MailAdapter, row: QueuedRow) {
   // A deletion outlives Albarque's copy, so it carries the mailbox's own ids.
   if (row.action === "delete" && row.provider_id && row.provider_folder) {
     const folder = await db.from("email_account_folders").select("provider_id,name,role").eq("user_id", account.user_id)
@@ -172,7 +174,7 @@ async function applyQueuedRow(db: Db, account: Pick<StoredMailAccount, "id" | "u
  * tries; the next sync then settles the message from the mailbox.
  */
 export async function drainQueuedMailboxActions(
-  account: Pick<StoredMailAccount, "id" | "user_id" | "transport">,
+  account: Pick<StoredMailAccount, "id" | "user_id">,
   adapter: MailAdapter,
   db: Db = createSupabaseAdmin(),
   limit = 100,
@@ -214,7 +216,7 @@ export async function drainQueuedMailboxActions(
   return { sent, failed };
 }
 /** Sends an account's queued changes now if the account is free; otherwise its next sync will. */
-export async function flushQueuedMailboxActions(userId: string, accountId: string) {
+export async function flushQueuedMailboxActions(userId: string, accountId: string, createAdapter: MailAdapterFactory = createMailAdapter) {
   let leased: Awaited<ReturnType<typeof claimMailAccount>>;
   try {
     leased = await claimMailAccount(userId, accountId);
@@ -225,7 +227,7 @@ export async function flushQueuedMailboxActions(userId: string, accountId: strin
   let failure: unknown;
   try {
     requireMailAccounts(leased.account.provider);
-    adapter = await createMailAdapter(leased.account);
+    adapter = await createAdapter(leased.account);
     return await drainQueuedMailboxActions(leased.account, adapter);
   } catch (error) {
     if (error instanceof MailAccountError && error.status === 401) failure = error;
@@ -236,7 +238,7 @@ export async function flushQueuedMailboxActions(userId: string, accountId: strin
 }
 type ReadAction = Extract<MailAction, "read" | "unread">;
 type ReadMessage = { id: string; account_id?: string | null };
-export async function mirrorBulkAccountReadState(userId: string, messages: ReadMessage[], action: ReadAction) {
+export async function mirrorBulkAccountReadState(userId: string, messages: ReadMessage[], action: ReadAction, createAdapter: MailAdapterFactory = createMailAdapter) {
   const successful = new Set<string>();
   const byAccount = new Map<string, string[]>();
   for (const message of messages) {
@@ -252,15 +254,15 @@ export async function mirrorBulkAccountReadState(userId: string, messages: ReadM
   for (const [accountId, ids] of byAccount) {
     try {
       const account = await loadMailAccount(userId, accountId);
-      if (account.enabled === false || !account.sync_actions || account.transport === "legacy_smtp") {
+      if (!mirrorsMailboxActions(account)) {
         for (const id of ids) successful.add(id);
-      } else if ((account.transport === "gmail_api" || account.transport === "graph") && ids.length > 1) {
+      } else if (mailCapabilities(account.transport).batchReadMirror && ids.length > 1) {
         requireMailAccounts(account.provider);
-        for (const id of await mirrorBatchReadState(userId, accountId, ids, action)) successful.add(id);
+        for (const id of await mirrorBatchReadState(userId, accountId, ids, action, createAdapter)) successful.add(id);
       } else {
         for (const id of ids) {
           try {
-            await mirrorAccountMessageAction(userId, id, action);
+            await mirrorAccountMessageAction(userId, id, action, undefined, createAdapter);
             successful.add(id);
           } catch {
             // The caller reports unsuccessful IDs and leaves their local state intact.
@@ -274,7 +276,7 @@ export async function mirrorBulkAccountReadState(userId: string, messages: ReadM
 
   return successful;
 }
-async function mirrorBatchReadState(userId: string, accountId: string, ids: string[], action: ReadAction) {
+async function mirrorBatchReadState(userId: string, accountId: string, ids: string[], action: ReadAction, createAdapter: MailAdapterFactory) {
   const db = createSupabaseAdmin();
   const mappings = new Map<string, { provider_id: string; removed: boolean }>();
   const pageSize = 500;
@@ -307,10 +309,10 @@ async function mirrorBatchReadState(userId: string, accountId: string, ids: stri
 
   try {
     const leased = await claimForMessageAction(userId, accountId, action);
-    let adapter: Awaited<ReturnType<typeof createMailAdapter>> | undefined;
+    let adapter: MailAdapter | undefined;
     try {
       if (!leased.account.sync_actions) return ids;
-      adapter = await createMailAdapter(leased.account);
+      adapter = await createAdapter(leased.account);
       if (!adapter.batchReadState) throw new Error("Mailbox adapter does not support batch read updates.");
       await adapter.batchReadState([...providerIds], action);
       return [...mappings.keys()];
@@ -342,6 +344,7 @@ export async function mirrorAccountMessageAction(
   messageId: string,
   action: MailAction,
   options?: { expectedOpenedAt: string },
+  createAdapter: MailAdapterFactory = createMailAdapter,
 ): Promise<{ localOnly: boolean; queued?: boolean }> {
   if (process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL !== "true")
     return { localOnly: true };
@@ -355,7 +358,7 @@ export async function mirrorAccountMessageAction(
   if (error || !message) throw new MailAccountError("Message not found.", 404);
   if (!message.account_id) return { localOnly: true };
   const account = await loadMailAccount(userId, message.account_id);
-  if (account.enabled === false || !account.sync_actions || account.transport === "legacy_smtp")
+  if (!mirrorsMailboxActions(account))
     return { localOnly: true };
   requireMailAccounts(account.provider);
   const mapping = await loadMapping(db, userId, account.id, messageId);
@@ -376,7 +379,7 @@ export async function mirrorAccountMessageAction(
     await queueMailboxActions(userId, [{ accountId: account.id, messageId, action }], db);
     return { localOnly: false, queued: true };
   }
-  let adapter: Awaited<ReturnType<typeof createMailAdapter>> | undefined;
+  let adapter: MailAdapter | undefined;
   let failure: unknown;
   try {
     // A delayed automatic read may have been superseded by a newer action.
@@ -390,7 +393,7 @@ export async function mirrorAccountMessageAction(
       if (readError) throw new Error(readError.message);
       if (!current) return { localOnly: true };
     }
-    adapter = await createMailAdapter(leased.account);
+    adapter = await createAdapter(leased.account);
     let result: "done" | "local";
     try {
       result = await applyMailboxAction(db, leased.account, adapter, messageId, action);
