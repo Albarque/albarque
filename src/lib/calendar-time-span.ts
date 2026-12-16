@@ -55,7 +55,10 @@ export function addCalendarDays(value: string, days: number) {
   return date.toISOString().slice(0, 10);
 }
 
-/** The storage value for an event boundary: all-day dates move to the UTC-noon carrier, instants pass through. */
+/**
+ * The storage value for an event boundary. An all-day date moves to the UTC-noon carrier, so the
+ * supplied date survives timestamptz's offset conversion; instants pass through.
+ */
 export function calendarStorageTimestamp(value: string, allDay?: boolean): string;
 export function calendarStorageTimestamp(value: string | undefined, allDay?: boolean): string | undefined;
 export function calendarStorageTimestamp(value: string | undefined, allDay?: boolean) {
