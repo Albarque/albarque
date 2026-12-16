@@ -222,7 +222,7 @@ export function proposalCalendarChange(mutation: ReviewPacketSummary["mutations"
   }
   if (mutation.kind === "create_calendar_item") return mutation.calendarItem;
 }
-export function retainActivityProposal(packet: ReviewPacketSummary, now: Date, pinned: boolean, calendar: ActivityOccurrence[]) {
+export function retainActivityProposal(packet: ReviewPacketSummary, now: Date, pinned: boolean, calendar: MatchableOccurrence[]) {
   if (!["pending", "partially_approved"].includes(packet.status)) return false;
   const source = packet.source?.type;
   if (pinned || source === "manual" || source === "chat" || packet.userEditedFields?.length) return true;
