@@ -62,7 +62,7 @@ describe("suggestionQueue", () => {
   });
 
   it("says why a suggestion returns, preferring a due reminder over a repeat", () => {
-    const queue = suggestionQueue([], reads({ due: [token("1")], repeated: ["r"] }), { hidden: [] });
+    const queue = suggestionQueue<QueuedSuggestion>([], reads({ due: [token("1")], repeated: ["r"] }), { hidden: [] });
 
     expect(queue.returning(item("a", { reminder: { token: token("1") }, repeatKey: "r" }))).toBe("reminder");
     expect(queue.returning(item("b", { repeatKey: "r" }))).toBe("repeat");
