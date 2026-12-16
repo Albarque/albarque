@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 const CLIENT_NAVIGATION_EVENT = "albarque:client-navigation";
 const PRIMARY_WORKSPACE_PATHS = new Set([
   "/manager",
@@ -48,7 +48,13 @@ export function useClientPathname(frameworkPathname: string | null) {
   return useSyncExternalStore(subscribeClientNavigation, () => window.location.pathname, () => frameworkPathname);
 }
 export function useClientSearchParams(frameworkSearchParams: { toString(): string }) {
-  const search = useSyncExternalStore(subscribeClientNavigation, () => window.location.search.slice(1), () => frameworkSearchParams.toString());
+  const frameworkSearch = frameworkSearchParams.toString();
+  const [override, setOverride] = useState<{ base: string; search: string } | null>(null);
+  if (override && override.base !== frameworkSearch) setOverride(null);
+  useEffect(() => subscribeClientNavigation(() => {
+    setOverride({ base: frameworkSearch, search: window.location.search.slice(1) });
+  }), [frameworkSearch]);
+  const search = override?.base === frameworkSearch ? override.search : frameworkSearch;
   return useMemo(() => new URLSearchParams(search), [search]);
 }
 

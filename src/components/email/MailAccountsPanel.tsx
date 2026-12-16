@@ -1,5 +1,5 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { navigateClient } from "@/lib/client-navigation";
 import type { Outcome } from "@/lib/api/outcome";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { startBackoffPolling } from "@/lib/visible-polling";
@@ -34,7 +34,6 @@ export function MailAccountsPanel({
   initialProvider?: MailProvider;
   accountState?: Omit<ReturnType<typeof useMailAccounts>, "independentSmtp"> & { independentSmtp?: boolean };
 } = {}) {
-  const router = useRouter();
   const { mailAccounts: mailApi } = useProductTransport();
   const locale = useLocale();
   const tPanel = useTranslations("mailAccountsPanel");
@@ -163,11 +162,11 @@ export function MailAccountsPanel({
           onConnected={() => {
             setAddressState("none");
             void refresh();
-            router.replace("/settings/email?mail_oauth=connected" as Route);
+            navigateClient("/settings/email?mail_oauth=connected", { replace: true, preserveState: true });
           }}
           onCancelled={() => {
             setAddressState("none");
-            router.replace("/settings/email" as Route);
+            navigateClient("/settings/email", { replace: true, preserveState: true });
           }}
         />
       ) : null}
