@@ -13,8 +13,12 @@ export function mailboxActionGroup(action: QueuedMailboxAction): "location" | "r
   if (action === "flag" || action === "unflag") return "flag";
   return "location";
 }
-/** Attempts before a queued change is given up on; the next sync settles the message from the mailbox. */
-const MAX_QUEUED_ATTEMPTS = 8;
+/**
+ * How long a change keeps being retried through temporary failures (an offline network, a busy
+ * or failing provider). Older changes are given up; the next sync settles the message from the
+ * mailbox. A count of tries would give up within a few hours of a provider outage.
+ */
+export const QUEUED_CHANGE_RETRY_WINDOW_MS = 7 * 24 * 60 * 60_000;
 function leaseUnavailable(error: unknown) {
   return error instanceof MailAccountError && error.code === "MAIL_ACCOUNT_LEASE_UNAVAILABLE";
 }
@@ -23,6 +27,12 @@ export function transientMailboxFailure(error: unknown) {
   if (leaseUnavailable(error)) return true;
   if (error instanceof MailAccountError) return error.status === 429 || error.status === 503 || error.status === 502 || (error.providerStatus ?? 0) >= 500 || error.providerStatus === 429;
   return true;
+}
+/** Whether a queued change that just failed should be tried again later. */
+export function retryQueuedMailboxChange(failure: unknown, createdAt: string | null | undefined, now = Date.now()) {
+  if (!transientMailboxFailure(failure)) return false;
+  const queuedAt = createdAt ? Date.parse(createdAt) : Number.NaN;
+  return !Number.isFinite(queuedAt) || now - queuedAt < QUEUED_CHANGE_RETRY_WINDOW_MS;
 }
 async function claimForMessageAction(userId: string, accountId: string, action: MailAction) {
   // Opening mail retries briefly; other changes are queued at once when the account is busy.
@@ -152,7 +162,7 @@ export function imapImportSourceHash(accountId: string, key?: string | null) {
   return /^[a-f0-9]{64}$/.test(hash) ? hash : null;
 }
 type QueuedRow = {
-  id: string; message_id: string | null; action: QueuedMailboxAction; folder_id: string | null; attempts: number;
+  id: string; message_id: string | null; action: QueuedMailboxAction; folder_id: string | null; attempts: number; created_at?: string | null;
   provider_id?: string | null; provider_folder?: string | null; message_header?: string | null; imap_source_hash?: string | null;
 };
 async function applyQueuedRow(db: Db, account: Pick<StoredMailAccount, "id" | "user_id">, adapter: MailAdapter, row: QueuedRow) {
@@ -170,8 +180,8 @@ async function applyQueuedRow(db: Db, account: Pick<StoredMailAccount, "id" | "u
 }
 /**
  * Sends the account's queued changes to the mailbox, oldest first, with an adapter holding the
- * lease (the sync pass, or a user action). A change that keeps failing is given up after a few
- * tries; the next sync then settles the message from the mailbox.
+ * lease (the sync pass, or a user action). A change that fails for good, or keeps failing for a
+ * week, is given up; the next sync then settles the message from the mailbox.
  */
 export async function drainQueuedMailboxActions(
   account: Pick<StoredMailAccount, "id" | "user_id">,
@@ -181,7 +191,7 @@ export async function drainQueuedMailboxActions(
   signal?: AbortSignal,
 ) {
   const { data, error } = await db.from("email_mailbox_actions")
-    .select("id,message_id,action,folder_id,attempts,provider_id,provider_folder,message_header,imap_source_hash")
+    .select("id,message_id,action,folder_id,attempts,created_at,provider_id,provider_folder,message_header,imap_source_hash")
     .eq("user_id", account.user_id).eq("account_id", account.id)
     .lte("next_attempt_at", new Date().toISOString())
     .order("created_at", { ascending: true })
@@ -199,7 +209,7 @@ export async function drainQueuedMailboxActions(
       if (failure instanceof MailAccountError && failure.status === 401) throw failure;
       failed++;
       const attempts = row.attempts + 1;
-      if (attempts >= MAX_QUEUED_ATTEMPTS || !transientMailboxFailure(failure)) {
+      if (!retryQueuedMailboxChange(failure, row.created_at)) {
         console.warn("[mail-actions] queued mailbox change dropped", { accountId: account.id, action: row.action, attempts });
         await db.from("email_mailbox_actions").delete().eq("id", row.id).eq("user_id", account.user_id);
       } else {
