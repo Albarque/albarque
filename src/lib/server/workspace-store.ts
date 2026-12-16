@@ -1,3 +1,4 @@
+import { canUseRpc } from "./database-rpc";
 import { libraryState } from "@/lib/knowledge-library";
 import type { GeneratedRow } from "@/lib/supabase/row";
 import type { ProjectOverviewState } from "@/lib/project-workspace";
@@ -1408,9 +1409,6 @@ async function insertMany(db: SupabaseLike, table: string, rows: unknown[]) {
     return;
   }
   await checked(db.from(table).insert(rows));
-}
-function canUseRpc(db: SupabaseLike): db is RpcCapable {
-  return typeof (db as { rpc?: unknown }).rpc === "function";
 }
 type SupabaseQueryResult<T> = {
   data: T | null;
