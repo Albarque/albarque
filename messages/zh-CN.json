@@ -4161,6 +4161,7 @@
       "makeDraftPrompt": "请起草这封邮件的回复。",
       "replyingTo": "正在回复：{preview}",
       "cancelReply": "取消回复",
+      "actionsStillPreparing": "操作建议的准备时间比平时更长。请稍后重新打开此更新查看。",
       "title": "活动历史",
       "unread": "{count} 条未读精选",
       "connect": "连接邮箱以接收重要个人邮件。",

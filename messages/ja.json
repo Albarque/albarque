@@ -4161,6 +4161,7 @@
       "makeDraftPrompt": "このメールに返信を下書きする。",
       "replyingTo": "返信中: {preview}",
       "cancelReply": "返信をキャンセル",
+      "actionsStillPreparing": "アクション提案の準備にいつもより時間がかかっています。しばらくしてからこの更新をもう一度開いてください。",
       "title": "アクティビティ履歴",
       "unread": "{count}件の未読のハイライト",
       "connect": "メールを接続して個人のハイライトを受け取ります。",

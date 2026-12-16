@@ -22,6 +22,7 @@ import { contactEmails } from "@/lib/contact-emails";
 import { useQueuedDraftSend, type QueuedDraftSendResult } from "@/components/email/use-queued-draft-send";
 export type { Prepared } from "@/lib/update-actions-client";
 import type { Prepared } from "@/lib/update-actions-client";
+import { updatesActionsPollDelay } from "@/lib/client/updates-actions-poll";
 export function UpdatesContextActions({eventId, hideCalendar = false}:{eventId:string;hideCalendar?:boolean}) {
   const { workspaceOps } = useProductTransport();
   const { updateActions } = useProductTransport();
@@ -30,14 +31,14 @@ export function UpdatesContextActions({eventId, hideCalendar = false}:{eventId:s
  const [queueing,setQueueing]=useState(false);const [latestEmail,setLatestEmail]=useState<string>();
  const manager=useManagerWorkspace();
  const queuedSend=useQueuedDraftSend();const tSend=useTranslations("emailSend");
- const t=useTranslations("managerConversation.updates.actions");
- const [state,setState]=useState<ProactiveActionState>();const [error,setError]=useState("");const [opened,setOpened]=useState<ProactiveAction>();const [prepared,setPrepared]=useState<Prepared>();const [loading,setLoading]=useState(false);const request=useRef<AbortController|undefined>(undefined);
+ const t=useTranslations("managerConversation.updates.actions");const tUpdates=useTranslations("managerConversation.updates");
+ const [state,setState]=useState<ProactiveActionState>();const [error,setError]=useState("");const [opened,setOpened]=useState<ProactiveAction>();const [prepared,setPrepared]=useState<Prepared>();const [loading,setLoading]=useState(false);const [stillPreparingFor,setStillPreparingFor]=useState<string>();const request=useRef<AbortController|undefined>(undefined);
   const refresh = useCallback((signal?: AbortSignal) => updateActions.state(eventId, signal).then(result => {
     if (!result.ok) throw new Error(result.error ?? t("error"));
     if (!signal?.aborted) setState(result.value);
   }), [eventId, t, updateActions]);
- useEffect(()=>{const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;let polls=0;
-  const load=async()=>{try{const r=await updateActions.state(eventId,controller.signal);if(!r.ok)throw new Error(r.error??t("error"));const p=r.value;if(controller.signal.aborted)return;setState(p);if(["pending","running"].includes(p.status)&&polls++<20)timer=setTimeout(()=>void load(),3000);}catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:t("error"));}};void load();return()=>{controller.abort();clearTimeout(timer);};
+ useEffect(()=>{const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;const startedAt=Date.now();
+  const load=async()=>{try{const r=await updateActions.state(eventId,controller.signal);if(!r.ok)throw new Error(r.error??t("error"));const p=r.value;if(controller.signal.aborted)return;setState(p);if(["pending","running"].includes(p.status)){const delay=updatesActionsPollDelay(Date.now()-startedAt);if(delay===null)setStillPreparingFor(eventId);else{setStillPreparingFor(undefined);timer=setTimeout(()=>void load(),delay);}}else setStillPreparingFor(undefined);}catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:t("error"));}};void load();return()=>{controller.abort();clearTimeout(timer);};
  },[eventId,t,updateActions]);
  const close=useCallback(()=>{request.current?.abort();setOpened(undefined);setPrepared(undefined);setLoading(false);},[]);
  useEffect(()=>()=>request.current?.abort(),[]);
@@ -73,6 +74,7 @@ export function UpdatesContextActions({eventId, hideCalendar = false}:{eventId:s
   {reviewGroup?createPortal(<ActionWindow title={t(reviewGroup==="calendar"?"reviewCalendar":"reviewTodos",{count:groupActions.length})} onClose={()=>{if(!savingTodos)setReviewGroup(undefined);}}><SuggestedTodosReview kind={reviewGroup} actions={groupActions} eventId={eventId} onBusyChange={setSavingTodos} onCancel={()=>setReviewGroup(undefined)} onReview={a=>{setReviewGroup(undefined);void open(a);}} onChanged={async()=>{await refresh();const {workspace}=await workspaceOps.workspace.get<typeof manager.workspace>();if(workspace)manager.updateWorkspaceState(current=>({...current,tasks:workspace.tasks,calendarItems:workspace.calendarItems}));}} onDone={()=>setReviewGroup(undefined)}/></ActionWindow>,document.body):null}
   {!opened&&error?<span role="alert">{error}</span>:null}
   {state?.waitingForModel?<span role="status" className="quiet">{t("waitingForModel")}</span>:null}
+  {stillPreparingFor===eventId?<span role="status" className="quiet">{tUpdates("actionsStillPreparing")}</span>:null}
   {state?.status==="dead_lettered"&&!state.actions.length?<span className="quiet">{t("unavailable")}</span>:null}
   {latestEmail?createPortal(<ActionWindow title={t("reviewLatest")} onClose={()=>setLatestEmail(undefined)}><EmailSourcePreviewSheet emailId={latestEmail} embedded onBack={()=>setLatestEmail(undefined)}/></ActionWindow>,document.body):null}
   {opened?createPortal(<ActionWindow title={label(opened)} onClose={close} kind={opened.kind} saved={opened.state==="saved"}>{loading?<p className="updates-action-status" role="status">{t("loading")}</p>:prepared?<ActionReview key={opened.id} prepared={prepared} eventId={eventId} sendDraft={(id,body)=>queuedSend.send(id,undefined,body,()=>void refresh().catch(()=>{}))} onCancel={close} onSaved={async()=>{await refresh();const {workspace}=await workspaceOps.workspace.get<typeof manager.workspace>();if(workspace)manager.updateWorkspaceState(current=>({...current,contacts:workspace.contacts,tasks:workspace.tasks,plans:workspace.plans,calendarItems:workspace.calendarItems,notes:workspace.notes,emailDrafts:workspace.emailDrafts}));}} onDone={async()=>{await refresh();close();const {workspace}=await workspaceOps.workspace.get<typeof manager.workspace>();if(workspace)manager.updateWorkspaceState(current=>({...current,contacts:workspace.contacts,tasks:workspace.tasks,plans:workspace.plans,calendarItems:workspace.calendarItems,notes:workspace.notes,emailDrafts:workspace.emailDrafts}));}}/>:null}{error?<p className="updates-action-status" role="alert">{error}</p>:null}</ActionWindow>,document.body):null}

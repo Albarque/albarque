@@ -4161,6 +4161,7 @@
       "makeDraftPrompt": "Draft a reply to this email.",
       "replyingTo": "Replying to: {preview}",
       "cancelReply": "Cancel reply",
+      "actionsStillPreparing": "Suggested actions are taking longer than usual. Open this update again later to check.",
       "title": "Activity history",
       "unread": "{count} unread highlights",
       "connect": "Connect email to receive personal highlights.",
