@@ -50,6 +50,7 @@ import { availableInboxLabels, refreshCategoryLabels } from "./inbox/inbox-categ
 import { saveEmailFollowUp } from "./inbox/save-follow-up";
 import { createInboxDraftActions } from "./inbox/inbox-draft-actions";
 import { createInboxTriageSaves } from "./inbox/inbox-triage-saves";
+import { GmailSyncScheduler, inboxPollIntervals } from "./inbox/gmail-sync-scheduler";
 import { adjustCategoryUnread, bulkSelectionIncludes, neighbourSelection, reconcileMessageDrafts, reconcileSavedLabels, selectionAfterRemoval } from "./inbox/inbox-command-effects";
 import type { CompactInboxAction, InboxBulkSelection } from "./inbox/inbox-types";
 import { StandaloneMailboxPanel } from "./inbox/mailbox-panel";
@@ -143,48 +144,28 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   const { toast } = useOptionalToast();
 
   const [gmailSyncBusy, setGmailSyncBusy] = useState(false);
-  const gmailSync = useMemo(() => ({
-    owner: manager.userId, connected: gmailOAuthConnected,
-    health: null as GmailSyncHealth | null,
-    checkedAt: -Infinity,
-    healthRequest: null as Promise<GmailSyncHealth | null> | null,
-    inFlight: false,
-    retryUntil: 0,
-    active: true,
-  }), [gmailOAuthConnected, manager.userId]);
   const [gmailHealthSnapshot, setGmailHealthSnapshot] = useState<{
-    scope: typeof gmailSync;
+    scope: GmailSyncScheduler;
     health: GmailSyncHealth | null;
   } | null>(null);
+  // One schedule per owner and connection. A health read shows only while its schedule is current.
+  const gmailSync = useMemo(() => {
+    const scheduler: GmailSyncScheduler = new GmailSyncScheduler({
+      owner: manager.userId,
+      api: mailGmail,
+      connected: gmailOAuthConnected,
+      onHealth: health => setGmailHealthSnapshot({ scope: scheduler, health }),
+    });
+    return scheduler;
+  }, [gmailOAuthConnected, manager.userId, mailGmail]);
   const gmailSyncHealth = gmailHealthSnapshot?.scope === gmailSync
     ? gmailHealthSnapshot.health
     : null;
 
-  const refreshGmailSyncHealth = useCallback((force = false) => {
-    if (gmailSync.healthRequest) return gmailSync.healthRequest;
-    if (!force && Date.now() - gmailSync.checkedAt < 60_000) {
-      return Promise.resolve(gmailSync.health);
-    }
-    gmailSync.healthRequest = mailGmail.getGmailSyncHealth().catch(() => null).then((payload) => {
-      const previousHealth = gmailSync.health;
-      gmailSync.checkedAt = Date.now();
-      gmailSync.health = payload?.status ? payload : null;
-      if (gmailSync.active && (previousHealth || gmailSync.health)) {
-        setGmailHealthSnapshot({ scope: gmailSync, health: gmailSync.health });
-      }
-      return gmailSync.health;
-    }).finally(() => {
-      gmailSync.healthRequest = null;
-    });
-    return gmailSync.healthRequest;
-  }, [gmailSync, mailGmail]);
-
   useEffect(() => {
     if (!active) return;
-    gmailSync.active = true;
-    void refreshGmailSyncHealth();
-    return () => { gmailSync.active = false; };
-  }, [active, gmailSync, refreshGmailSyncHealth]);
+    return gmailSync.activate();
+  }, [active, gmailSync]);
   const requestedMailbox = searchParams.get("mailbox");
   const legacyMailbox = searchParams.getAll("workflow").find(value => value === "spam" || value === "trash");
   const { mailboxView, outboundView, specialWorkflow, snoozedView, mutedView, composeOpen, setComposeOpen, mailboxSearch, setMailboxSearch, mailboxAccount, setMailboxAccount, mailboxRange, setMailboxRange, mailboxChanged, setMailboxChanged, outboundLeaveRef, mailboxSourceRef } = useInboxMailboxState(requestedMailbox, legacyMailbox);
@@ -741,7 +722,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
       });
     } finally {
       setGmailSyncBusy(false);
-      void refreshGmailSyncHealth(true);
+      void gmailSync.refreshHealth(true);
     }
   }
 
@@ -784,51 +765,21 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
       setMailRefreshing(false);
     }
   }, [clearInboxCache, loadInboxRef]);
-  const syncGmailInboxInBackground = useCallback(async () => {
-    if (!gmailOAuthConnected || gmailSync.inFlight) return 0;
-    gmailSync.inFlight = true;
-    try {
-      const health = await refreshGmailSyncHealth();
-      if (!gmailSync.active || document.visibilityState !== "visible") return 0;
-      if (health?.preferPush || health?.status === "not_connected" || health?.status === "reauth_required") return 0;
-      const retryAt = health?.retryAt ? Date.parse(health.retryAt) : NaN;
-      if (Number.isFinite(retryAt)) gmailSync.retryUntil = Math.max(gmailSync.retryUntil, retryAt);
-      if (Date.now() < gmailSync.retryUntil) return 0;
-
-      const { ok, payload } = await mailGmail.requestGmailSync();
-      const serverRetryAt = payload?.retryAt ? Date.parse(payload.retryAt) : NaN;
-      if (Number.isFinite(serverRetryAt)) {
-        gmailSync.retryUntil = serverRetryAt;
-      } else if (payload?.retryAfterMs && payload.retryAfterMs > 0) {
-        gmailSync.retryUntil = Date.now() + payload.retryAfterMs;
-      }
-      if (!ok || (payload?.errors ?? 0) > 0 || payload?.retryAt) {
-        await refreshGmailSyncHealth(true);
-      }
-      return payload?.imported ?? 0;
-    } catch {
-      // Keep the Inbox usable if the health read or sync is temporarily unavailable.
-      return 0;
-    } finally {
-      gmailSync.inFlight = false;
-    }
-  }, [gmailOAuthConnected, gmailSync, refreshGmailSyncHealth, mailGmail]);
-
   const refreshInboxInBackground = useCallback(async (passive = false) => {
     if (!active || document.visibilityState === "hidden") return;
-    const imported = await syncGmailInboxInBackground();
+    const imported = await gmailSync.syncInBackground();
     if (!gmailSync.active) return;
     loadInboxRef.current({ background: true, passive: passive && imported === 0 });
     clearCachedInboxLabels(manager.userId);
     loadCategoriesRef.current?.();
-  }, [active, gmailSync, loadInboxRef, manager.userId, syncGmailInboxInBackground]);
+  }, [active, gmailSync, loadInboxRef, manager.userId]);
 
   useEffect(() => {
     if (!active || !gmailOAuthConnected || document.visibilityState !== "visible") return;
-    void syncGmailInboxInBackground().then((imported) => {
+    void gmailSync.syncInBackground().then((imported) => {
       if (imported > 0 && gmailSync.active) loadInboxRef.current({ background: true });
     });
-  }, [active, gmailOAuthConnected, gmailSync, loadInboxRef, syncGmailInboxInBackground]);
+  }, [active, gmailOAuthConnected, gmailSync, loadInboxRef]);
 
   useEffect(() => {
     if (active) void loadCategories();
@@ -939,9 +890,9 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     if (typeof window === "undefined") return undefined;
     // Realtime handles normal updates. Retain the short Inbox fallback when
     // Realtime is down or Gmail needs browser-assisted recovery.
-    const gmailNeedsFallback = gmailOAuthConnected && !gmailSyncHealth?.preferPush;
-    const pollMs = gmailNeedsFallback || !inboxRealtimeConnected ? 15_000 : 60_000;
-    const idlePollMs = gmailNeedsFallback || !inboxRealtimeConnected ? pollMs : 120_000;
+    const { pollMs, idlePollMs } = inboxPollIntervals({
+      gmailConnected: gmailOAuthConnected, gmailPrefersPush: gmailSyncHealth?.preferPush, realtimeConnected: inboxRealtimeConnected,
+    });
     let stopPolling: (() => void) | undefined;
     const tick = (passive = true) => {
       if (document.visibilityState === "hidden") return;
