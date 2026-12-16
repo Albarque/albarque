@@ -1,5 +1,6 @@
 import { assertRpcCapable, canUseRpc } from "./database-rpc";
 import { InvalidCalendarRange, validCalendarRange } from "@/lib/calendar-range";
+import { calendarStorageTimestamp } from "@/lib/calendar-time-span";
 import { isExplicitCalendarCommand } from "@/lib/calendar-command";
 import { orderWorkspaceMutations, collectMutationReferences } from "@/lib/relationship-mutation-order";
 import { deleteAlbarqueCalendarItemFromGoogle } from "./google-calendar";
@@ -1243,11 +1244,6 @@ function replaceMutationReferences(value: unknown, refsByMutationId: Map<string,
     );
   }
   return value;
-}
-// All-day dates use the same UTC-noon date carrier as calendarDraftItem.
-// Preserve the supplied local date before timestamptz converts its offset.
-function calendarStorageTimestamp(value: string | undefined, allDay?: boolean) {
-  return value && allDay ? value.slice(0, 10) + "T12:00:00.000Z" : value;
 }
 export function isExplicitWorkspaceCommand(message: string, mutations: ProposedWorkspaceMutation[]) {
   if (mutations.length === 0) return false;
