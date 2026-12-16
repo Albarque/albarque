@@ -4,8 +4,7 @@ import { actionsForUpdate, type SharedUpdateAction } from "./shared-update-actio
 import { scheduleRiskStillSupported } from "./updates-schedule";
 import { calendarBlocksTime } from "./calendar-time-meaning";
 import { routineUpdateNotice, updateDueToday } from "./updates-importance";
-import { calendarTitle, sameProposedOccurrence } from "./updates-calendar-revision";
-import { sameBookedTravelOccurrence } from "./booked-travel-occurrence";
+import { calendarContainsOccurrence, occurrenceGroupKey, type MatchableOccurrence } from "./calendar-occurrence-match";
 import type { CalendarComparison } from "./calendar-consistency";
 import { eventAlreadyPassed as eventPassed, expiredOneTimeWindow as expiredOneTime, type RequestExpiryInput } from "./request-expiry";
 import { automatedSenderAddress, senderEarnsToday } from "./email-sender-kind";
@@ -170,20 +169,11 @@ export function selectTodayEmailObligations(messages: InboxMessageListItem[], no
       rank(b) - rank(a) || emailActivity(b).localeCompare(emailActivity(a))).slice(0, 1);
   });
 }
-function calendarEventDateKey(startsAt: string): string | undefined {
-  if (/^\d{4}-\d{2}-\d{2}(?:$|T.*[+-]\d{2}:\d{2}$)/.test(startsAt)) return startsAt.slice(0, 10);
-  const parsed = new Date(startsAt);
-  if (Number.isNaN(parsed.getTime())) return undefined;
-  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
-}
 export function calendarProposalEventKey(packet: ReviewPacketSummary): string | undefined {
   if (packet.identityConflicts?.length || packet.conflicts?.length || packet.mutations.length !== 1) return undefined;
   const mutation = packet.mutations[0];
-  if (mutation.kind !== "create_calendar_item" || !mutation.calendarItem?.title || !mutation.calendarItem?.startsAt) return undefined;
-  const title = calendarTitle(mutation.calendarItem.title);
-  const date = calendarEventDateKey(mutation.calendarItem.startsAt);
-  if (!title || !date) return undefined;
-  return `${title}::${date}`;
+  if (mutation.kind !== "create_calendar_item") return undefined;
+  return occurrenceGroupKey(mutation.calendarItem ?? {});
 }
 export function calendarProposalScore(packet: ReviewPacketSummary, pinned: boolean): number[] {
   const item = packet.mutations[0]?.calendarItem as
@@ -208,35 +198,9 @@ function futureCalendarOccurrence(event: { startsAt?: string; allDay?: boolean }
   const date = event.startsAt.slice(0, 10);
   return Date.parse(date + "T00:00:00") > new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
 }
-type ActivityOccurrence = Parameters<typeof sameProposedOccurrence>[0];
-function sameRoomAndBuilding(left = "", right = "") {
-  const parts = (location: string) => {
-    const text = calendarTitle(location);
-    const room = text.match(/\broom \d\w*\b/)?.[0];
-    const building = text.match(/\bbuilding \d+\b/)?.[0];
-    if (!room || !building) return;
-    const qualifiers = text.replace(room, "").replace(building, "").split(" ").filter(word => word && word !== "of");
-    return { room, building, qualifiers };
-  };
-  const a = parts(left), b = parts(right);
-  if (!a || !b || a.room !== b.room || a.building !== b.building) return false;
-  // One description may add a campus or floor. Two different campuses are not a match.
-  return a.qualifiers.every(word => b.qualifiers.includes(word)) || b.qualifiers.every(word => a.qualifiers.includes(word));
-}
-export function calendarAlreadyContains(calendar: ActivityOccurrence[], candidate: ActivityOccurrence, timeZone?: string) {
-  return calendar.some(existing => {
-    if (sameProposedOccurrence(candidate, existing)) return true;
-    if (candidate.icalUid && existing.icalUid) return false;
-    if ((!candidate.location || !existing.location || calendarTitle(candidate.location) === calendarTitle(existing.location)) &&
-        sameBookedTravelOccurrence(candidate, existing, timeZone)) return true;
-    // Today also recognizes reordered titles for an identified room and building.
-    if (Boolean(existing.allDay) !== Boolean(candidate.allDay) || Date.parse(existing.startsAt) !== Date.parse(candidate.startsAt) ||
-        (candidate.endsAt && Date.parse(candidate.endsAt) !== Date.parse(existing.endsAt ?? ""))) return false;
-    const proposedTitle = calendarTitle(candidate.title).split(" ").filter(token => token.length > 2);
-    const savedTitle = new Set(calendarTitle(existing.title).split(" "));
-    return proposedTitle.length >= 3 && proposedTitle.every(token => savedTitle.has(token)) &&
-      sameRoomAndBuilding(candidate.location, existing.location);
-  });
+/** Today asks the occurrence matcher, the same module approval and supersede use. */
+export function calendarAlreadyContains(calendar: MatchableOccurrence[], candidate: MatchableOccurrence, timeZone?: string) {
+  return calendarContainsOccurrence(calendar, candidate, timeZone);
 }
 /** How long a pending proposal without a calendar date stays on Today after its last update. */
 const PROPOSAL_REVIEW_DAYS = 7;
