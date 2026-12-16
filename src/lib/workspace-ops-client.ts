@@ -42,7 +42,7 @@ export type WorkspaceOpsTransport = {
     save(projectId: string, body: Record<string, unknown>): Promise<Outcome<Record<string, unknown>>>;
   };
   notes: {
-    assist(body: { action: string; text: string; instructions: string; locale: string }, signal?: AbortSignal): Promise<Outcome<{ suggestion?: string }>>;
+    assist?(body: { action: string; text: string; instructions: string; locale: string }, signal?: AbortSignal): Promise<Outcome<{ suggestion?: string }>>;
     versions(noteId: string, before: number | null, signal: AbortSignal): Promise<{ versions: NoteRevision[]; next: number | null }>;
     version(noteId: string, version: number, signal: AbortSignal): Promise<{ version: { body_md: string } }>;
     backups(): Promise<Outcome<{ backups: NoteBackup[] }>>;
@@ -74,7 +74,6 @@ export function createHttpWorkspaceOps(): WorkspaceOpsTransport {
       save: (projectId, body) => requestOutcome(`/api/projects/${encodeURIComponent(projectId)}/workspace`, jsonRequest("POST", body)),
     },
     notes: {
-      assist: (body, signal) => requestOutcome("/api/notes/assist", jsonRequest("POST", body, { signal })),
       versions: (noteId, before, signal) => apiGet("/api/knowledge/note-history?note=" + encodeURIComponent(noteId) + (before ? "&before=" + before : ""), undefined, { signal, cache: "no-store" }),
       version: (noteId, version, signal) => apiGet("/api/knowledge/note-history?note=" + encodeURIComponent(noteId) + "&version=" + version, undefined, { signal, cache: "no-store" }),
       backups: () => requestOutcome("/api/workspace/canonical-note-backups"),

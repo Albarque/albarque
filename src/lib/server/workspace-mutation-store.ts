@@ -1,3 +1,4 @@
+import { InvalidCalendarRange, validCalendarRange } from "@/lib/calendar-range";
 import { isExplicitCalendarCommand } from "@/lib/calendar-command";
 import { orderWorkspaceMutations, collectMutationReferences } from "@/lib/relationship-mutation-order";
 import { deleteAlbarqueCalendarItemFromGoogle } from "./google-calendar";
@@ -485,7 +486,7 @@ export function applyWorkspaceMutationToRows(
         title: mutation.patch.title,
         kind: mutation.patch.kind,
         starts_at: calendarStorageTimestamp(mutation.patch.startsAt, mutation.patch.allDay),
-        ends_at: calendarStorageTimestamp(mutation.patch.endsAt, mutation.patch.allDay),
+        ends_at: mutation.patch.endsAt === "" ? null : calendarStorageTimestamp(mutation.patch.endsAt, mutation.patch.allDay),
         all_day: mutation.patch.allDay,
         location: mutation.patch.location,
         ical_uid: mutation.patch.icalUid,
@@ -667,6 +668,7 @@ export async function applyWorkspaceMutationBatchTransaction(
     return applyWorkspaceMutationBatchFallback(userId, mutations, db, options);
   }
 
+  await checkCalendarRanges(userId, mutations, db);
   const built = buildWorkspaceMutationTransaction(userId, mutations, options);
   const proposalIds = Array.from(new Set(options.proposalIds ?? []));
   await options.reviewedNote?.beforeInsert();
@@ -990,12 +992,38 @@ async function applyDirectWorkspaceMutation(userId: string, action: LegacyDirect
   const mutation = mutationFromDirectAction(action, `direct-${randomUUID()}`);
   return applyApprovedWorkspaceMutation(userId, mutation, db);
 }
+// Validate effective values for partial edits, including consecutive edits in one batch.
+async function checkCalendarRanges(userId: string, mutations: ProposedWorkspaceMutation[], db: SupabaseLike) {
+  type Schedule = { starts_at: string; ends_at: string | null; all_day: boolean };
+  const schedules = new Map<string, Schedule>();
+  for (const mutation of mutations) {
+    if (mutation.kind === "create_calendar_item") {
+      const { startsAt, endsAt, allDay } = mutation.calendarItem;
+      if (!validCalendarRange(startsAt, endsAt, allDay)) throw new InvalidCalendarRange();
+    }
+    if (mutation.kind !== "update_calendar_item") continue;
+    const { calendarItemId, patch } = mutation;
+    if (patch.startsAt === undefined && patch.endsAt === undefined && patch.allDay === undefined) continue;
+    const prior = patch.startsAt !== undefined && patch.endsAt !== undefined && patch.allDay !== undefined
+      ? undefined
+      : schedules.get(calendarItemId) ?? await checkedSingle<Schedule>(
+        db.from("workspace_calendar_items").select("starts_at,ends_at,all_day").eq("user_id", userId).eq("id", calendarItemId).single()
+      );
+    const starts_at = patch.startsAt ?? prior?.starts_at ?? "";
+    const ends_at = patch.endsAt === undefined ? prior?.ends_at ?? null : patch.endsAt || null;
+    const all_day = patch.allDay ?? prior?.all_day ?? false;
+    if (!validCalendarRange(starts_at, ends_at, all_day)) throw new InvalidCalendarRange();
+    schedules.set(calendarItemId, { starts_at, ends_at, all_day });
+  }
+}
+
 async function applyApprovedWorkspaceMutation(
   userId: string,
   mutation: ProposedWorkspaceMutation,
   db: SupabaseLike,
   options: ApplyMutationOptions = {}
 ) {
+  await checkCalendarRanges(userId, [mutation], db);
   if (mutation.kind === "create_task" && mutation.task.sourceEmailMessageId) throw new Error("ASSISTANT_UNAVAILABLE");
   const applied = applyWorkspaceMutationToRows(userId, mutation, new Date().toISOString(), { trustState: options.trustState, createdBy: options.createdBy });
   if (options.calendarInviteId && applied.operation === "insert" && applied.table === "workspace_calendar_items") {

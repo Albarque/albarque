@@ -12,11 +12,11 @@ import { LoaderCircle, LockKeyhole, MessageCircle, Paperclip, Send } from "lucid
 import { isAppLocale, localizedCopy } from "@/lib/preferences";
 import { chatRunActive } from "@/lib/manager-chat-runs";
 import { nextProjectMilestone, type ProjectChatState } from "@/lib/project-chat";
-import { useProductTransport } from "@/lib/product-transport/context";
+import type { ProjectChatTransport } from "@/lib/project-chat-client";
 import type { WorkspacePlan } from "@/lib/types";
 import styles from "./project-chat.module.css";
 const empty: ProjectChatState = { messages: [], run: null, updates: [], context: null };
-export function ProjectChat({ project, nextStep, onViewUpdate, onState, onUpdated }: { project: WorkspacePlan; nextStep?: string; onViewUpdate?: (id: string) => void; onState: (value: ProjectChatState) => void; onUpdated: () => void }) {
+export function ProjectChat({ projectChat, project, nextStep, onViewUpdate, onState, onUpdated }: { projectChat: ProjectChatTransport; project: WorkspacePlan; nextStep?: string; onViewUpdate?: (id: string) => void; onState: (value: ProjectChatState) => void; onUpdated: () => void }) {
   const locale = useLocale(), copy = (en: string, zh: string, ja: string) => localizedCopy(locale, en, zh, ja);
   const assistant = useAssistantIdentity(locale);
   const storageKey = `albarque.project-draft.${project.id}`;
@@ -37,7 +37,6 @@ export function ProjectChat({ project, nextStep, onViewUpdate, onState, onUpdate
   const callbacks = useRef({ onState, onUpdated }); callbacks.current = { onState, onUpdated };
   const panelId = useId();
   const busy = sending || applying || !!(state.run && chatRunActive(state.run));
-  const { projectChat } = useProductTransport();
   const projectId = project.id;
   const close = useCallback((focus = false) => { openRef.current = false; setOpen(false); if (focus) button.current?.focus(); }, []);
   useEffect(() => {

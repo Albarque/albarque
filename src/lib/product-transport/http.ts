@@ -25,7 +25,6 @@ import { createHttpMailAccounts } from "@/lib/mail-accounts-client";
 import { alwaysShowSenderImages, getEmailMessageBody, getEmailMessageDetail, getEmailThreadPage, listReadWithAiSenders, listSenderImageExceptions, readSenderWithAi, removeSenderImageException, removeSenderImageExceptions, stopReadingSenderWithAi } from "@/lib/api/email-messages";
 import { createManagerConversation, deleteManagerConversation, listManagerRoutines, patchManagerConversation, getManagerConversation, getUpdatesUnread, getUpdates, getUpdatesHistory, listManagerConversations, patchUpdates } from "@/lib/api/manager";
 import { createHttpCalendarReview } from "@/lib/calendar-review-client";
-import { createHttpProjectChat } from "@/lib/project-chat-client";
 import { createHttpScheduleReview } from "@/lib/schedule-review-client";
 import { apiSend } from "@/lib/api/client";
 import type { ChatMessage } from "@/lib/types";
@@ -103,18 +102,12 @@ export function createHttpTransport(owner: string): ProductTransport {
     workspaceOps: createHttpWorkspaceOps(),
     relationships: createHttpRelationships(),
     todayActions: createHttpTodayActions(),
-    noteConversation: {
-      read: (noteId, signal, before) => apiGet("/api/notes/conversation?note=" + encodeURIComponent(noteId) +
-        (before ? "&before=" + before : ""), undefined, { signal, cache: "no-store" }),
-      send: (body, signal) => apiSend("/api/notes/conversation", "POST", body, undefined, { signal }),
-    },
     desk: createHttpDesk(),
     app: createHttpApp(),
     projectsApi: createHttpProjects(),
     // The existing API modules are the HTTP layer for these operation families.
     mailMessages: emailMessages, mailDrafts: emailDrafts, mailLabels: emailLabels, mailTriageRules: emailTriageRules,
     mailActionJobs: emailActionJobs, mailGmail: gmailApi, mailInbox: inboxApi, approvalsApi: approvalsModule, workApi: workModule, calendarApi: calendarModule,
-    projectChat: createHttpProjectChat(),
     scheduleReview: createHttpScheduleReview(),
     calendarReview: createHttpCalendarReview(),
   };

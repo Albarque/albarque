@@ -424,7 +424,7 @@ function displayTimelineTime(value: string, locale: string) {
   return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
 function ProjectDetail({ id, title, archived, active, owner, initialProject, cache }: { id: string; active: boolean; owner?: string; title?: string; archived: boolean; initialProject?: ProjectListItem; cache: Map<string, ProjectSnapshot> }) {
-  const { projectsApi } = useProductTransport();
+  const { projectsApi, projectChat } = useProductTransport();
   const t = useTranslations("projects");
   const locale = useLocale();
   const [view, setView] = useState<"timeline" | "files" | "objectives">("timeline");
@@ -654,7 +654,7 @@ function ProjectDetail({ id, title, archived, active, owner, initialProject, cac
       </div>
       <div className={styles.projectHeaderActions}>
         {canAdd && <button type="button" className="om-button" onClick={() => setAdding(true)}><MailPlus size={16} aria-hidden />{t("addEmail")}</button>}
-        {projectData && !archived && <ProjectChat key={id} project={{ ...projectData.project, id }} nextStep={context?.nextStep ?? history?.handoff?.nextStep ?? undefined} onViewUpdate={viewSource} onState={setChat} onUpdated={() => setRevision(value => value + 1)} />}
+        {projectData && !archived && projectChat && <ProjectChat key={id} projectChat={projectChat} project={{ ...projectData.project, id }} nextStep={context?.nextStep ?? history?.handoff?.nextStep ?? undefined} onViewUpdate={viewSource} onState={setChat} onUpdated={() => setRevision(value => value + 1)} />}
       </div>
     </header>
     {error && <p role="alert">{t("loadError")} <button className="om-button" onClick={() => setRevision(value => value + 1)}>{t("retry")}</button></p>}

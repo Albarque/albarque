@@ -24,6 +24,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
       - run: npm run check:feature-registry
+      - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm test -- --maxWorkers=2
       - run: npm run desktop:build

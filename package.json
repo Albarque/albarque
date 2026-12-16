@@ -12,7 +12,7 @@
     "build": "next build",
     "start": "next start",
     "check:feature-registry": "node scripts/check-feature-registry.mjs",
-    "lint": "next lint",
+    "lint": "eslint .",
     "test": "vitest run",
     "desktop:build": "node scripts/run-with-env.mjs ALBARQUE_DATABASE=local -- next build",
     "desktop:start": "node scripts/run-with-env.mjs NODE_ENV=production -- electron .",
@@ -74,7 +74,7 @@
     "jsdom": "^31.0.1",
     "knip": "^6.53.0",
     "playwright": "^1.60.0",
-    "typescript": "^7.0.2",
+    "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   },
   "overrides": {

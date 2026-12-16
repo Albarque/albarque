@@ -46,11 +46,11 @@ export function TopBar({
       </button>
       <div className="om-brand-account">
         <Link
-          href="/manager"
+          href="/today"
           onClick={event => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
-            navigateClient("/manager");
+            navigateClient("/today");
           }}
           className="om-brand-mark"
           aria-label={t("brandHome")}

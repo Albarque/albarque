@@ -696,7 +696,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
             onOpen={() => setDiscoveryOpen("watch")} />}
           <div className="om-today-grid" data-activity-expanded={expandedActivity||undefined}>
             <TodayActivityFeed rows={activityRows} name={manager.assistantName} now={referenceTime} loading={updatesLoading||inboxLoading||proposalsLoading}
-              history={<span className="om-today-activity-history"><Link className="om-today-history-link" href="/updates" onClick={event=>followClientLink(event,"/updates")}>{l("Activity history","活动历史","アクティビティ履歴")}</Link></span>}
+              history={null}
               errors={[updatesError,inboxError,proposalsError]} retry={reload} filter={actionFilter}
               emptyState={quiet ? (
                 <div className="om-today-quiet">

@@ -3492,7 +3492,7 @@
       },
       "calendar-events": {
         "title": "管理日程",
-        "body": "选择日期并打开事件以查看或编辑详情。删除前请在确认框核对事件和所属日历。从笔记创建的日程可通过「打开来源笔记」返回原文。"
+        "body": "选择日期并打开事件以查看或编辑详情。删除前请在确认框核对事件和所属日历。从笔记创建的日程可通过「打开来源笔记」返回原文。本地日程的结束时间可留空。编辑 Google 日历日程时必须填写结束时间。如填写，必须晚于开始时间。跨夜日程请选择次日结束。全天日程可在同一天开始和结束。"
       },
       "calendar-connector": {
         "title": "连接外部日历",
@@ -4729,7 +4729,7 @@
     "searchItems": "搜索邮件主题和日程标题",
     "searchItemsButton": "搜索",
     "noMatchingItems": "没有匹配的项目。",
-    "reviewItemsButton": "核对摘录",
+    "reviewItemsButton": "核对 {count} 条摘录",
     "recordSend": "发送给 AI",
     "recordConsent": "点击「发送给 AI」后，所选摘录才会发送给 AI 服务商。",
     "addItem": "添加项目",
@@ -5478,6 +5478,7 @@
     "priceNote": "价格为标价，实际账单可能不同。",
     "advancedSome": "{count} 项任务使用单独的模型",
     "advancedNone": "所有任务都使用上面的模型",
+    "recommendedSelected": "已选择",
     "recommendedInUse": "使用中",
     "recommendedWhy": "便宜又快。整理邮件和起草回复不需要顶级模型。",
     "recommendedLabel": "推荐",

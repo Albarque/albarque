@@ -279,7 +279,7 @@ export function AiProviderSettings() {
               <p className="om-hint">{t("recommendedWhy")}</p>
             </div>
             {model.trim() === recommendedEntry.id ? (
-              <span className="om-ai-recommended-state"><Check size={14} aria-hidden="true" />{t("recommendedInUse")}</span>
+              <span className="om-ai-recommended-state"><Check size={14} aria-hidden="true" />{t(status?.configured && status.provider === provider && status.model === recommendedEntry.id ? "recommendedInUse" : "recommendedSelected")}</span>
             ) : (
               <button type="button" className="om-button om-button-secondary" disabled={Boolean(busy)} onClick={() => setModel(recommendedEntry.id)}>
                 {t("useRecommended")}
