@@ -1,5 +1,5 @@
 import type { EmailDraftingPreferences } from "./types";
-import { normalizeEmailDraftingPreferences } from "./manual-email-drafting-preferences";
+import { normalizeEmailDraftingPreferences } from "./email-drafting-preferences";
 export function normalizeAccountDraftingOverrides(value: unknown): Partial<EmailDraftingPreferences> | null {
   if (value === null) return null;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid account drafting settings.");

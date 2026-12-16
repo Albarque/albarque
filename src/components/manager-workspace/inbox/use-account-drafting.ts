@@ -1,6 +1,6 @@
 import { mergeAccountDraftingPreferences } from "@/lib/email-account-preferences";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { normalizeEmailDraftingPreferences, normalizeEmailDraftSignature } from "@/lib/manual-email-drafting-preferences";
+import { normalizeEmailDraftingPreferences, normalizeEmailDraftSignature } from "@/lib/email-drafting-preferences";
 import type { EmailDraftSignature } from "@/lib/types";
 import type { useMailAccounts } from "@/components/email/use-mail-accounts";
 import type { useManagerWorkspace } from "../ManagerWorkspaceProvider";

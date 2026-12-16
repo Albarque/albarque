@@ -1,7 +1,7 @@
 import type { EmailTriageV2, InboxMessageListItem, InboxRecommendedAction, MailStatus, PendingEmailDraft, RoutedEmailMessage } from "@/lib/types";
 import { emptyInboxCounts, type InboxPage } from "../inbox-cache";
 import { formatShortDate } from "./inbox-format";
-import { mailStatusFor } from "@/lib/manual-triage-decision";
+import { mailStatusFor } from "@/lib/triage-decision";
 export function buildFallbackInboxPage(
   messages: RoutedEmailMessage[],
   workflows: MailStatus[],

@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import { existsSync } from "node:fs";
 import { BACKGROUND_DRAIN_SCHEDULE } from "./background-drain/schedule";
-import { fallbackEmailTriageV2 } from "./manual-email-triage-classification";
+import { fallbackEmailTriageV2 } from "./email-triage-classification";
 import { getAiCapabilities } from "./ai-capabilities";
 
 it("ships manual mail processing without an assistant runtime", async () => {

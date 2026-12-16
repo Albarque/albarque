@@ -13,7 +13,7 @@ import { SharedUpdateActionStatus } from "../manager-workspace/SharedUpdateActio
 import { updateMessageParts } from "@/lib/update-message";
 import { calendarSpansWholeDays } from "@/lib/calendar-time-meaning";
 import { emailUpdateNoteFiles, emailUpdateNoteText } from "@/lib/update-note-files";
-import { emailSenderKind } from "@/lib/manual-email-sender-kind";
+import { emailSenderKind } from "@/lib/email-sender-kind";
 import { formatInboxSender } from "../manager-workspace/inbox/inbox-format";
 import { todayEmailAction, todayRequestTaskTitle, todayManualTaskDate } from "@/lib/today-sections";
 import { Children, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";

@@ -1,5 +1,5 @@
 "use client";
-import { emailDraftSignatureText } from "@/lib/manual-email-drafting-preferences";
+import { emailDraftSignatureText } from "@/lib/email-drafting-preferences";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { Check, MessageSquareText, RotateCcw, Send, X } from "lucide-react";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";

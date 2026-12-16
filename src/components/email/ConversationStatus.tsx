@@ -1,7 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { mailStatusFor } from "@/lib/manual-triage-decision";
+import { mailStatusFor } from "@/lib/triage-decision";
 import type { EmailTriagePriority, RoutedEmailMessage } from "@/lib/types";
 const priorityLabels = {
  en: { high: "High priority", medium: "Medium priority", low: "Low priority" },

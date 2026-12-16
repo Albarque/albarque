@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { isHistorical, memoryKinds, memoryTimingFor, type MemoryKind } from "@/lib/memory-retention";
-import { memoryRecallDate } from "@/lib/manual-memory-recall-ranking";
+import { memoryRecallDate } from "@/lib/memory-recall-ranking";
 import { useTranslations } from "next-intl";
 import type { CanonicalMemoryEntry } from "@/lib/types";
 export function MemoryTopicActions({ entry, automatic, busy, onPatch }: { entry: CanonicalMemoryEntry; automatic: boolean; busy: boolean; onPatch: (id: string, patch: Record<string, unknown>, message: string) => Promise<void> }) {

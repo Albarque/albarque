@@ -5,7 +5,7 @@ import type { WorkspaceContent } from "@/lib/workspace-content";
 import { randomUUID } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isLegacyDemoMutation, legacyDemoChatBodies, legacyDemoFolderSeedIds, legacyDemoSessionItemTitles, legacyDemoSourceRefLabels } from "@/lib/legacy-demo-cleanup";
-import { normalizeEmailDraftingPreferences } from "@/lib/manual-email-drafting-preferences";
+import { normalizeEmailDraftingPreferences } from "@/lib/email-drafting-preferences";
 import { workspaceWithEmailConnectionState } from "@/lib/email-workspace-state";
 import { initialWorkspace } from "@/lib/sample-workspace";
 import { normalizeBootstrapAnswers } from "@/lib/workspace";

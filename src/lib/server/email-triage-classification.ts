@@ -1,6 +1,6 @@
-import { readConfirmedRequestReason } from "@/lib/manual-request-settlement";
-import { normalizeStoredDisposition, normalizeTriageFlags, normalizeTriageQueue } from "@/lib/manual-triage-decision";
-import { normalizeLegacyTriageLabel, normalizeTriagePriority, normalizeTriageSource } from "./manual-email-triage-normalization";
+import { readConfirmedRequestReason } from "@/lib/request-settlement";
+import { normalizeStoredDisposition, normalizeTriageFlags, normalizeTriageQueue } from "@/lib/triage-decision";
+import { normalizeLegacyTriageLabel, normalizeTriagePriority, normalizeTriageSource } from "./email-triage-normalization";
 import type { EmailLabelSummary, EmailTriageDisposition, EmailTriageFlag, EmailTriageLabel, EmailTriagePriority, EmailTriageQueue, EmailTriageSource, EmailTriageV2, MailStatus } from "@/lib/types";
 import type { EmailRelevanceInput, EmailBroadcastClassification, EmailTriageClassification, EmailMessageTriageRow } from "./email-triage-types";
 import { normalizeLockedFields, asRecord } from "./email-triage-message";

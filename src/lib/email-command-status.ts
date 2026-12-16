@@ -1,4 +1,4 @@
-import { mailStatusFor, patchForMailStatus, queuesForMailStatus } from "@/lib/manual-triage-decision";
+import { mailStatusFor, patchForMailStatus, queuesForMailStatus } from "@/lib/triage-decision";
 import type { BulkEmailMessageAction, EmailMessageCommand, EmailTriagePatch, EmailTriageV2, MailStatus } from "@/lib/types";
 /**
  * What a command does to a message's Mail status. The server applies these patches and the Inbox

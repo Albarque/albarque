@@ -1,5 +1,5 @@
 import type { LibraryState } from "./knowledge-library";
-import type { TriageEvidenceSource } from "./manual-email-triage-evidence";
+import type { TriageEvidenceSource } from "./email-triage-evidence";
 import type { MemoryKind } from "./memory-retention";
 import type { RelativeLimit } from "./memory-limit";
 import type { BundledMailPolicyCandidate, BundledMailPolicyDecision, CompiledEmailLabelIntentV1, PendingEmailDraft, RoutedEmailMessage } from "./email-types";
@@ -11,7 +11,7 @@ export type { WorkspaceProposalBatch, ProposalSource, ProposalFieldEvidence, Pro
 import type { ProjectOverviewState } from "@/lib/project-workspace";
 import type { AppLocale, LocalePreference } from "./preferences";
 import type { InboxQuery } from "./inbox-query";
-import type { EmailTriageDisposition, EmailTriageFlag, EmailTriagePriority, EmailTriageQueue, MailStatus } from "./manual-triage-decision";
+import type { EmailTriageDisposition, EmailTriageFlag, EmailTriagePriority, EmailTriageQueue, MailStatus } from "./triage-decision";
 export type { EmailTriageDisposition, EmailTriageFlag, EmailTriagePriority, EmailTriageQueue, MailStatus };
 export type TrustState =
   "working" | "candidate" | "approved" | "rejected" | "archived";
@@ -101,7 +101,7 @@ export type AgentEmailTriageResult = {
   /** A disposable citation for Today discovery. Independent of inbox placement. */
   todayCandidateQuote?: string;
   workInvitation?: { contextIndex: number; contextQuote: string; date: string; quote: string };
-  assessment?: import("./manual-email-triage-evidence").TriageAssessment;
+  assessment?: import("./email-triage-evidence").TriageAssessment;
   conversation?: EmailConversationAssessment;
   queue: EmailTriageQueue;
   priority: EmailTriagePriority;
@@ -146,7 +146,7 @@ type AgentEmailWorkspaceExistingMatch = {
 export type AgentEmailWorkspaceProposalSpec = {
   /** An owned, supplied record to update instead of creating a duplicate. */
   existingObjectId?: string;
-  suggestionAssessment?: import("./manual-work-suggestion-policy").SuggestionAssessment;
+  suggestionAssessment?: import("./work-suggestion-policy").SuggestionAssessment;
   suggestionContextFingerprint?: string;
   id?: string;
   kind: AgentEmailWorkspaceProposalKind;
@@ -330,15 +330,15 @@ export type ChatMessage = {
   calendarGap?: { sourceId: string; sourceVersion: string; sourceTitle?: string; relatedLinks?: import("./updates-related-links").UpdateRelatedLink[]; event: import("./server/calendar-gap-evidence").CalendarGapSuggestion };
   updateFinding?: {
     id: string; summary: string; significance: string; nextStep: string; urgent: boolean; dismissed?: boolean;
-    importance?: import("./manual-updates-importance").UpdateImportance;
-    calendarComparison?: import("./manual-calendar-consistency").CalendarComparison; scheduleRisks?: import("./updates-schedule").ScheduleRisk[];
+    importance?: import("./updates-importance").UpdateImportance;
+    calendarComparison?: import("./calendar-consistency").CalendarComparison; scheduleRisks?: import("./updates-schedule").ScheduleRisk[];
     calendarReview?: { key: string; hasDeletionProposals?: boolean; deletionProposals?: import("./schedule-deletion-proposals").ScheduleDeletionProposal[]; occurrences?: import("./updates-calendar-reconciliation").ReviewOccurrence[] };
     relatedLinks?: import("./updates-related-links").UpdateRelatedLink[];
-    sources: Array<import("./manual-updates-policy").UpdateEvidenceSource & {quotes?:string[]}>;
+    sources: Array<import("./updates-policy").UpdateEvidenceSource & {quotes?:string[]}>;
   };
   createdAt?: string;
   proactive?: { eventId: string; sourceMessageId: string; sender: string; receivedAt: string; details?: string;
-    highlight?: { urgent?: boolean; importance?: import("./manual-updates-importance").UpdateImportance; relatedLinks?: import("./updates-related-links").UpdateRelatedLink[]; topic?: "security"; confirmedFacts?:Array<{text:string;evidence:Array<{messageId:string;quote:string}>}>; unresolvedFacts?:string[]; evidenceCoverage?:EmailChatContext["evidenceCoverage"];sourceVersions?:Array<{messageId:string;version:string;accountRevision?:number}>; sourceReferences?: Array<{ messageId: string; label: string }>; attachmentCoverage?: Array<{filename: string;status: string;truncated?: boolean}>; postSendReview?: boolean; attachmentEvidence?: Array<{ messageId: string; attachmentId: string; filename: string; sha256: string; location: string; quote: string }>; kind: "attention" | "development" | "opportunity"; summary: string; significance: string; nextStep: string; replyAppropriate: boolean; relevanceEvidence?: Array<{ contextId: string; quote: string }>; evidence: Array<{ messageId: string; quote: string }> } };
+    highlight?: { urgent?: boolean; importance?: import("./updates-importance").UpdateImportance; relatedLinks?: import("./updates-related-links").UpdateRelatedLink[]; topic?: "security"; confirmedFacts?:Array<{text:string;evidence:Array<{messageId:string;quote:string}>}>; unresolvedFacts?:string[]; evidenceCoverage?:EmailChatContext["evidenceCoverage"];sourceVersions?:Array<{messageId:string;version:string;accountRevision?:number}>; sourceReferences?: Array<{ messageId: string; label: string }>; attachmentCoverage?: Array<{filename: string;status: string;truncated?: boolean}>; postSendReview?: boolean; attachmentEvidence?: Array<{ messageId: string; attachmentId: string; filename: string; sha256: string; location: string; quote: string }>; kind: "attention" | "development" | "opportunity"; summary: string; significance: string; nextStep: string; replyAppropriate: boolean; relevanceEvidence?: Array<{ contextId: string; quote: string }>; evidence: Array<{ messageId: string; quote: string }> } };
   replyTo?: { messageId: string; preview: string; sourceMessageId?: string };
   emailDraftId?: string;
   recurringRun?: { taskId: string; runId: string };
@@ -875,7 +875,7 @@ type WorkspaceMutationProposalMetadata = {
   contactReconciliation?: import("./contact-reconciliation").ContactReconciliation;
   reconciliationCandidate?: import("./contact-reconciliation").ContactCandidate;
   targetSnapshot?: { table: string; id: string; digest: string };
-  suggestionAssessment?: import("./manual-work-suggestion-policy").SuggestionAssessment;
+  suggestionAssessment?: import("./work-suggestion-policy").SuggestionAssessment;
   suggestionContextFingerprint?: string;
   proposalBatchId?: string;
   sequenceNo?: number;
@@ -1077,7 +1077,7 @@ export type AgentRequestPayload = {
   emailSummarySourceItems?: EmailSummarySourceItem[];
   emailChatContext?: EmailChatContext;
   emailTriageLabels?: EmailLabelSummary[];
-  emailTriageEvidence?: import("./manual-email-triage-evidence").TriageEvidencePacket;
+  emailTriageEvidence?: import("./email-triage-evidence").TriageEvidencePacket;
   emailTriageFiles?: { sources: TriageEvidenceSource[]; coverage: "complete" | "partial" };
   /** Bounded, owner-scoped context supplied by the Inbox worker for event invitations. */
   emailTriageWorkContext?: string[];

@@ -1,5 +1,5 @@
 import type { EmailDraftSignature, EmailDraftingPreferences } from "./types";
-import { appendEmailDraftSignature, emailDraftSignatureText, normalizeEmailDraftSignature, resolveReplyStyle, sanitizeDraftReplyBody } from "./manual-email-drafting-preferences";
+import { appendEmailDraftSignature, emailDraftSignatureText, normalizeEmailDraftSignature, resolveReplyStyle, sanitizeDraftReplyBody } from "./email-drafting-preferences";
 export function isReplySalutation(line: string) {
   return /^(?:(?:hi|hello|dear|greetings|good (?:morning|afternoon|evening))\b.{0,100}|[^。！？!?\n]{1,60}(?:先生|様|さま|さん|教授|御中|老师|女士|先生)[,，:：]?|[^。！？!?\n]{1,60}[，,]\s*您好[！!，,]?|您好[,，:：]?)$/iu.test(line.trim());
 }

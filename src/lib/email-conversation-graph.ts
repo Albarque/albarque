@@ -1,6 +1,6 @@
 import { conversationParent, displayEmailSegments } from "./email-conversation";
 import { detectEmailLanguage } from "./email-language";
-import { defaultUpdatesPreferences, matchesUpdateOutputLanguage, updatesOutputLanguage } from "./manual-updates-policy";
+import { defaultUpdatesPreferences, matchesUpdateOutputLanguage, updatesOutputLanguage } from "./updates-policy";
 import type { EmailConversationMessage } from "./types";
 /** Reuse saved summaries; never infer facts from subject lines or quoted history. */
 export function conversationCaption(message: EmailConversationMessage) {

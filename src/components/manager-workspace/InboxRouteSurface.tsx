@@ -73,7 +73,7 @@ import { EmailMessageCard } from "./inbox/email-message-card";
 import { categoryPicksAsSlugs, cycleInboxChip, inboxQueryForChipSelections, withInboxLeaveOuts } from "./inbox/inbox-filter-params";
 import { hasInboxFilterParams, readInboxChipSelections, saveInboxChipSelections, takeInboxPreferences } from "./inbox/inbox-startup";
 import { getEmailMessageActionModelV2 } from "./inbox/email-action-model";
-import { mailStatusFor } from "@/lib/manual-triage-decision";
+import { mailStatusFor } from "@/lib/triage-decision";
 type ObjectSurface =
   "people" | "opportunities" | "tasks" | "calendar" | "plans";
 type WorkView = "focus" | "projects" | "tasks" | "opportunities" | "calendar";

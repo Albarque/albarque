@@ -1,7 +1,7 @@
 import type { GeneratedRow } from "@/lib/supabase/row";
 import { randomUUID } from "crypto";
 import { isMemoryKind, validMemoryDate, type MemoryRetention } from "@/lib/memory-retention";
-import { memoryRecallDate } from "@/lib/manual-memory-recall-ranking";
+import { memoryRecallDate } from "@/lib/memory-recall-ranking";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CanonicalMemoryEntry, CanonicalMemorySection, CanonicalMemoryStatus, SourceType } from "@/lib/types";
 import { normalizeCanonicalMemorySection } from "@/lib/single-agents";

@@ -1,12 +1,12 @@
-import { normalizeStoredDisposition, normalizeTriageFlags, normalizeTriageQueue } from "@/lib/manual-triage-decision";
+import { normalizeStoredDisposition, normalizeTriageFlags, normalizeTriageQueue } from "@/lib/triage-decision";
 import type { EmailTriageDisposition, EmailTriagePatch, EmailTriagePriority, EmailTriageQueue } from "@/lib/types";
-import { evidenceTriageMode } from "@/lib/manual-email-triage-evidence";
+import { evidenceTriageMode } from "@/lib/email-triage-evidence";
 import { syncDraftFreshnessAfterTriage } from "./email-draft-freshness";
 import { createSupabaseAdmin } from "./supabase-admin";
 import type { EmailMessageTriageRow, EmailTriageClassification, SupabaseLike } from "./email-triage-types";
 import { EmailTriageConflictError } from "./email-triage-types";
 import { ensureDefaultEmailLabels, getEmailLabelIdsForSlugs } from "./email-triage-label-store";
-import { legacyToTriageV2 } from "./manual-email-triage-classification";
+import { legacyToTriageV2 } from "./email-triage-classification";
 import { asRecord, normalizeLockedFields, uniqueStringArray } from "./email-triage-message";
 import { mailStatusExclusionPlacement } from "@/lib/mail-status-exclusions";
 import { evaluatePersonalTriageRules, messageWithUserRuleClaims, type PersonalTriageRuleMatch } from "./email-triage-rules";

@@ -1,6 +1,6 @@
 import { type AppLocale } from "@/lib/preferences";
 import { stripEmailHtml } from "@/lib/email-card-preview";
-import { proactiveText } from "@/lib/manual-proactive-email-policy";
+import { proactiveText } from "@/lib/proactive-email-policy";
 import { PROJECT_EMAIL_LIMIT, type EmailProjectOption, type EmailProjectRevision, type ProjectCorrespondence, type ProjectEmail, type ProjectEmailMatch, type ProjectFile, type ProjectHandoff, type ProjectMilestone } from "@/lib/project-correspondence";
 import { type EvidenceSource } from "./email-evidence";
 import { createSupabaseAdmin } from "./supabase-admin";

@@ -1,7 +1,7 @@
 import type { EmailTriageV2, EmailMessageCommand, InboxMessageListItem, RoutedEmailMessage } from "@/lib/types";
 import { inboxMessageDrafts, inboxMessageDraft, getMessageTriage } from "./inbox-fallback-projection";
 import { formatTriageLabel, formatShortDate } from "./inbox-format";
-import { mailStatusFor } from "@/lib/manual-triage-decision";
+import { mailStatusFor } from "@/lib/triage-decision";
 import { localizedCopy } from "@/lib/preferences";
 export function shouldWarnMissingAttachment(message: InboxMessageListItem) {
   const draftText = inboxMessageDrafts(message)
