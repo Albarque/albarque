@@ -4,6 +4,7 @@ import type { ProposedWorkspaceMutation } from "@/lib/types";
 import { parseUpdatesPreferences } from "@/lib/updates-policy";
 import type { SupabaseLike } from "./email-work-job-queue";
 import { listPrimaryCalendarOccurrences } from "./updates-calendar-context";
+import { matchableCalendarEvents } from "@/lib/calendar-occurrence-match";
 const day = 86400000;
 export async function existingCalendarProposalIds(userId: string, mutations: ProposedWorkspaceMutation[], db: SupabaseLike, background = false) {
   const timestamps = mutations.flatMap(mutation =>
@@ -28,7 +29,7 @@ export async function existingCalendarProposalIds(userId: string, mutations: Pro
   const events = [
     ...(local.data ?? []).map(row => ({ title: row.title, startsAt: row.starts_at, endsAt: row.ends_at ?? undefined,
       allDay: row.all_day, icalUid: row.ical_uid ?? undefined, location: row.location ?? undefined })),
-    ...connected.filter(event => !event.declined && !event.seriesId),
+    ...matchableCalendarEvents(connected),
   ];
   return new Set(mutations.filter(mutation => matchesExistingCalendarItem(mutation, events, settings.data?.time_zone ?? undefined))
     .map(mutation => mutation.id));

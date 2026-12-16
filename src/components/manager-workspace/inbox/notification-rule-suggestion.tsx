@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Mail, Repeat2, X } from "lucide-react";
 import { useLocale } from "next-intl";
 import type { NotificationRuleProposal } from "@/lib/email-types";
+import { notificationRuleTarget } from "@/lib/email-notification-rule";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { useCategoryManagerCache } from "@/components/email/category-manager-cache";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
@@ -79,7 +80,7 @@ export function NotificationRuleSuggestion({ proposal }: { proposal: Notificatio
     try {
       const response = await mailTriageRules.saveTriageRuleSet({
         groups: proposal.groups,
-        target: { kind: "workflow", view: "fyi" },
+        target: notificationRuleTarget,
       }, undefined, errorMessage);
       if (!response.ruleSet) throw new Error(errorMessage);
       invalidateCategoryManagerCache();

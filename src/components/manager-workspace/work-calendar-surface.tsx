@@ -1,5 +1,5 @@
 "use client";
-import { validCalendarRange } from "@/lib/calendar-range";
+import { calendarSpanProblem, calendarStorageTimestamp, convertCalendarSpan } from "@/lib/calendar-time-span";
 import { WorkspacePageHeader } from "./page-header";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { localizedCopy } from "@/lib/preferences";
@@ -441,10 +441,8 @@ function ImportedGoogleEventEditor({ id, onCancel, onSaved }: { id: string; onCa
     calendarApi.getImportedGoogleCalendarEvent(id, controller.signal).then((event) => {
       if (controller.signal.aborted) return;
       // The form displays an inclusive last day. Google returns an exclusive end date.
-      const endDate = new Date(event.endsAt);
-      if (event.allDay) endDate.setUTCDate(endDate.getUTCDate() - 1);
-      const endsAt = event.allDay ? endDate.toISOString().slice(0, 10) : event.endsAt;
-      const editable = { ...event, endsAt };
+      const { endsAt } = convertCalendarSpan(event, "google", "form");
+      const editable = { ...event, endsAt: endsAt ?? event.endsAt };
       setOriginal(editable);
       setDraft({ ...editable, colorId: "", reminderMinutes: "" });
     }).catch((reason: unknown) => {
@@ -459,8 +457,9 @@ function ImportedGoogleEventEditor({ id, onCancel, onSaved }: { id: string; onCa
     for (const field of ["title", "location", "notes"] as const) {
       if (draft[field] !== original[field]) changes[field] = draft[field];
     }
-    const startsAt = draft.allDay ? draft.startsAt.slice(0, 10) : draft.startsAt;
-    const endsAt = draft.allDay ? draft.endsAt.slice(0, 10) : draft.endsAt;
+    // The server takes the form's bare dates and moves the last day to Google's exclusive end.
+    const schedule = convertCalendarSpan(draft, "form", "form");
+    const startsAt = schedule.startsAt, endsAt = schedule.endsAt ?? "";
     if (startsAt !== original.startsAt || endsAt !== original.endsAt) changes.schedule = { startsAt, endsAt };
     if (Object.keys(changes).length === 1) {
       onCancel();
@@ -538,9 +537,9 @@ export function CalendarEventEditor({
   fallbackStart.setHours(Math.max(9, fallbackStart.getHours()));
   const start = localDateTimeParts(value.startsAt, fallbackStart, value.allDay);
   const end = value.endsAt ? localDateTimeParts(value.endsAt, fallbackStart, value.allDay) : { date: "", time: "" };
-  const missingGoogleEnd = googleEvent && !value.endsAt;
-  const invalidRange = missingGoogleEnd || !validCalendarRange(value.startsAt || fallbackStart.toISOString(), value.endsAt, value.allDay);
-  const rangeMessage = missingGoogleEnd
+  const rangeProblem = calendarSpanProblem({ ...value, startsAt: value.startsAt || fallbackStart.toISOString() }, googleEvent ? "google" : "albarque", "form");
+  const invalidRange = rangeProblem !== null;
+  const rangeMessage = rangeProblem === "missing_end"
     ? localizedCopy(locale, "Google Calendar requires an end for this event.", "Google 日历日程必须填写结束时间。", "Google カレンダーの予定には終了日時が必要です。")
     : localizedCopy(locale, "The end must follow the start. All-day events can end on the same day.", "结束时间必须晚于开始时间。全天日程可以在当天结束。", "終了は開始より後にしてください。終日予定は同日でも構いません。");
 
@@ -550,7 +549,7 @@ export function CalendarEventEditor({
       return;
     }
     if (!date) return;
-    onChange(field, value.allDay ? date + "T12:00:00.000Z" : new Date(date + "T" + (time || "00:00")).toISOString());
+    onChange(field, value.allDay ? calendarStorageTimestamp(date, true) : new Date(date + "T" + (time || "00:00")).toISOString());
   }
 
   const notes = <label className="om-field"><span className="om-label">{t("notes")}</span><textarea className="om-input" aria-label={t("notes")} value={value.notes} onChange={(event) => onChange("notes", event.target.value)} placeholder={t("notesPlaceholder")} rows={3} disabled={disabled} /></label>;

@@ -344,14 +344,42 @@ export type PersonalTriageRuleMatch = {
     ruleSetIds: string[];
   };
 };
+/**
+ * The saved rules that could place one message, already read: the rules that
+ * match it, in the order they compete, and what scoping and dismissed categories
+ * need. The placement decision reads nothing else.
+ */
+export type PersonalTriageRuleInputs = {
+  /** Matching rules from mergePersonalTriageRuleCandidates, before category scopes apply. */
+  candidates: EmailTriageRuleRow[];
+  /** The message's current categories. A rule does not add one the user dismissed. */
+  currentLabels: Pick<EmailLabelSummary, "id" | "assignmentState">[];
+  /** Active customized categories the message belongs to. Read only when a candidate is scoped. */
+  matchingScopeIds: ReadonlySet<string>;
+};
 export async function evaluatePersonalTriageRules(
   userId: string,
   message: EmailMessageTriageRow,
   db: SupabaseLike = createSupabaseAdmin(),
 ): Promise<{ matched: false } | PersonalTriageRuleMatch> {
+  const inputs = await loadPersonalTriageRules(userId, message, db);
+  return inputs ? decidePersonalTriageRulePlacement(message, inputs) : { matched: false };
+}
+/**
+ * Reads the rules that could place a message: enabled single rules for the
+ * identities it has, the rule sets whose groups match it, its categories and,
+ * when a matching rule is scoped, the categories it belongs to. Returns
+ * undefined when the message has no identity a single rule can match, as rule
+ * sets are then not read either.
+ */
+async function loadPersonalTriageRules(
+  userId: string,
+  message: EmailMessageTriageRow,
+  db: SupabaseLike,
+): Promise<PersonalTriageRuleInputs | undefined> {
   const messageId = message.id;
   const matches = candidateRuleMatches(message);
-  if (matches.length === 0) return { matched: false };
+  if (matches.length === 0) return undefined;
 
   const { data, error } = await db
     .from("email_triage_rules")
@@ -369,7 +397,46 @@ export async function evaluatePersonalTriageRules(
     (await hydrateEmailLabelsForMessages(userId, [messageId], db)).get(
       messageId,
     ) ?? [];
-  const legacyCandidates = ((data ?? []) as EmailTriageRuleRow[])
+  const ruleSetCandidates = await matchingEmailTriageRuleSetRows(
+    userId,
+    message,
+    db,
+  );
+  const candidates = mergePersonalTriageRuleCandidates(
+    message,
+    (data ?? []) as EmailTriageRuleRow[],
+    ruleSetCandidates,
+    now,
+  );
+
+  let matchingScopeIds: ReadonlySet<string> = new Set<string>();
+  if (candidates.some((rule) => rule.scope_label_id)) {
+    const labels = await listEmailLabels(userId, { status: "active" }, db);
+    matchingScopeIds = await matchingCategoryScopeIds(
+      userId,
+      message,
+      labels,
+      currentLabels,
+      db,
+    );
+  }
+  return { candidates, currentLabels, matchingScopeIds };
+}
+/**
+ * Folds single rules into the rule sets that matched, as rules compete in one
+ * list. Keeps a single rule only while it is unexpired, its condition matches
+ * the message and no matching rule set already represents it, then sorts every
+ * candidate into competition order: scoped, more specific, more conditions,
+ * then newer first.
+ */
+export function mergePersonalTriageRuleCandidates(
+  message: EmailMessageTriageRow,
+  singleRules: EmailTriageRuleRow[],
+  ruleSetCandidates: EmailTriageRuleRow[],
+  now: Date = new Date(),
+): EmailTriageRuleRow[] {
+  const matches = candidateRuleMatches(message);
+  const legacyCandidates = singleRules
     .filter(
       (rule) =>
         !rule.expires_at || new Date(rule.expires_at).getTime() > now.getTime(),
@@ -377,37 +444,30 @@ export async function evaluatePersonalTriageRules(
     .filter((rule) =>
       matches.some((match) => ruleMatchesMessageValue(rule, match)),
     );
-  const ruleSetCandidates = await matchingEmailTriageRuleSetRows(
-    userId,
-    message,
-    db,
-  );
   const representedLegacyRuleIds = new Set(
     ruleSetCandidates.flatMap((rule) =>
       rule.legacy_rule_id ? [rule.legacy_rule_id] : [],
     ),
   );
-  let candidates = [
+  return [
     ...legacyCandidates.filter(
       (rule) => !representedLegacyRuleIds.has(rule.id),
     ),
     ...ruleSetCandidates,
   ].sort(compareEmailTriageRules);
-
-
-  if (candidates.some((rule) => rule.scope_label_id)) {
-    const labels = await listEmailLabels(userId, { status: "active" }, db);
-    const matchingScopes = await matchingCategoryScopeIds(
-      userId,
-      message,
-      labels,
-      currentLabels,
-      db,
-    );
-    candidates = candidates.filter(
-      (rule) => !rule.scope_label_id || matchingScopes.has(rule.scope_label_id),
-    );
-  }
+}
+/**
+ * The placement a message earns from rules that are already loaded. Pure: it
+ * reads no database, so the competition between rules is testable on its own.
+ */
+export function decidePersonalTriageRulePlacement(
+  message: EmailMessageTriageRow,
+  inputs: PersonalTriageRuleInputs,
+): { matched: false } | PersonalTriageRuleMatch {
+  const { currentLabels, matchingScopeIds } = inputs;
+  const candidates = inputs.candidates.filter(
+    (rule) => !rule.scope_label_id || matchingScopeIds.has(rule.scope_label_id),
+  );
 
   if (candidates.length === 0) return { matched: false };
 
@@ -1194,14 +1254,10 @@ function mapEmailTriageRuleSetRow(
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
   };
 }
+import { isNotificationRule, isWellFormedNotificationRule } from "@/lib/email-notification-rule";
 function assertMailboxNotificationRule(groups: EmailTriageRuleConditionGroup[], target: EmailTriageRuleTarget) {
-  if (!groups.some(group => group.conditions.some(condition => condition.matchType === "notification_pattern"))) return;
-  if (target.kind !== "workflow" || target.view !== "fyi" || groups.some(group =>
-    !group.conditions.some(condition => condition.matchType === "notification_pattern" && !condition.negated) ||
-    !group.conditions.some(condition => condition.matchType === "account" && !condition.negated) ||
-    !group.conditions.some(condition => condition.matchType === "exact_sender" && !condition.negated) ||
-    group.conditions.some(condition => condition.matchType === "semantic_matches")
-  )) throw new Error("Notification rules require a specific mailbox, sender and pattern, and route to FYI.");
+  if (isNotificationRule(groups) && !isWellFormedNotificationRule(groups, target))
+    throw new Error("Notification rules require a specific mailbox, sender and pattern, and route to FYI.");
 }
 export function normalizeEmailTriageRuleGroups(
   groups: EmailTriageRuleConditionGroup[],
