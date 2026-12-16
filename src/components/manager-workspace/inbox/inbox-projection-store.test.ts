@@ -1,0 +1,287 @@
+import { describe, expect, it, vi } from "vitest";
+import { normalizeInboxQuery, type InboxQuery } from "@/lib/inbox-query";
+import { createMemoryTransport, memoryInboxMessage, type MemoryTransportRequest } from "@/lib/product-transport/memory";
+import type { InboxMessageListItem } from "@/lib/types";
+import { inboxCacheKey } from "../inbox-cache";
+import { InboxProjectionStore, isCurrentInboxResponse, type InboxCommandHost, type InboxProjectionClock } from "./inbox-projection-store";
+/**
+ * The projection store's interface, driven through the in-memory transport: what a mounted Inbox
+ * shows, which responses it accepts, and how its commands show a change at once and put it back.
+ */
+
+const inbox = normalizeInboxQuery({ workflows: ["suggestions", "important", "waiting", "fyi"] })!;
+const done = normalizeInboxQuery({ workflows: ["done"] })!;
+const ids = (messages: Array<{ id: string }>) => messages.map(message => message.id);
+/** Lets the macrotask queue run, so every unheld request and its follow-ups finish. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+/** Holds chosen requests until the test releases or fails them; the rest are answered at once. */
+function requestGate() {
+  const held = new Map<string, Array<Promise<void>>>();
+  return {
+    beforeRequest: (request: MemoryTransportRequest) => held.get(request.operation)?.shift(),
+    hold(operation: string) {
+      let release!: () => void;
+      let fail!: (error: Error) => void;
+      const promise = new Promise<void>((resolve, reject) => { release = resolve; fail = reject; });
+      held.set(operation, [...(held.get(operation) ?? []), promise]);
+      return { release, fail };
+    },
+  };
+}
+
+let owners = 0;
+function setup(options: { query?: InboxQuery } = {}) {
+  // The Inbox caches are per owner and live for the module, so each test gets its own owner.
+  const userId = `owner-${++owners}`;
+  const gate = requestGate();
+  const transport = createMemoryTransport({
+    beforeRequest: gate.beforeRequest,
+    messages: [
+      memoryInboxMessage({ id: "a", subject: "Contract", isUnread: true, receivedAt: "2026-01-03T00:00:00.000Z" }),
+      memoryInboxMessage({ id: "b", subject: "Newsletter", triage: { queue: "fyi" }, receivedAt: "2026-01-02T00:00:00.000Z" }),
+      memoryInboxMessage({ id: "c", subject: "Old thread", triage: { disposition: "archived" }, receivedAt: "2026-01-01T00:00:00.000Z" }),
+    ],
+  });
+  const store = new InboxProjectionStore({
+    userId, transport, initialQuery: options.query ?? inbox, fallbackMessages: [], mailSetupReady: true, isHidden: () => false,
+  });
+  const restoreSelection = vi.fn();
+  const host: InboxCommandHost = {
+    view: { statuses: ["suggestions", "important", "waiting", "fyi"], snoozed: false, muted: false },
+    captureSelection: () => restoreSelection,
+    messagesLeftView: vi.fn(),
+    messageDroppedInPlace: vi.fn(),
+    captureLayout: () => undefined,
+    reconcileOutsidePages: () => undefined,
+    refreshCategoryCounts: () => undefined,
+    adjustCategoryUnread: () => undefined,
+    confirmDestructive: () => true,
+    clearSelection: () => undefined,
+    notify: vi.fn(),
+  };
+  store.setHost(host);
+  store.setGates({ active: true, readerOpen: false, preferencesReady: true });
+  const detach = store.attach();
+  const page = () => store.getSnapshot().page;
+  const message = (id: string) => page().messages.find(item => item.id === id) as InboxMessageListItem;
+  return { store, transport, gate, host, restoreSelection, detach, page, message };
+}
+
+describe("isCurrentInboxResponse", () => {
+  const clock: InboxProjectionClock = { alive: true, generation: 2, activeQueryKey: "inbox", readRevision: 3, cacheEpoch: 1 };
+
+  it("accepts a response that matches every field it names, and checks no other", () => {
+    expect(isCurrentInboxResponse({ readRevision: 3 }, clock)).toBe(true);
+    expect(isCurrentInboxResponse({ readRevision: 3, generation: 2, queryKey: "inbox", cacheEpoch: 1 }, clock)).toBe(true);
+  });
+
+  it("rejects a response once anything it knew has moved on", () => {
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(isCurrentInboxResponse({ readRevision: 3 }, { ...clock, alive: false })).toBe(false);
+    expect(isCurrentInboxResponse({ readRevision: 3, signal: aborted.signal }, clock)).toBe(false);
+    expect(isCurrentInboxResponse({ readRevision: 3, superseded: true }, clock)).toBe(false);
+    expect(isCurrentInboxResponse({ readRevision: 2 }, clock)).toBe(false);
+    expect(isCurrentInboxResponse({ readRevision: 3, generation: 1 }, clock)).toBe(false);
+    expect(isCurrentInboxResponse({ readRevision: 3, queryKey: "done" }, clock)).toBe(false);
+    expect(isCurrentInboxResponse({ readRevision: 3, cacheEpoch: 0 }, clock)).toBe(false);
+  });
+});
+
+describe("InboxProjectionStore", () => {
+  it("loads the active query's rows, then its exact counts", async () => {
+    const { store, page, detach } = setup();
+    await store.load();
+    expect(ids(page().messages)).toEqual(["a", "b"]);
+    expect(store.getSnapshot()).toMatchObject({ firstLoadComplete: true, hasRemoteData: true, loading: false, error: null });
+    await settle();
+    expect(page()).toMatchObject({ countsExact: true, counts: { important: 1, fyi: 1, done: 1 }, unreadCounts: { important: 1 } });
+    detach();
+  });
+
+  it("notifies subscribers of each change and stops after unsubscribing", async () => {
+    const { store, detach } = setup();
+    const listener = vi.fn();
+    const unsubscribe = store.subscribe(listener);
+    await store.load();
+    expect(listener).toHaveBeenCalled();
+    unsubscribe();
+    listener.mockClear();
+    store.setLiveUpdateNotice(true);
+    expect(listener).not.toHaveBeenCalled();
+    detach();
+  });
+
+  it("ignores the rows of a query the User has left", async () => {
+    const { store, gate, page, detach } = setup();
+    const rows = gate.hold("queryEmailMessages");
+    const loading = store.load();
+    store.setActiveQuery(done);
+    rows.release();
+    await loading;
+    expect(ids(page().messages)).toEqual([]);
+    expect(store.getSnapshot()).toMatchObject({ hasRemoteData: false, loading: false });
+    detach();
+  });
+
+  it("ignores a load cancelled while it ran", async () => {
+    const { store, gate, page, detach } = setup();
+    const rows = gate.hold("queryEmailMessages");
+    const loading = store.load();
+    expect(store.getSnapshot().loading).toBe(true);
+    store.cancelRequests();
+    rows.release();
+    await loading;
+    expect(ids(page().messages)).toEqual([]);
+    expect(store.getSnapshot().loading).toBe(false);
+    detach();
+  });
+
+  it("drops a prefetched page that comes back after the cache was cleared", async () => {
+    const { store, gate, detach } = setup();
+    const rows = gate.hold("queryEmailMessages");
+    const prefetching = store.prefetch(done);
+    store.clearCache();
+    rows.release();
+    await prefetching;
+    expect(store.pages.getPage(inboxCacheKey(done))).toBeUndefined();
+    await store.prefetch(done);
+    expect(ids(store.pages.getPage(inboxCacheKey(done))!.messages)).toEqual(["c"]);
+    detach();
+  });
+
+  it("reads again when a refresh is asked for while an older read runs", async () => {
+    const { store, gate, transport, page, detach } = setup();
+    const rows = gate.hold("queryEmailMessages");
+    const first = store.load({ background: true });
+    // New mail arrives while the first read is out; that read may not answer for it.
+    transport.mailbox.put(memoryInboxMessage({ id: "d", subject: "New", receivedAt: "2026-01-04T00:00:00.000Z" }));
+    await store.load({ background: true });
+    rows.release();
+    await first;
+    await settle();
+    expect(ids(page().messages)).toEqual(["d", "a", "b"]);
+    expect(transport.mailbox.requests.filter(request => request.operation === "queryEmailMessages")).toHaveLength(2);
+    detach();
+  });
+
+  it("removes an archived message at once and keeps it out once saved", async () => {
+    const { store, transport, host, page, message, detach } = setup();
+    await store.load();
+    const saved = await store.runMessageCommand(message("a"), "archive");
+    expect(saved).toMatchObject({ id: "a", workflowState: "done" });
+    expect(host.messagesLeftView).toHaveBeenCalledWith(["a"], expect.any(Array));
+    await settle();
+    expect(ids(page().messages)).toEqual(["b"]);
+    expect(transport.mailbox.get("a")?.workflowState).toBe("done");
+    detach();
+  });
+
+  it("puts an archived message and the selection back when saving fails", async () => {
+    const { store, gate, page, message, restoreSelection, detach } = setup();
+    await store.load();
+    const save = gate.hold("runEmailMessageCommand");
+    const archiving = store.runMessageCommand(message("a"), "archive");
+    expect(ids(page().messages)).toEqual(["b"]);
+    save.fail(new Error("Saving failed."));
+    await expect(archiving).rejects.toThrow("Saving failed.");
+    expect(ids(page().messages)).toEqual(["a", "b"]);
+    expect(restoreSelection).toHaveBeenCalledOnce();
+    detach();
+  });
+
+  it("shows a flag at once and takes it off when saving fails", async () => {
+    const { store, gate, message, detach } = setup();
+    await store.load();
+    const save = gate.hold("runEmailMessageCommand");
+    const flagging = store.runMessageCommand(message("b"), "flag");
+    expect(message("b").isFlagged).toBe(true);
+    save.fail(new Error("Saving failed."));
+    await expect(flagging).rejects.toThrow("Saving failed.");
+    expect(message("b").isFlagged).not.toBe(true);
+    detach();
+  });
+
+  it("saves one pin for a message at a time", async () => {
+    const { store, gate, message, detach } = setup();
+    await store.load();
+    const save = gate.hold("runEmailMessageCommand");
+    const pinning = store.runMessageCommand(message("b"), "pin");
+    expect(store.getSnapshot().pendingPins.has("b")).toBe(true);
+    expect(message("b").isPinned).toBe(true);
+    await expect(store.runMessageCommand(message("b"), "pin")).resolves.toBeUndefined();
+    save.release();
+    await expect(pinning).resolves.toMatchObject({ id: "b", isPinned: true });
+    expect(store.getSnapshot().pendingPins.has("b")).toBe(false);
+    detach();
+  });
+
+  it("puts a pin back when saving fails", async () => {
+    const { store, gate, message, detach } = setup();
+    await store.load();
+    const save = gate.hold("runEmailMessageCommand");
+    const pinning = store.runMessageCommand(message("b"), "pin");
+    save.fail(new Error("Saving failed."));
+    await expect(pinning).rejects.toThrow("Saving failed.");
+    expect(message("b").isPinned).not.toBe(true);
+    expect(store.getSnapshot().pendingPins.size).toBe(0);
+    detach();
+  });
+
+  it("marks a message read at once and unread again when saving fails", async () => {
+    const { store, gate, message, detach } = setup();
+    await store.load();
+    const save = gate.hold("runBulkMessageAction");
+    const reading = store.changeReadState(message("a"), false);
+    await settle();
+    expect(message("a").isUnread).toBe(false);
+    save.fail(new Error("Saving failed."));
+    await expect(reading).rejects.toThrow("Saving failed.");
+    expect(message("a").isUnread).toBe(true);
+    detach();
+  });
+
+  it("marks an opened message read, and unread again when saving fails", async () => {
+    const { store, gate, host, transport, message, detach } = setup();
+    await store.load();
+    store.openMessage(message("a"));
+    expect(message("a").isUnread).toBe(false);
+    await settle();
+    expect(transport.mailbox.get("a")?.isUnread).toBe(false);
+
+    transport.mailbox.put({ ...transport.mailbox.get("a")!, isUnread: true });
+    await store.load();
+    const save = gate.hold("markEmailMessageOpened");
+    store.openMessage(message("a"));
+    expect(message("a").isUnread).toBe(false);
+    save.fail(new Error("Saving failed."));
+    await settle();
+    expect(message("a").isUnread).toBe(true);
+    expect(host.notify).toHaveBeenCalledWith(expect.objectContaining({ tone: "error" }));
+    detach();
+  });
+
+  it("puts a bulk move back when saving fails", async () => {
+    const { store, gate, page, detach } = setup();
+    await store.load();
+    const save = gate.hold("runBulkMessageAction");
+    const moving = store.runBulkAction("move_done", { selection: { mode: "ids", ids: new Set(["a", "b"]) }, selectedCount: 2 });
+    expect(ids(page().messages)).toEqual([]);
+    save.fail(new Error("Saving failed."));
+    await expect(moving).rejects.toThrow("Saving failed.");
+    expect(ids(page().messages)).toEqual(["a", "b"]);
+    expect(store.getSnapshot().bulkActionBusy).toBeNull();
+    detach();
+  });
+
+  it("stops accepting responses once detached", async () => {
+    const { store, gate, page, detach } = setup();
+    const rows = gate.hold("queryEmailMessages");
+    const loading = store.load();
+    detach();
+    rows.release();
+    await loading;
+    expect(ids(page().messages)).toEqual([]);
+  });
+});
