@@ -190,6 +190,8 @@ export function useCategoryInterpretationLifecycle() {
         if (cancelled) return;
         setDelayed(true);
         setError(caught instanceof Error ? caught.message : String(caught));
+        // A failed status read says nothing about the work itself, so check again later instead of stopping.
+        timerRef.current = window.setTimeout(() => setPollGeneration((value) => value + 1), STALLED_POLL_INTERVAL_MS);
       }
     })();
 
