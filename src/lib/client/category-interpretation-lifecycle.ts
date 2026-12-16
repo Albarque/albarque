@@ -35,6 +35,15 @@ export function interpretationPollPlan(elapsedMs: number): { delayMs: number; de
     stalled: false
   };
 }
+/**
+ * What to do after a status read fails. A refused or missing interpretation (a 4xx other than a
+ * timeout or rate limit) will not come back, so stop and offer Retry; anything else is checked again.
+ */
+export function readFailurePlan(error: unknown, elapsedMs: number): { retry: boolean; delayMs: number; stalled: boolean } {
+  const permanent = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+  if (permanent) return { retry: false, delayMs: 0, stalled: true };
+  return { retry: true, delayMs: STALLED_POLL_INTERVAL_MS, stalled: elapsedMs >= STALL_AFTER_MS };
+}
 export function categoryInterpretationClientState(version: EmailLabelPolicyVersionSummary): CategoryInterpretationClientState {
   if (version.status === "active") return "activation";
   if (version.failureCode === "clarification_required") return "clarification";
@@ -62,23 +71,28 @@ export function useCategoryInterpretationLifecycle() {
       timerRef.current = null;
     }
   }, []);
+  /** Start a new wait; the next compiling or preview read sets which state it is for. */
+  const restartWait = useCallback(() => {
+    waitStartedAtRef.current = Date.now();
+    waitStateRef.current = null;
+  }, []);
 
   const reset = useCallback(() => {
     clearTimer();
-    waitStartedAtRef.current = Date.now();
+    restartWait();
     setTarget(null);
     setVersion(null);
     setPreviewMessages([]);
     setDelayed(false);
     setStalled(false);
     setError("");
-  }, [clearTimer]);
+  }, [clearTimer, restartWait]);
 
   const observe = useCallback((labelId: string, versionId: string) => {
     setTarget((current) => {
       if (current?.labelId === labelId && current.versionId === versionId) return current;
       clearTimer();
-      waitStartedAtRef.current = Date.now();
+      restartWait();
       setVersion(null);
       setPreviewMessages([]);
       setDelayed(false);
@@ -86,21 +100,21 @@ export function useCategoryInterpretationLifecycle() {
       setError("");
       return { labelId, versionId };
     });
-  }, [clearTimer]);
+  }, [clearTimer, restartWait]);
 
   const keepChecking = useCallback(() => {
     if (!target) return;
     clearTimer();
-    waitStartedAtRef.current = Date.now();
+    restartWait();
     setDelayed(false);
     setStalled(false);
     setError("");
     setPollGeneration((value) => value + 1);
-  }, [clearTimer, target]);
+  }, [clearTimer, restartWait, target]);
 
   const adopt = useCallback((labelId: string, nextVersion: EmailLabelPolicyVersionSummary) => {
     clearTimer();
-    waitStartedAtRef.current = Date.now();
+    restartWait();
     setVersion(nextVersion);
     setPreviewMessages([]);
     setDelayed(false);
@@ -110,7 +124,7 @@ export function useCategoryInterpretationLifecycle() {
     setTarget(state === "compiling" || state === "preview"
       ? { labelId, versionId: nextVersion.id, deferFirstPoll: true }
       : null);
-  }, [clearTimer]);
+  }, [clearTimer, restartWait]);
 
   const startOrReplace = useCallback(async (input: {
     labelId: string;
@@ -170,8 +184,7 @@ export function useCategoryInterpretationLifecycle() {
         setError("");
         const lifecycleState = categoryInterpretationClientState(payload.preview.version);
         if (lifecycleState !== "compiling" && lifecycleState !== "preview") {
-          waitStartedAtRef.current = Date.now();
-          waitStateRef.current = null;
+          restartWait();
           setDelayed(false);
           setStalled(false);
           return;
@@ -188,10 +201,13 @@ export function useCategoryInterpretationLifecycle() {
         timerRef.current = window.setTimeout(() => setPollGeneration((value) => value + 1), plan.delayMs);
       } catch (caught) {
         if (cancelled) return;
-        setDelayed(true);
         setError(caught instanceof Error ? caught.message : String(caught));
-        // A failed status read says nothing about the work itself, so check again later instead of stopping.
-        timerRef.current = window.setTimeout(() => setPollGeneration((value) => value + 1), STALLED_POLL_INTERVAL_MS);
+        // A failed status read says nothing about the work itself, so check again later instead of
+        // stopping, unless the server refused the read for good.
+        const plan = readFailurePlan(caught, Date.now() - waitStartedAtRef.current);
+        setDelayed(!plan.stalled);
+        setStalled(plan.stalled);
+        if (plan.retry) timerRef.current = window.setTimeout(() => setPollGeneration((value) => value + 1), plan.delayMs);
       }
     })();
 
@@ -199,7 +215,7 @@ export function useCategoryInterpretationLifecycle() {
       cancelled = true;
       clearTimer();
     };
-  }, [clearTimer, pollGeneration, target, mailLabels]);
+  }, [clearTimer, pollGeneration, restartWait, target, mailLabels]);
 
   useEffect(() => clearTimer, [clearTimer]);
 
