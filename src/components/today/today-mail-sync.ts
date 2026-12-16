@@ -1,6 +1,7 @@
 import { apiSend } from "@/lib/api/client";
 import { runBulkMessageAction } from "@/lib/api/email-messages";
 import type { InboxMessageListItem } from "@/lib/types";
+import type { TodayInboxChange } from "./today-item-lifecycle";
 /**
  * Done and Dismiss on Today settle the request in the User's own mail too.
  * Without this the request stayed under Needs action in Inbox, which only
@@ -27,4 +28,9 @@ export async function reopenEmailsInInbox(ids: string[], queue: RequestQueue = "
   const results = await Promise.all(ids.map(id =>
     apiSend(`/api/email/messages/${id}/triage`, "PATCH", { disposition: "inbox", queue }, "Could not restore the email.").then(() => true, () => false)));
   return results.every(Boolean);
+}
+/** Runs the Inbox change a Today item transition returned. Call it after the state update, never inside it. */
+export function runTodayInboxChange(change: TodayInboxChange | null): Promise<boolean> {
+  if (!change) return Promise.resolve(true);
+  return change.kind === "settle" ? settleEmailsInInbox(change.emailIds) : reopenEmailsInInbox(change.emailIds, change.queue);
 }
