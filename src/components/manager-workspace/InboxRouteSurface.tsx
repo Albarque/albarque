@@ -359,7 +359,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     inboxLiveUpdateNotice, setInboxLiveUpdateNotice,
     inboxPageStore, readState, activeInboxQueryRef, displayedInboxPage, inboxQueryReady,
     displayedInboxUnreadCounts, displayedInboxCounts, loadInbox, loadInboxRef, loadMoreInbox, prefetchInboxPage,
-    clearInboxCache, acceptStartupPage, refreshNavigationCounts, foregroundLoading,
+    clearInboxCache, reloadInbox, acceptStartupPage, refreshNavigationCounts, foregroundLoading,
     noteExternalMessageChange,
     retryInbox, inboxStore, pendingPinMessageIds, bulkActionBusy,
   } = useInboxProjection({
@@ -737,8 +737,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
       await mailMessages.deleteMessagesForever({ emptyTrash: true }, tMailboxViews("emptyTrashFailed"));
       setEmptyingTrash(false);
       setEmptyTrashBusy(false);
-      clearInboxCache();
-      void loadInboxRef.current();
+      void reloadInbox();
     } catch (error) {
       setEmptyTrashError(
         error instanceof Error ? error.message : String(error),
@@ -748,9 +747,9 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   }
 
   useEffect(() => {
-    const refresh = () => { clearInboxCache(); loadInboxRef.current({ background: true }); };
+    const refresh = () => { void reloadInbox({ background: true }); };
     return onChange("followUps", refresh);
-  }, [clearInboxCache, loadInboxRef]);
+  }, [reloadInbox]);
   const [mailRefreshing, setMailRefreshing] = useState(false);
   /** Asks every account for new mail now; the list reloads as it arrives and once more after a short wait. */
   const refreshMailNow = useCallback(async () => {
@@ -759,12 +758,11 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
       await requestMailRefresh();
       void refreshMailFolders();
       await new Promise(resolve => setTimeout(resolve, 4000));
-      clearInboxCache();
-      loadInboxRef.current({ background: true });
+      void reloadInbox({ background: true });
     } finally {
       setMailRefreshing(false);
     }
-  }, [clearInboxCache, loadInboxRef]);
+  }, [reloadInbox]);
   const refreshInboxInBackground = useCallback(async (passive = false) => {
     if (!active || document.visibilityState === "hidden") return;
     const imported = await gmailSync.syncInBackground();
@@ -1020,16 +1018,14 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
       return;
     }
     toast({ tone: "success", body: tInboxFilters("movedToFolder", { count: outcome.value.moved, name: folder.name }), durationMs: 4000 });
-    clearInboxCache();
-    void loadInbox({ background: true });
+    void reloadInbox({ background: true });
   };
   const addDroppedMessagesToCategory = async (label: EmailLabelWithCounts, messageIds: string[]) => {
     try {
       const result = await mailMessages.runBulkMessageAction({ action: "add_category", messageIds: messageIds.slice(0, 100), labelId: label.id });
       const updated = result.updatedCount ?? result.updated?.length ?? 0;
       toast({ tone: result.errors?.length ? "warning" : "success", body: tInboxFilters("addedToCategory", { count: updated, name: label.name }), durationMs: 4000 });
-      clearInboxCache();
-      void loadInbox({ background: true });
+      void reloadInbox({ background: true });
       refreshCategoryCounts();
     } catch (error) {
       toast({ tone: "error", body: error instanceof Error ? error.message : String(error), durationMs: 6000 });
@@ -1855,8 +1851,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
       connected={emailConnected}
       onSync={() => void triggerGmailSyncNow()}
       onRecovered={() => {
-        clearInboxCache();
-        void loadInboxRef.current();
+        void reloadInbox();
       }}
     />
   ) : null;
@@ -1920,8 +1915,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
             } catch {}
           }
           await mailAccounts.refresh();
-          clearInboxCache();
-          void loadInboxRef.current();
+          void reloadInbox();
           announceChange("emailConversation");
         } : undefined}
         onApply={async (ids, primaryAccountId) => {
@@ -2016,8 +2010,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
               signal,
             );
           if (signal?.aborted) return result;
-          clearInboxCache();
-          await loadInbox();
+          await reloadInbox();
           return result;
         }}
         onReviseDraft={async (currentDraft, feedback, expectedUpdatedAt) => {
@@ -2029,8 +2022,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
               { currentDraft, feedback, expectedUpdatedAt },
             );
           if (result.ok) {
-            clearInboxCache();
-            await loadInbox();
+            await reloadInbox();
           }
           return result;
         }}
@@ -2219,8 +2211,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
           onClose={() => setBulkMoveOpen(false)}
           onMoved={() => {
             setBulkSelection({ mode: "ids", ids: new Set() });
-            clearInboxCache();
-            void loadInbox({ background: true });
+            void reloadInbox({ background: true });
           }} /> : null}
         {sidebarFolders ? createPortal(<SidebarMailboxes spamUnread={displayedInboxUnreadCounts?.spam} />, sidebarFolders) : null}
         {sidebarFolders ? createPortal(<ProviderFolderNav
@@ -2829,8 +2820,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
                     { currentDraft, feedback, expectedUpdatedAt },
                   );
                   if (result.ok) {
-                    clearInboxCache();
-                    await loadInbox();
+                    await reloadInbox();
                   }
                   return result;
                 }}

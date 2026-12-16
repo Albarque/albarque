@@ -275,6 +275,18 @@ describe("InboxProjectionStore", () => {
     detach();
   });
 
+  it("reloads from the transport, dropping every cached page", async () => {
+    const { store, transport, page, detach } = setup();
+    await store.load();
+    await store.prefetch(done);
+    expect(store.pages.getPage(inboxCacheKey(done))).toBeDefined();
+    transport.mailbox.put(memoryInboxMessage({ id: "d", subject: "New", receivedAt: "2026-01-04T00:00:00.000Z" }));
+    await store.reload();
+    expect(ids(page().messages)).toEqual(["d", "a", "b"]);
+    expect(store.pages.getPage(inboxCacheKey(done))).toBeUndefined();
+    detach();
+  });
+
   it("stops accepting responses once detached", async () => {
     const { store, gate, page, detach } = setup();
     const rows = gate.hold("queryEmailMessages");
