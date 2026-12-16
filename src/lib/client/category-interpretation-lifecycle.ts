@@ -19,8 +19,22 @@ export type CategoryInterpretationPreviewMessage = {
 };
 type InterpretationTarget = { labelId: string; versionId: string; deferFirstPoll?: boolean };
 const POLL_INTERVAL_MS = 250;
-const MAX_POLL_ATTEMPTS = 20;
-const STALL_POLL_ATTEMPTS = 100;
+const SLOW_POLL_INTERVAL_MS = 2_000;
+const STALLED_POLL_INTERVAL_MS = 10_000;
+const FAST_POLL_WINDOW_MS = 5_000;
+const DELAYED_AFTER_MS = 15_000;
+// The server gives one interpretation up to 180 seconds before it fails it, so the client waits past that
+// before it calls the work stalled. Retrying sooner replaces a version that may still be compiling.
+export const STALL_AFTER_MS = 200_000;
+/** How long to wait before the next poll, and what to tell the person, after `elapsedMs` of waiting. */
+export function interpretationPollPlan(elapsedMs: number): { delayMs: number; delayed: boolean; stalled: boolean } {
+  if (elapsedMs >= STALL_AFTER_MS) return { delayMs: STALLED_POLL_INTERVAL_MS, delayed: false, stalled: true };
+  return {
+    delayMs: elapsedMs < FAST_POLL_WINDOW_MS ? POLL_INTERVAL_MS : SLOW_POLL_INTERVAL_MS,
+    delayed: elapsedMs >= DELAYED_AFTER_MS,
+    stalled: false
+  };
+}
 export function categoryInterpretationClientState(version: EmailLabelPolicyVersionSummary): CategoryInterpretationClientState {
   if (version.status === "active") return "activation";
   if (version.failureCode === "clarification_required") return "clarification";
@@ -38,7 +52,8 @@ export function useCategoryInterpretationLifecycle() {
   const [error, setError] = useState("");
   const [target, setTarget] = useState<InterpretationTarget | null>(null);
   const [pollGeneration, setPollGeneration] = useState(0);
-  const pollAttemptsRef = useRef(0);
+  const waitStartedAtRef = useRef(0);
+  const waitStateRef = useRef<CategoryInterpretationClientState | null>(null);
   const timerRef = useRef<number | null>(null);
 
   const clearTimer = useCallback(() => {
@@ -50,7 +65,7 @@ export function useCategoryInterpretationLifecycle() {
 
   const reset = useCallback(() => {
     clearTimer();
-    pollAttemptsRef.current = 0;
+    waitStartedAtRef.current = Date.now();
     setTarget(null);
     setVersion(null);
     setPreviewMessages([]);
@@ -63,7 +78,7 @@ export function useCategoryInterpretationLifecycle() {
     setTarget((current) => {
       if (current?.labelId === labelId && current.versionId === versionId) return current;
       clearTimer();
-      pollAttemptsRef.current = 0;
+      waitStartedAtRef.current = Date.now();
       setVersion(null);
       setPreviewMessages([]);
       setDelayed(false);
@@ -76,7 +91,7 @@ export function useCategoryInterpretationLifecycle() {
   const keepChecking = useCallback(() => {
     if (!target) return;
     clearTimer();
-    pollAttemptsRef.current = 0;
+    waitStartedAtRef.current = Date.now();
     setDelayed(false);
     setStalled(false);
     setError("");
@@ -85,7 +100,7 @@ export function useCategoryInterpretationLifecycle() {
 
   const adopt = useCallback((labelId: string, nextVersion: EmailLabelPolicyVersionSummary) => {
     clearTimer();
-    pollAttemptsRef.current = 0;
+    waitStartedAtRef.current = Date.now();
     setVersion(nextVersion);
     setPreviewMessages([]);
     setDelayed(false);
@@ -155,19 +170,22 @@ export function useCategoryInterpretationLifecycle() {
         setError("");
         const lifecycleState = categoryInterpretationClientState(payload.preview.version);
         if (lifecycleState !== "compiling" && lifecycleState !== "preview") {
-          pollAttemptsRef.current = 0;
+          waitStartedAtRef.current = Date.now();
+          waitStateRef.current = null;
           setDelayed(false);
           setStalled(false);
           return;
         }
-        if (pollAttemptsRef.current >= STALL_POLL_ATTEMPTS) {
-          setDelayed(false);
-          setStalled(true);
-          return;
+        // Compiling and previewing each get their own wait.
+        if (waitStateRef.current !== lifecycleState) {
+          waitStateRef.current = lifecycleState;
+          waitStartedAtRef.current = Date.now();
         }
-        pollAttemptsRef.current += 1;
-        setDelayed(pollAttemptsRef.current >= MAX_POLL_ATTEMPTS);
-        timerRef.current = window.setTimeout(() => setPollGeneration((value) => value + 1), POLL_INTERVAL_MS);
+        // Keep polling after the stall notice, more slowly, so a late result still replaces it.
+        const plan = interpretationPollPlan(Date.now() - waitStartedAtRef.current);
+        setDelayed(plan.delayed);
+        setStalled(plan.stalled);
+        timerRef.current = window.setTimeout(() => setPollGeneration((value) => value + 1), plan.delayMs);
       } catch (caught) {
         if (cancelled) return;
         setDelayed(true);
