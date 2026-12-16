@@ -183,10 +183,10 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
   const dismissed = ideas.find(item => item.evidenceKey === lastHidden && hidden.includes(item.evidenceKey));
   const reason = dismissed && feedback.reason(dismissed.evidenceKey);
   const snoozed = feedback.reminders.waiting(ideas.find(item => item.evidenceKey === postponed)?.reminder?.token);
-  const available = (fromWatch ? feedback.order(ideas) : ideas).filter(item =>
-    !hidden.includes(item.evidenceKey) && !feedback.reminders.waiting(item.reminder?.token));
-  const index = Math.max(0, available.findIndex(item => item.evidenceKey === currentKey));
-  const visible = available[index];
+  const queue = feedback.queue(ideas, { hidden, rank: fromWatch ? feedback.order : undefined });
+  const { available } = queue;
+  const { index, item: visible } = queue.at(currentKey);
+  const returning = fromWatch && visible ? queue.returning(visible) : undefined;
   const delays = feedback.reminders.options(visible?.reminder);
   function showIdea(key?: string) {
     setTooLate(false);
@@ -363,9 +363,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
             </div>}
             <section className="om-discovery-result" aria-live="polite">
               <strong>{t(visible.kind)}</strong>
-              {fromWatch && (feedback.reminders.get(visible.reminder?.token)
-                ? <p className="om-discovery-hint">{t("reminderDue")}</p>
-                : feedback.repeated(visible.repeatKey) && <p className="om-discovery-hint">{t("repeatHint")}</p>)}
+              {returning && <p className="om-discovery-hint">{t(returning === "reminder" ? "reminderDue" : "repeatHint")}</p>}
               <h3 dir="auto">{visible.proposal}</h3>
               {visible.work && <p>{ct("revise", { title: visible.work.title, version: visible.work.revision })}</p>}
               {visible.revisited && <p className="om-discovery-hint">{t("revisited", {
