@@ -5,8 +5,15 @@ import { localizedCopy } from "@/lib/preferences";
 import type { InboxMessageListItem } from "@/lib/types";
 import { EmailDeliveries } from "../manager-workspace/inbox/email-deliveries";
 import { useTodayState } from "./today-state";
-import { emailIdsOf, requestQueueOf, settleEmailsInInbox } from "./today-mail-sync";
+import { applyTodayTransition, dismissTodayItem, finishTodayItem, finishTodayItems, pinTodayItem, type FinishOptions, type TodayItem } from "./today-item-lifecycle";
+import { emailIdsOf, requestQueueOf, runTodayInboxChange } from "./today-mail-sync";
 import styles from "./older-email-review.module.css";
+// Unlike Today's own rows, finishing a row here leaves its New acknowledgment on the mail card as it is.
+const review: FinishOptions = { acknowledge: false };
+const itemOf = (message: InboxMessageListItem): TodayItem => ({
+  key: emailPresentationKey(message), card: "mail", title: message.subject,
+  emailId: message.id, emailIds: emailIdsOf(message), queue: requestQueueOf(message),
+});
 export function OlderEmailReview({ owner, messages, now, loading, error, onRetry, onOpen }: {
   owner: string;
   messages: InboxMessageListItem[];
@@ -21,29 +28,19 @@ export function OlderEmailReview({ owner, messages, now, loading, error, onRetry
   const [today, changeToday] = useTodayState(owner);
   const rows = today ? messages.filter(message => emailNeedsOlderReview(message, now, today)) : [];
   function bringBack(message: InboxMessageListItem) {
-    const key = emailPresentationKey(message);
-    changeToday(state => ({ ...state, pinned: { ...state.pinned, [key]: true }, mailPins: { ...state.mailPins, [key]: message } }));
+    changeToday(state => pinTodayItem(state, emailPresentationKey(message), message).state);
   }
   function finish(message: InboxMessageListItem, kind: "done" | "dismissed") {
-    const key = emailPresentationKey(message);
-    const item = { key, card: "mail" as const, title: message.subject, emailId: message.id, emailIds: emailIdsOf(message), queue: requestQueueOf(message) };
+    const item = itemOf(message);
     const at = new Date().toISOString();
-    changeToday(state => kind === "done"
-      ? { ...state, done: { ...state.done, [key]: { ...item, completedAt: at } } }
-      : { ...state, dismissed: { ...state.dismissed, [key]: { ...item, dismissedAt: at } } });
-    void settleEmailsInInbox(item.emailIds);
+    void runTodayInboxChange(applyTodayTransition(changeToday, state => kind === "done"
+      ? finishTodayItem(state, item, at, review) : dismissTodayItem(state, item, at, review)));
   }
   // One answer for everything that went quiet: these were handled elsewhere, or no longer matter.
   function finishAll() {
     const at = new Date().toISOString();
-    const entries = rows.map(message => ({ key: emailPresentationKey(message), message }));
-    changeToday(state => ({
-      ...state,
-      done: { ...state.done, ...Object.fromEntries(entries.map(({ key, message }) => [key, {
-        key, card: "mail" as const, title: message.subject, emailId: message.id, emailIds: emailIdsOf(message), queue: requestQueueOf(message), completedAt: at,
-      }])) },
-    }));
-    void settleEmailsInInbox(entries.flatMap(({ message }) => emailIdsOf(message)));
+    const items = rows.map(itemOf);
+    void runTodayInboxChange(applyTodayTransition(changeToday, state => finishTodayItems(state, items, at, review)));
   }
   return <section className={styles.panel} aria-label={l("Older Needs action items", "较早的待处理项目", "以前の対応が必要な項目")}>
     <p className={styles.note}>{l(

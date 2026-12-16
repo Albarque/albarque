@@ -71,6 +71,8 @@ export function useInboxProjection({
     loadMoreInbox: () => store.loadMore(),
     prefetchInboxPage: (query: InboxQuery) => store.prefetch(query),
     clearInboxCache: () => store.clearCache(),
+    /** Drops the cached pages and counts and loads the active query again. */
+    reloadInbox: (options?: { background?: boolean; passive?: boolean }) => store.reload(options),
     acceptStartupPage: store.acceptStartupPage.bind(store),
     refreshNavigationCounts: () => store.refreshNavigationCounts(),
     noteExternalMessageChange: () => store.noteExternalMessageChange(),

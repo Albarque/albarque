@@ -102,6 +102,18 @@ export type MailCapabilities = {
   labels: boolean;
   folders: boolean;
   mailboxActions: "available" | "server_dependent" | "unavailable";
+  /**
+   * Mail is read through one all-mail folder and its place (Inbox, Sent, Trash, Spam) comes from
+   * system labels on each message (Gmail). Otherwise the folder a message was read from says it.
+   */
+  stateFromLabels: boolean;
+  /**
+   * Message ids belong to a folder and change when the message moves (IMAP UIDs). Imports are
+   * keyed by content, and a message moved back is found by its Message-ID and import hash.
+   */
+  folderScopedIds: boolean;
+  /** Read or unread changes to several messages reach the mailbox in one batch request. */
+  batchReadMirror: boolean;
 };
 /** `readOnly` is an Outlook account connected with Mail.Read only: it syncs but never sends. */
 export function mailCapabilities(transport: MailTransport, options: { readOnly?: boolean } = {}): MailCapabilities {
@@ -117,5 +129,12 @@ export function mailCapabilities(transport: MailTransport, options: { readOnly?:
         : transport === "imap_smtp"
           ? "server_dependent"
           : "available",
+    stateFromLabels: transport === "gmail_api",
+    folderScopedIds: transport === "imap_smtp",
+    batchReadMirror: transport === "gmail_api" || transport === "graph",
   };
+}
+/** Changes made in Albarque reach this account's mailbox: the account is on, mirrors actions, and its transport has a mailbox to change. */
+export function mirrorsMailboxActions(account: Pick<MailAccount, "enabled" | "sync_actions" | "transport">) {
+  return account.enabled !== false && Boolean(account.sync_actions) && mailCapabilities(account.transport).mailboxActions !== "unavailable";
 }
