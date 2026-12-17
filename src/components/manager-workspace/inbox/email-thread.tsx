@@ -1,9 +1,11 @@
 "use client";
+import { useTranslations } from "next-intl";
 import { formatRelativeDate } from "@/components/manager-desk/helpers";
 import { EmailPlainText } from "@/components/email/EmailPlainText";
 import { splitEmailThreadText } from "@/lib/email-thread-segments";
 import type { EmailThreadItem, InboxMessageListItem } from "@/lib/types";
 export function EmailThreadTimeline({ items }: { items: EmailThreadItem[] }) {
+  const t = useTranslations("emailConversation");
   return (
     <div className="om-email-thread">
       {items.map((item) => {
@@ -49,7 +51,7 @@ export function EmailThreadTimeline({ items }: { items: EmailThreadItem[] }) {
                 {quotedSegments.length > 0 ? (
                   <div
                     className="om-email-quoted-thread"
-                    aria-label="Quoted message history"
+                    aria-label={t("quotedHistory")}
                   >
                     {quotedSegments.map((segment) => (
                       <article

@@ -38,6 +38,7 @@ export function NavigationSections({
   // On the Inbox page showing Sent, Trash and so on, that mailbox is marked instead of Inbox.
   const otherMailbox = useSidebarMailbox();
   const t = useTranslations("nav");
+  const tWorkbench = useTranslations("workbench");
   const locale = useLocale();
   const NAV: { id: string; label: string; icon: ReactNode; badge?: number }[] = [
     { id: "today", label: t("today"), icon: <Sun size={18} /> },
@@ -118,7 +119,7 @@ export function NavigationSections({
   return (
     <>
       <div className="om-sidebar-kicker">{t("workspace")}</div>
-      <nav className="om-sidebar-section" aria-label="Primary workspace functions">
+      <nav className="om-sidebar-section" aria-label={tWorkbench("navLabel")}>
         {NAV.map(navItem)}
       </nav>
       <div className="om-sidebar-kicker">{t("mailSection")}</div>
@@ -159,6 +160,7 @@ export function Sidebar(props: NavigationSectionsProps) {
 /** The pages, plus Feedback and Settings at the end, as a row in the desktop top bar. */
 export function TopNavigation({ active, counts, onPrefetch, onSelect, pins = [] }: Pick<NavigationSectionsProps, "active" | "counts" | "onPrefetch" | "onSelect" | "pins">) {
   const t = useTranslations("nav");
+  const tWorkbench = useTranslations("workbench");
   const locale = useLocale();
   const pages = [
     { id: "today", label: t("today"), icon: <Sun size={16} /> },
@@ -202,7 +204,7 @@ export function TopNavigation({ active, counts, onPrefetch, onSelect, pins = [] 
   };
   return (
     <>
-      <nav className="om-top-nav" aria-label="Primary workspace functions">
+      <nav className="om-top-nav" aria-label={tWorkbench("navLabel")}>
         {pages.map(page => item(page, active === page.id))}
         {pins.length ? (
           <span className="om-top-nav-pins">

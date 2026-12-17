@@ -240,8 +240,8 @@ export function InboxMessageListRow({
             <span
               className="om-inbox-triage-retry"
               role="status"
-              aria-label="Triage delayed"
-              title="Albarque could not finish triage for this email. Open it to reanalyze."
+              aria-label={localizedCopy(locale, "Triage delayed", "分类延迟", "仕分けが遅れています")}
+              title={localizedCopy(locale, "Albarque could not finish triage for this email. Open it to reanalyze.", "Albarque 未能完成这封邮件的分类。打开邮件即可重新分析。", "Albarque はこのメールの仕分けを完了できませんでした。開くと再分析できます。")}
             >
               <AlertCircle size={13} aria-hidden="true" />
             </span>
