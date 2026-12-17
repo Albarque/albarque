@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupTodayThreadRows, leadThreadEmail, proposalSubject, sortThreadEntries, todayProposalState, withProposalOutcomes, type TodayThreadEntry } from "./today-thread";
+import { groupTodayThreadRows, leadThreadEmail, newestEmailIds, proposalSubject, sortThreadEntries, todayProposalState, withProposalOutcomes, type TodayThreadEntry } from "./today-thread";
 
 const email = (key: string, at: string, ...emailIds: string[]) => ({ key, kind: "email" as const, at, emailIds });
 const proposal = (key: string, at: string, ...emailIds: string[]) => ({ key, kind: "proposal" as const, at, emailIds });
@@ -23,6 +23,11 @@ describe("groupTodayThreadRows", () => {
   it("lets the newest proposal lead when no email needs attention, and keeps unrelated proposals apart", () => {
     expect(groups([proposal("old", "2026-01-01", "a"), proposal("new", "2026-01-02", "b"), proposal("other", "2026-01-03", "c"), proposal("chat", "2026-01-01")], [["a", "b"]]))
       .toEqual({ other: ["other"], new: ["new", "old"], chat: ["chat"] });
+  });
+  it("asks about the newest emails when there are too many, in a stable order", () => {
+    const items = [{ ids: ["a"], at: "2026-01-01" }, { ids: ["z", "c"], at: "2026-01-03" }, { ids: ["b"], at: "2026-01-02" }, { ids: ["c"], at: "2026-01-01" }];
+    expect(newestEmailIds(items, 3)).toEqual(["b", "c", "z"]);
+    expect(newestEmailIds([...items].reverse(), 3)).toEqual(["b", "c", "z"]);
   });
   it("represents every row exactly once", () => {
     const rows = [email("e1", "2026-01-01", "a", "a2"), email("e2", "2026-01-02", "b"), proposal("p1", "2026-01-01", "a2"), proposal("p2", "2026-01-02", "b", "a"), proposal("p3", "2026-01-02")];

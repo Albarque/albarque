@@ -300,7 +300,7 @@ export function reconcileToday(sources: TodaySources, focus?: TodayFocusReview):
   // A row with several new parts is still one new item.
   const unseenMail = new Set(unseenFor("mail"));
   const unseenRows = [...threadRows].flatMap(([lead, members]) => members.some(key => unseenMail.has(key)) ? [lead] : []);
-  const unseen = { work: unseenFor("work"), mail: base.day === state?.cards.mail?.day ? unseenRows : unseenFor("mail"), schedule: unseenFor("schedule"), updates: unseenFor("updates") };
+  const unseen = { work: unseenFor("work"), mail: unseenRows, schedule: unseenFor("schedule"), updates: unseenFor("updates") };
 
   return {
     day: base.day,

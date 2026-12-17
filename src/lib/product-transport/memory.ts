@@ -390,6 +390,11 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     getInboxStartupPreferences: async () => null,
   };
   const mailGmail: Partial<Area<"mailGmail">> = { getGmailSyncHealth, requestGmailSync, permanentDeleteMessages };
+  // Optional reads: without a history service an item has no history and no email is related to another.
+  const todayActions: Partial<Area<"todayActions">> = {
+    threadHistory: async () => null,
+    relatedThreads: async () => ({ threads: [] }),
+  };
   const transport: ProductTransport = {
     today: area("today"),
     updates: area("updates"),
@@ -408,7 +413,7 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     memory: area("memory"),
     workspaceOps: area("workspaceOps"),
     relationships: area("relationships"),
-    todayActions: area("todayActions"),
+    todayActions: area("todayActions", todayActions),
     desk: area("desk"),
     app: area("app"),
     projectsApi: area("projectsApi"),

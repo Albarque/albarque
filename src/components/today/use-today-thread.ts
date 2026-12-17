@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { onChange } from "@/lib/change-events";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { withProposalOutcomes, type TodayProposalState, type TodayThreadHistory } from "@/lib/today-thread";
+import { todayProposalState, withProposalOutcomes, type TodayProposalState, type TodayThreadHistory } from "@/lib/today-thread";
 export type TodayThread = {
   /** Undefined while loading; null when this item has no history to show. */
   history: TodayThreadHistory | null | undefined;
@@ -38,8 +38,8 @@ export function useTodayThread(target: { kind: string; id: string }, owner: stri
     const stopOutcomes = onChange("proposalResolved", event => {
       const result = (event as CustomEvent<{ ownerId: string; id: string; status: string }>).detail;
       if (result?.ownerId !== owner) return;
-      const state = result.status === "approved" ? "applied" : result.status === "rejected" ? "rejected" : undefined;
-      if (state) setOutcomes(current => new Map(current).set(result.id, state));
+      const state = todayProposalState(result.status);
+      if (state !== "open") setOutcomes(current => new Map(current).set(result.id, state));
       refresh();
     });
     window.addEventListener("focus", visible);

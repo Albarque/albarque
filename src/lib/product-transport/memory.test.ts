@@ -24,6 +24,12 @@ describe("createMemoryTransport", () => {
     expect(transport.mailMessages.queryEmailMessages).toBeTypeOf("function");
   });
 
+  it("answers that a Today item has no history, so its window shows no error", async () => {
+    const { todayActions } = createMemoryTransport();
+    expect(await todayActions.threadHistory({ kind: "email", id: "m1" })).toBeNull();
+    expect(await todayActions.relatedThreads(["m1"])).toEqual({ threads: [] });
+  });
+
   it("lists a query's messages newest first, with counts for the query's scope", async () => {
     const { mailMessages } = mailbox();
     const { ok, payload } = await mailMessages.queryEmailMessages(serializeInboxQuery(inbox));

@@ -57,6 +57,14 @@ export function sortThreadEntries<T extends { type: keyof typeof entryOrder; id:
     entryOrder[a.type] - entryOrder[b.type] || a.id.localeCompare(b.id));
 }
 
+/** The most one request may ask about. */
+export const RELATED_EMAIL_LIMIT = 300;
+/** The emails to ask about, sorted so an unchanged set reads the same. Over the limit, the oldest are left out and keep their own rows. */
+export function newestEmailIds(items: Array<{ ids: string[]; at?: string }>, limit = RELATED_EMAIL_LIMIT): string[] {
+  const newestFirst = [...items].sort((a, b) => (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0));
+  return [...new Set(newestFirst.flatMap(item => item.ids))].slice(0, limit).sort();
+}
+
 export type TodayThreadRow = { key: string; kind: "email" | "proposal"; emailIds: string[]; at: string };
 /**
  * Which rows stand for the same correspondence. Returns the lead row's key with

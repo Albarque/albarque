@@ -14,6 +14,7 @@ import { createTodaySourceLoader, type TodaySourceReads } from "./today-source-l
 import { activityProposalSources } from "@/lib/today-activity";
 import { emailIdsOf } from "./today-mail-sync";
 import { resolveTodayProposal } from "./today-item-lifecycle";
+import { newestEmailIds } from "@/lib/today-thread";
 import { useTodayState } from "./today-state";
 import { useTodayFocus } from "./use-today-focus";
 /**
@@ -88,8 +89,10 @@ function useTodayProjectionHost(control: TodayProjectionControl, readsFor?: Toda
   const calendarError = failed.calendar, inboxError = failed.inbox !== "";
   const proposalsError = failed.proposals, projectsError = failed.projects, updatesError = failed.updates;
   // Which mail belongs together depends on the whole mailbox, so the server decides it.
-  const threadIds = useMemo(() => [...new Set([...inboxMessages, ...pinnedEmails].flatMap(emailIdsOf)
-    .concat(proposals.flatMap(activityProposalSources)))].sort().slice(0, 300).join(","), [inboxMessages, pinnedEmails, proposals]);
+  const threadIds = useMemo(() => newestEmailIds([
+    ...[...inboxMessages, ...pinnedEmails].map(message => ({ ids: emailIdsOf(message), at: message.receivedAt })),
+    ...proposals.map(packet => ({ ids: activityProposalSources(packet), at: packet.updatedAt })),
+  ]).join(","), [inboxMessages, pinnedEmails, proposals]);
   const [emailThreads, setEmailThreads] = useState<string[][]>([]);
   useEffect(() => {
     if (!enabled || !threadIds) return;
