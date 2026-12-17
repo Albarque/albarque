@@ -99,6 +99,7 @@ export function StandaloneMailboxPanel({
   const restoredDraftDialog = useRef<HTMLDialogElement>(null);
   const recipientPlaceholder = localizedCopy(interfaceLocale, "Name or email address", "姓名或邮箱地址", "名前またはメールアドレス");
   const subjectLabel = localizedCopy(interfaceLocale, "Subject", "主题", "件名");
+  const noSubject = localizedCopy(interfaceLocale, "(no subject)", "（无主题）", "（件名なし）");
   const backToItemLabel = localizedCopy(interfaceLocale, "Back to item", "返回事项", "項目に戻る");
   useEffect(() => {
     const dialog = suggestionDialog.current;
@@ -728,7 +729,7 @@ export function StandaloneMailboxPanel({
                 <MailboxDate item={item} mailbox={mailbox} />
               </span>
               <span className={styles.subjectLine}>
-                <strong title={item.subject || "(no subject)"}>{item.subject || "(no subject)"}</strong>
+                <strong title={item.subject || noSubject}>{item.subject || noSubject}</strong>
                 <small className={styles.state} title={scheduledSend || sendingNow ? undefined : sentMailStatus(item, interfaceLocale).hint}>{scheduledSend
                   ? tSend("scheduledFor", { time: new Date(scheduledSend.sendAt).toLocaleString(interfaceLocale) })
                   : sendingNow ? tSend("cardSending") : sentMailStatus(item, interfaceLocale).label}</small>
@@ -738,7 +739,7 @@ export function StandaloneMailboxPanel({
               <button
                 type="button"
                 className={`om-button om-button-quiet ${styles.cancelScheduled}`}
-                aria-label={tSend("cancelScheduledLabel", { subject: item.subject || "(no subject)" })}
+                aria-label={tSend("cancelScheduledLabel", { subject: item.subject || noSubject })}
                 onClick={() => void sendSafety.cancel(scheduledSend)}
               >
                 {tSend("cancelScheduled")}
@@ -749,7 +750,7 @@ export function StandaloneMailboxPanel({
                 type="button"
                 className={styles.deleteDraft}
                 title={(ja ? "下書きを削除" : zh ? "删除草稿" : "Delete draft")}
-                aria-label={`${(ja ? "下書きを削除" : zh ? "删除草稿" : "Delete draft")} ${item.subject || "(no subject)"}`}
+                aria-label={`${(ja ? "下書きを削除" : zh ? "删除草稿" : "Delete draft")} ${item.subject || noSubject}`}
                 onClick={() => void deleteDraft(item)}
               >
                 <Trash2 size={16} aria-hidden="true" />
@@ -759,7 +760,9 @@ export function StandaloneMailboxPanel({
           );
         })
       ) : (
-        <p className="quiet">No {mailbox} mail.</p>
+        <p className="quiet">{mailbox === "drafts"
+          ? localizedCopy(interfaceLocale, "No drafts.", "没有草稿。", "下書きはありません。")
+          : localizedCopy(interfaceLocale, "No sent mail.", "没有已发送的邮件。", "送信済みのメールはありません。")}</p>
       )}
     </div>
   );
@@ -786,20 +789,20 @@ export function StandaloneMailboxPanel({
             ) : null}
             <h2>
               {selectedSentMessage
-                ? "Sent message"
+                ? localizedCopy(interfaceLocale, "Sent message", "已发送的邮件", "送信したメール")
                 : mode === "compose"
                   ? draft
-                    ? "Edit draft"
-                    : "New email"
+                    ? localizedCopy(interfaceLocale, "Edit draft", "编辑草稿", "下書きを編集")
+                    : localizedCopy(interfaceLocale, "New email", "新邮件", "新規メール")
                   : mode === "drafts"
-                    ? "Drafts"
-                    : "Sent"}
+                    ? localizedCopy(interfaceLocale, "Drafts", "草稿", "下書き")
+                    : localizedCopy(interfaceLocale, "Sent", "已发送", "送信済み")}
             </h2>
           </div>
           <button
             type="button"
             className="om-icon-button"
-            aria-label={suggestion && !selectedSentMessage ? backToItemLabel : "Close mail"}
+            aria-label={suggestion && !selectedSentMessage ? backToItemLabel : localizedCopy(interfaceLocale, "Close mail", "关闭邮件", "メールを閉じる")}
             onClick={inline ? () => {
               if (mode === "compose") void selectMailbox(inline.view);
               else { setSelectedSentMessage(null); setReviewHistory(false); }
@@ -1080,7 +1083,7 @@ export function StandaloneMailboxPanel({
   return (
     <>
       <div className="om-sheet-overlay" aria-hidden="true" onClick={onClose} />
-      <aside className="om-sheet om-compose-sheet" role="dialog" aria-modal="true" aria-label="Mail compose and mailbox">
+      <aside className="om-sheet om-compose-sheet" role="dialog" aria-modal="true" aria-label={localizedCopy(interfaceLocale, "Mail compose and mailbox", "写邮件和邮箱", "メール作成とメールボックス")}>
         {detail}
       </aside>
     </>

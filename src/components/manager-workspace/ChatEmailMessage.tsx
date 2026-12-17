@@ -28,8 +28,8 @@ function EmailCard({ text, ownerId, sourceKey, busy, onRevise }: Omit<Props, "bo
   const subject = editor.fields.subject;
   const title = subject || ((interfaceLocale === "ja" ? "メールの下書き" : zh ? "邮件草稿" : "Email draft"));
   const preview = editor.fields.body.split("\n").find(line => line.trim()) ?? "";
-  const labels = zh ? { to: "收件人", cc: "抄送", bcc: "密送", subject: "主题", body: "邮件正文" } : { to: "To", cc: "Cc", bcc: "Bcc", subject: "Subject", body: "Email body" };
-  const savedText = (interfaceLocale === "ja" ? "受信トレイの下書きに保存" : zh ? "已保存到收件箱草稿" : "Saved to Inbox drafts");
+  const labels = zh ? { to: "收件人", cc: "抄送", bcc: "密送", subject: "主题", body: "邮件正文" } : ja ? { to: "宛先", cc: "Cc", bcc: "Bcc", subject: "件名", body: "本文" } : { to: "To", cc: "Cc", bcc: "Bcc", subject: "Subject", body: "Email body" };
+  const savedText = (interfaceLocale === "ja" ? "受信トレイの下書きに保存しました" : zh ? "已保存到收件箱草稿" : "Saved to Inbox drafts");
   async function copy() {
     try { await navigator.clipboard.writeText(editor.content); setCopyState("copied"); }
     catch { setCopyState("failed"); }

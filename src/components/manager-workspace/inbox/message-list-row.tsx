@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { AlarmClock, AlarmClockOff, AlertCircle, BellOff, Flag, Inbox, Paperclip, Pin } from "lucide-react";
+import { useLocale } from "next-intl";
+import { localizedCopy } from "@/lib/preferences";
 import { isSnoozed } from "@/lib/snooze";
 import type { EmailMessageCommand, InboxMessageListItem } from "@/lib/types";
 import { isCompactInboxViewport, canPinInboxMessage, formatInboxSender, inboxAccountBadgeLabel, formatShortDate, priorityClassName } from "./inbox-format";
@@ -52,6 +54,8 @@ export function InboxMessageListRow({
   /** Lets the row be dragged onto a category in the sidebar. */
   onDragStart?: (event: ReactDragEvent<HTMLElement>) => void;
 }) {
+  const locale = useLocale();
+  const noSubject = localizedCopy(locale, "(no subject)", "（无主题）", "（件名なし）");
   const snoozed = isSnoozed(message.snoozedUntil);
   const snoozeText = snoozed ? snoozeChip ?? "" : "";
   const mutedText = message.mutedAt ? mutedChip ?? "" : "";
@@ -60,7 +64,7 @@ export function InboxMessageListRow({
   const openRequest = message.openRequest;
   // The newest message stays on the row; an earlier request it did not close is named here.
   const actionLine = openRequest
-    ? `Still open: ${openRequest.suggestedAction || openRequest.summary || openRequest.subject}`
+    ? `${localizedCopy(locale, "Still open: ", "仍未处理：", "未対応：")}${openRequest.suggestedAction || openRequest.summary || openRequest.subject}`
     : message.workflowState === "suggestions" && message.replyState === "none" && triage.source === "agent" ? triage.suggestedAction : undefined;
   const informationLine = actionLine || (triage.source === "agent" && triage.summary !== message.subject ? triage.summary : undefined) || message.cardPreview || message.preview;
   const accountSeparator = message.accountEmail?.lastIndexOf("@") ?? -1;
@@ -71,7 +75,7 @@ export function InboxMessageListRow({
     ? message.accountEmail.slice(accountSeparator)
     : "";
   const attachmentCount = message.attachments?.length ?? 0;
-  const attachmentLabel = `${attachmentCount} attachment${attachmentCount === 1 ? "" : "s"}`;
+  const attachmentLabel = localizedCopy(locale, `${attachmentCount} attachment${attachmentCount === 1 ? "" : "s"}`, `${attachmentCount} 个附件`, `添付ファイル ${attachmentCount} 件`);
   const rowClassName = [
     "om-inbox-list-row",
     selected || checked ? "selected" : "",
@@ -137,13 +141,13 @@ export function InboxMessageListRow({
     return true;
   }
 
-  const readStateLabel = message.isUnread ? "Unread" : "Read";
+  const readStateLabel = message.isUnread ? localizedCopy(locale, "Unread", "未读", "未読") : localizedCopy(locale, "Read", "已读", "既読");
 
   return (
     <article
       id={inboxRowDomId(message.id)}
       role="option"
-      aria-label={`${readStateLabel} ${senderLabel} ${message.subject || "(no subject)"} ${message.cardPreview || message.preview}${snoozeText ? ` ${snoozeText}` : ""}${mutedText ? ` ${mutedText}` : ""}${processingLabel ? ` ${processingLabel}` : ""}${showReceivingAccount && message.accountEmail ? ` ${inboxAccountBadgeLabel(message)}` : ""}`}
+      aria-label={`${readStateLabel} ${senderLabel} ${message.subject || noSubject} ${message.cardPreview || message.preview}${snoozeText ? ` ${snoozeText}` : ""}${mutedText ? ` ${mutedText}` : ""}${processingLabel ? ` ${processingLabel}` : ""}${showReceivingAccount && message.accountEmail ? ` ${inboxAccountBadgeLabel(message)}` : ""}`}
       aria-selected={selected || checked}
       aria-busy={pinBusy}
       className={rowClassName}
@@ -193,9 +197,9 @@ export function InboxMessageListRow({
         </span>
         <span
           className="om-inbox-list-row-subject"
-          title={message.subject || "(no subject)"}
+          title={message.subject || noSubject}
         >
-          {message.subject || "(no subject)"}
+          {message.subject || noSubject}
         </span>
         <span className="om-inbox-list-row-preview-line">
           {snoozeText ? (
