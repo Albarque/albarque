@@ -6,19 +6,9 @@ import { discoveryLimits, type DiscoveryOption, type DiscoverySource, type Disco
 import { TodayDetailWindow } from "./TodayDetailWindow";
 import type { DiscoveryFeedback } from "./discovery-feedback";
 import { watchSuggestions } from "./suggestion-queue";
+import { availableSources, presetSources, sameSources, watchMode, watchModes, watchPresets, type WatchMode } from "./discovery-watch-presets";
 import "./today-discovery.css";
 
-const recommendedSources: readonly DiscoverySource[] = ["calendar", "task", "plan"];
-const allPresetSources: readonly DiscoverySource[] = [...recommendedSources, "email", "note", "memory", "file"];
-const modes = ["off", "recommended", "all"] as const;
-
-function availableSources(sources: readonly DiscoverySource[], options: DiscoveryOption[]) {
-  return sources.filter(source => options.some(option => option.source === source));
-}
-
-function sameSources(left: DiscoverySource[], right: DiscoverySource[]) {
-  return left.length === right.length && left.every(source => right.includes(source));
-}
 export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }: {
   feedback: DiscoveryFeedback;
   api: DiscoveryTransport; name: string; aiReady: boolean; onClose: () => void;
@@ -56,19 +46,17 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
     options.find(item => item.source === s)?.creations !== false)) &&
     sources.some(s => s === "calendar" || s === "task" || s === "plan");
   const allowLater = eligible && revisits;
-  const recommended = availableSources(recommendedSources, options);
-  const all = availableSources(allPresetSources, options);
-  const mode = !sources.length ? "off" : history || revisits ? "custom"
-    : sameSources(sources, recommended) ? "recommended" : sameSources(sources, all) ? "all" : "custom";
+  const presets = watchPresets(options);
+  const mode = watchMode(sources, presets, { history, revisits });
   const sourceLabel = (source: DiscoverySource) => {
     const title = options.find(option => option.source === source)?.name;
     return title ? title[locale] ?? title.en : source.includes(":") ? t("extension") : t(source);
   };
   const selectedNames = new Intl.ListFormat(locale).format(sources.map(sourceLabel));
 
-  function chooseMode(next: typeof modes[number]) {
+  function chooseMode(next: WatchMode) {
     setSaved(false);
-    setSources(next === "off" ? [] : next === "recommended" ? recommended : all);
+    setSources(presetSources(next, presets));
     setHistory(false);
     setRevisits(false);
   }
@@ -111,9 +99,9 @@ export function TodayDiscoverySettings({ api, name, feedback, aiReady, onClose }
         {saved && !error && <p role="status">{t(enabled ? "watchSaved" : "watchStopped")}</p>}
         {settings && <fieldset className="om-discovery-modes" aria-describedby={modeOptionsId} disabled={busy}>
           <legend className="om-discovery-mode-legend">{t("modeLabel")}</legend>
-          {modes.map(value => <label key={value} className="om-discovery-mode">
+          {watchModes.map(value => <label key={value} className="om-discovery-mode">
             <input type="radio" name="discovery-mode" checked={value === mode}
-              disabled={value !== "off" && (!canEnable || !(value === "recommended" ? recommended : all).length)}
+              disabled={value !== "off" && (!canEnable || !presetSources(value, presets).length)}
               onChange={() => chooseMode(value)} />
             <span><strong>{t(`modes.${value}.title`)}</strong><span>{t(`modes.${value}.hint`)}</span></span>
           </label>)}

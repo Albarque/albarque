@@ -3,6 +3,7 @@ import type { CompletedEmailRequest } from "@/lib/email-types";
 import { emailIdsOf } from "./today-mail-sync";
 import { actionsForUpdate, type SharedUpdateAction } from "@/lib/shared-update-actions";
 import { activityProposalSources, calendarAlreadyContains, calendarProposalEventKey, calendarProposalScore, emailPrimaryAction, proposalPrimaryAction, retainActivityProposal, selectTodayEmailObligations, todayCalendarColorGroups, todayCalendarConflictKeys, updateFromAutomatedNotice, updatePrimaryAction, type TodayActionKind } from "@/lib/today-activity";
+import { matchableCalendarEvents } from "@/lib/calendar-occurrence-match";
 import type { TodayFocus, TodaySource } from "@/lib/today-context";
 import { addLocalDays, localDateKey, selectTodayCalendarEvents, selectTodayProjectAttention, selectTodayProjectEvents, selectTodayRelationshipFollowUps, selectTodayUpdates, sortTodayCalendarEvents, type TodayCalendarEvent, type TodayGoogleCalendarEvent, type TodayProject, type TodayProjectAttention, type TodayUpdateItem } from "@/lib/today-model";
 import { defaultScheduleDay, type ScheduleDay } from "@/lib/today-schedule";
@@ -134,7 +135,8 @@ function draft(sources: TodaySources) {
     message => todayRequestWasSaved(message, savedRequests));
   const olderEmails = groupedInbox.filter(message => emailNeedsOlderReview(message, now, state));
 
-  const activityCalendar = [...calendarItems, ...sources.calendarEvents];
+  // Declined events and instances of a recurring series do not show that a proposed one-off is already booked.
+  const activityCalendar = [...calendarItems, ...matchableCalendarEvents(sources.calendarEvents)];
   const seen = new Set<string>();
   const retainedProposals = sources.proposals.filter(packet => {
     const identity = packet.canonicalIdentityKey || packet.id;

@@ -14,6 +14,10 @@ export type TodayGoogleCalendarEvent = {
   htmlLink?: string;
   icalUid?: string;
   albarqueEvent: boolean;
+  /** The user declined this event. */
+  declined?: boolean;
+  /** The recurring series this event is one instance of. */
+  seriesId?: string;
 };
 export type TodayCalendarEvent = {
   id: string;
