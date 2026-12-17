@@ -112,11 +112,10 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     url.searchParams.delete("mail_oauth");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, [mailConnected]);
-  const expandedActivity = search.get("view") === "activity";
   const actionFilter = todayActionKinds.find(kind => kind === search.get("action")) ?? "all";
-  function activityHref(kind: typeof todayActionKinds[number], expanded: boolean) {
+  function activityHref(kind: typeof todayActionKinds[number]) {
     const query=new URLSearchParams(search.toString());query.set("action",kind);
-    if(expanded)query.set("view","activity");else query.delete("view");
+    query.delete("view");
     return `/today?${query}`;
   }
   const host = useTodayProjection();
@@ -665,7 +664,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
           {active && !discoveryOpen && productTransport.discovery && <TodayDiscoveryNotice key={manager.userId} feedback={feedback}
             api={productTransport.discovery} name={manager.assistantName} hidden={today?.hiddenPreviews ?? []}
             onOpen={() => setDiscoveryOpen("watch")} />}
-          <div className="om-today-grid" data-activity-expanded={expandedActivity||undefined}>
+          <div className="om-today-grid">
             <TodayActivityFeed rows={activityRows} name={manager.assistantName} now={referenceTime} loading={updatesLoading||inboxLoading||proposalsLoading}
               history={null}
               errors={[updatesError,inboxError,proposalsError]} retry={reload} filter={actionFilter}
@@ -678,8 +677,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
                   </>}
                 </div>
               ) : undefined}
-              onFilter={kind=>navigateClient(activityHref(kind,expandedActivity))}
-              expanded={expandedActivity} onExpand={()=>navigateClient(activityHref(actionFilter,!expandedActivity))}
+              onFilter={kind=>navigateClient(activityHref(kind))}
               older={{ count: olderEmails.length, onOpen: () => navigateClient("/today?view=older") }} />
             <TodaySection
               guideId="schedule"
