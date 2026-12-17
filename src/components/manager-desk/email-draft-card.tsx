@@ -166,7 +166,7 @@ export function EmailDraftCard({
         </div>
         <EmailDraftStatusBadge state={draft.state} />
       </div>
-      {["sent", "sending", "delivery_unknown", "failed"].includes(draft.state) ? <EmailDeliveryStatus state={draft.state} /> : null}
+      {["sending", "delivery_unknown", "failed"].includes(draft.state) ? <EmailDeliveryStatus state={draft.state} /> : null}
       <p className="om-email-draft-summary">{draft.summary}</p>
       {draft.actionItems.length > 0 ? (
         <div className="email-action-items">
@@ -277,9 +277,10 @@ function EmailDraftStatusBadge({
     state === "delivery_unknown"
       ? "needs_review"
       : "draft_ready";
+  const status = emailDeliveryStatus(state, locale);
   return (
-    <span className={`status-badge ${tone}`}>
-      {emailDeliveryStatus(state, locale).label}
+    <span className={`status-badge ${tone}`} title={status.hint}>
+      {status.label}
     </span>
   );
 }
