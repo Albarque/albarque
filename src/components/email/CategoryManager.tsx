@@ -1293,12 +1293,12 @@ function CategoryCreate({ copy: c, name, matching, mode, onMode, groups, onGroup
         <legend className="om-label">{c("categoryConditions")}</legend>
         <p className="om-hint">{c("categoryConditionsHint")}</p>
         <RuleGroupEditor copy={c} groups={groups} onGroups={onGroups} allowMeaning={false} />
-      </fieldset> : <p className="om-hint">{c("manualOnlyHint")}</p>}
+      </fieldset> : <p className="om-hint">{c("manualAddHint")}</p>}
     </div>
     <footer className="om-category-create-footer">
       <button type="button" className="om-button om-button-secondary" disabled={busy} onClick={onCancel}>{c("cancel")}</button>
       <button type="submit" className="om-button om-button-primary" disabled={busy || !ready}>
-        <FolderPlus size={15} /> {busy ? c("creatingCategory") : asWritten ? c("asWritten") : c("createCategory")}
+        <FolderPlus size={15} /> {busy ? c("creatingCategory") : asWritten ? c("asWritten") : mode === "manual" ? c("createEmptyCategory") : c("createCategory")}
       </button>
     </footer>
   </form>;

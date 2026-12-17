@@ -22,6 +22,7 @@ import { isSupportVerificationForward } from "./support-verification-mail";
 import { persistEmailCalendarInvites } from "./email-calendar-invites";
 import { routeMutedConversationArrival } from "./email-mute";
 import { finishSearchImport, searchImportInsertFields, type SearchImport } from "./email-search-import";
+import { attachmentAlreadyRecorded } from "./email-attachment-identity";
 const ATTACHMENT_WORK_BUDGET_MS = 10_000;
 const NO_STORED_CONTENT = { storagePath: null, contentSha256: null };
 type RouteInboundEmailOptions = {
@@ -388,15 +389,18 @@ async function persistEmailAttachmentRows(
   }
   let storage: ReturnType<typeof createSupabaseAdmin>["storage"] | undefined;
   const rows = [];
+  // Past the time budget, still record each attachment without its content so
+  // the message never silently loses attachments; a later resync can fill them in.
+  let withoutContent = 0;
   for (const attachment of attachments) {
-    if (expired()) break;
+    const overBudget = expired();
     let filename = resolveAttachmentFilename(
       attachment.filename,
       decodeMimeAttachmentHeaderFilename(attachment.disposition, ["filename", "name"]),
     );
     const contentType = attachment.contentType || "application/octet-stream";
     const bytes = attachment.id ? bytesByAttachmentId?.get(attachment.id) : undefined;
-    const storedContent = await storeInboundAttachmentContent({
+    const storedContent = overBudget ? NO_STORED_CONTENT : await storeInboundAttachmentContent({
       userId,
       messageId,
       contentType,
@@ -415,6 +419,8 @@ async function persistEmailAttachmentRows(
         (storedContent.contentSha256 && existing.content_sha256 === storedContent.contentSha256) ||
         (providerAttachmentId && existing.provider_attachment_id === providerAttachmentId),
     );
+    // Already recorded; never replace a stored row with an empty one.
+    if (overBudget && attachmentAlreadyRecorded(existingRows, { providerAttachmentId, filename, contentId })) continue;
     if (isDegradedAttachmentFilename(filename)) {
       const cleanExisting = matchingExisting.find(
         (existing) => !isDegradedAttachmentFilename(existing.filename),
@@ -481,6 +487,7 @@ async function persistEmailAttachmentRows(
       if (hasExistingPlaceholder) continue;
     }
 
+    if (overBudget) withoutContent += 1;
     rows.push({
       user_id: userId,
       message_id: messageId,
@@ -494,6 +501,11 @@ async function persistEmailAttachmentRows(
       storage_path: storedContent.storagePath,
       content_sha256: storedContent.contentSha256
     });
+  }
+  if (withoutContent > 0) {
+    console.warn(
+      `[email-service] attachment time budget ran out; ${withoutContent} attachment(s) recorded without stored content`,
+    );
   }
   // Gmail can give a replayed byte stream a fresh attachment id. A verified
   // content hash is therefore the primary identity whenever bytes are stored.
