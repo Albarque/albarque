@@ -5866,6 +5866,7 @@ h3 {
   .om-button,
   .om-icon-button,
   .om-nav-item,
+  .om-page-help:not(.om-account-help) > .om-page-help-trigger,
   .auth-password-toggle {
     min-height: 44px;
     min-width: 44px;
@@ -15627,14 +15628,14 @@ html[data-density="compact"] .om-main-scroll:not(.om-inbox-main-scroll) {
   padding: var(--space-3);
 }
 html[data-density="compact"] .om-main-header {
-  padding: var(--space-2) var(--space-3);
+  padding: 6px var(--space-3);
 }
 html[data-density="compact"] :is(.om-card, .om-card-soft, .om-card-cream) {
   padding: var(--space-3);
 }
 html[data-density="compact"] .om-field { margin-bottom: var(--space-2); }
 html[data-density="compact"] :is(.om-settings-layout, .om-manager-settings, .om-plan-page) { gap: var(--space-3); }
-html[data-density="compact"] .om-settings-nav-link { min-block-size: 36px; }
+html[data-density="compact"] .om-settings-nav-link { min-block-size: 32px; }
 html[data-density="compact"] .om-admin-page { gap: var(--space-3); }
 html[data-density="compact"] .om-empty { padding: var(--space-5) var(--space-4); }
 
