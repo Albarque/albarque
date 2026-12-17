@@ -37,7 +37,8 @@ export function EmailRevision({ text, onApply, disabled, managerName }: { text: 
   const [busy, setBusy] = useState(false);
 
   // Editing the draft withdraws the revision, so the marks always compare with the text it would replace.
-  if (useInputsChanged(text)) {
+  const draftChanged = useInputsChanged(text);
+  if (draftChanged) {
     setRevision("");
     setError("");
     setBusy(false);
@@ -47,7 +48,8 @@ export function EmailRevision({ text, onApply, disabled, managerName }: { text: 
       setActiveInstructions("");
     }
   }
-  const changes = useMemo(() => revision ? diffText(text, revision) : [], [text, revision]);
+  // While that reset is pending, `revision` is still the old one and not worth comparing.
+  const changes = useMemo(() => revision && !draftChanged ? diffText(text, revision) : [], [text, revision, draftChanged]);
   const hasMarks = changes.some((change) => change.kind !== "same");
   const mostlyRewritten = useMemo(() => isMostlyRewritten(changes), [changes]);
   const showMarks = hasMarks && (marksChoice ?? !mostlyRewritten);

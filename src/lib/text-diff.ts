@@ -1,8 +1,6 @@
-import { diffTokens, type DiffLine } from "./line-diff";
+import { diffTokens, fitsDiffTable, type DiffLine } from "./line-diff";
 
 export type TextChange = DiffLine;
-/** Above this many token pairs, lines are matched first and words only inside changed lines. */
-const MAX_WORD_PAIRS = 4_000_000;
 /** An unchanged run up to this long is folded into the changes around it when both are at least as long. */
 const MAX_ABSORBED = 12;
 /** Below this share of kept text, marks would cover nearly the whole message. */
@@ -79,7 +77,8 @@ function absorbShortRuns(runs: TextChange[]): TextChange[] {
  */
 export function diffText(before: string, after: string): TextChange[] {
   const a = before.replace(/\r\n?/g, "\n"), b = after.replace(/\r\n?/g, "\n");
-  if (words(a).length * words(b).length <= MAX_WORD_PAIRS) return absorbShortRuns(joinRuns(diffWords(a, b)));
+  // In a very long message, match lines first and compare words only inside changed lines.
+  if (fitsDiffTable(words(a).length, words(b).length)) return absorbShortRuns(joinRuns(diffWords(a, b)));
   const runs = joinRuns(diffTokens(lines(a), lines(b)));
   return absorbShortRuns(joinRuns(runs.flatMap((run, index) => {
     const next = runs[index + 1];

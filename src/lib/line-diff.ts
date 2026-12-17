@@ -1,6 +1,8 @@
 export type DiffLine = { kind: "same" | "added" | "removed"; text: string };
 export type DiffBlock = DiffLine | { kind: "skipped"; count: number };
 const MAX_CELLS = 4_000_000;
+/** Whether a full comparison of lists this long fits in the table `diffTokens` builds. */
+export const fitsDiffTable = (a: number, b: number) => (a + 1) * (b + 1) <= MAX_CELLS;
 /**
  * Line diff for showing a suggested note edit. Very large bodies fall back
  * to "everything removed, everything added" (see `diffTokens`).
@@ -23,7 +25,7 @@ export function diffTokens(a: string[], b: string[], weight: (token: string) => 
   const head = a.slice(0, start).map((text) => ({ kind: "same" as const, text }));
   const tail = a.slice(endA).map((text) => ({ kind: "same" as const, text }));
   const midA = a.slice(start, endA), midB = b.slice(start, endB);
-  if ((midA.length + 1) * (midB.length + 1) > MAX_CELLS) {
+  if (!fitsDiffTable(midA.length, midB.length)) {
     return [...head, ...midA.map((text) => ({ kind: "removed" as const, text })), ...midB.map((text) => ({ kind: "added" as const, text })), ...tail];
   }
   // lengths[i][j] is the weight of the best common subsequence of midA[i..] and midB[j..].

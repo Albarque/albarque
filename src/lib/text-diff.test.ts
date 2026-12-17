@@ -47,6 +47,17 @@ describe("diffText", () => {
     expect(side(changes, "removed")).toBe(after);
   });
 
+  it("still marks words at the size where line matching takes over", () => {
+    const body = Array.from({ length: 499 }, (_, index) => `a${index} b${index}`);
+    const before = [...body, "x y."].join("\n"); // 2,000 tokens
+    const after = ["first b0", ...body.slice(1), "x y!"].join("\n");
+    expect(diffText(before, after).filter((change) => change.kind !== "same").map((change) => change.text)).toEqual(["a0", "first", ".", "!"]);
+  });
+
+  it("folds the space between two reworded words into one change", () => {
+    expect(marked(diffText("Send big files today.", "Send small images today."))).toBe("Send [-big files-]{+small images+} today.");
+  });
+
   it("works without Intl.Segmenter", () => {
     vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
     expect(marked(diffText("See you Friday.\nKen", "See you Monday.\nKen"))).toBe("See you [-Friday-]{+Monday+}.\nKen");
