@@ -15571,10 +15571,6 @@ a.email-conversation-attachment-row:hover span { text-decoration: underline; }
 @keyframes om-notice-in { from { opacity:0; } to { opacity:1; } }
 @media(prefers-reduced-motion:reduce) { .om-toast { animation:none; } }
 
-.om-notification-dock[data-compact] > .om-notification-slot:not([data-always-visible]) { display:none; }
-.om-notification-summary { order:-1; background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;text-align:left;flex-shrink:0; }
-.om-notification-summary[hidden] { display:none; }
-
 /* Content windows share dimensions; embedded reviews retain their host layout. */
 .om-sheet:not(.om-embedded-review),
 .om-sheet.om-proposal-sheet:not(.om-embedded-review),

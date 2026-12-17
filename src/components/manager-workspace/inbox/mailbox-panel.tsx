@@ -729,7 +729,7 @@ export function StandaloneMailboxPanel({
               </span>
               <span className={styles.subjectLine}>
                 <strong title={item.subject || "(no subject)"}>{item.subject || "(no subject)"}</strong>
-                <small className={styles.state}>{scheduledSend
+                <small className={styles.state} title={scheduledSend || sendingNow ? undefined : sentMailStatus(item, interfaceLocale).hint}>{scheduledSend
                   ? tSend("scheduledFor", { time: new Date(scheduledSend.sendAt).toLocaleString(interfaceLocale) })
                   : sendingNow ? tSend("cardSending") : sentMailStatus(item, interfaceLocale).label}</small>
               </span>
