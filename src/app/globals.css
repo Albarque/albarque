@@ -3592,6 +3592,11 @@ h3 {
 .om-composer-footer > .om-composer-revise { margin-inline-end: auto; color: var(--green-dark); }
 .om-composer-revision { flex: 0 0 100%; min-width: 0; margin: 0; padding: 10px; background: var(--green-soft); border-radius: 6px; }
 .om-composer-revision p { max-height: min(38vh, 240px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 8px; }
+.om-composer-revision small { display: block; margin-top: 4px; color: var(--muted); }
+.om-composer-revision p:has(.om-sr-only) { position: relative; }
+.om-composer-revision p .om-sr-only { user-select: none; }
+.om-composer-revision ins { color: var(--blue); background: var(--blue-soft); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.om-composer-revision del { color: var(--red); background: var(--red-soft); text-decoration: line-through; }
 .om-composer-revision .om-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .om-revise-request { flex: 0 0 100%; min-width: 0; }
 .om-draft-progress-status { margin: 0; padding: 6px 10px; border-radius: 6px; background: var(--green-soft); color: var(--green-dark); font-size: var(--text-sm); font-weight: 500; }
