@@ -40,8 +40,8 @@ import dynamic from "next/dynamic";
 import { TodayItemConversation } from "./TodayItemConversation";
 import { OlderEmailReview } from "./OlderEmailReview";
 import { AutoClosedMail } from "./AutoClosedMail";
-import { emailIdsOf, reopenEmailsInInbox, requestQueueOf, runTodayInboxChange, settleEmailsInInbox } from "./today-mail-sync";
-import { applyTodayTransition, reopenTodayItem } from "./today-item-lifecycle";
+import { emailIdsOf, requestQueueOf, runTodayInboxChange } from "./today-mail-sync";
+import { applyTodayTransition, dismissTodayItem, finishTodayItem, reopenTodayItem, restoreTodayItem, toggleTodayItemPin, type TodayItem } from "./today-item-lifecycle";
 import { TodayDetailWindow } from "./TodayDetailWindow";
 import { TodayDiscoveryNotice, TodayDiscoverySettings } from "./TodayDiscoveryWatch";
 import { TodayDiscoveryTrial } from "./TodayDiscoveryTrial";
@@ -55,7 +55,7 @@ import { projectTodayActivity, emailKey, eventKey, projectKey, proposalKey, task
 import { PrimarySurfaceLoading } from "../manager-workspace/PrimarySurfaceLoading";
 import { TodayProjectionControlContext, useOptionalTodayProjection, useTodayProjection } from "./today-projection-context";
 import { TodayProjectionProvider } from "./today-projection-provider";
-import { changeHiddenPreviews, recordTodayProposalOutcome, seeTodayItem, type DismissedTodayItem, type DoneTodayItem, type TodayCard } from "./today-state";
+import { changeHiddenPreviews, recordTodayProposalOutcome, seeTodayItem, type DoneTodayItem, type TodayCard } from "./today-state";
 import { useOptionalToast } from "../primitives/Toast";
 type TodayDetail =
   | { kind: "proposal"; packet: ReviewPacketSummary }
@@ -206,16 +206,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     return count ? l(`${count} new`, `${count} 项新内容`, `新着 ${count} 件`) : undefined;
   };
   function restore(key: string, dismissedAt?: string) {
-    changeToday(state => {
-      if (!state.dismissed[key] || (dismissedAt && state.dismissed[key].dismissedAt !== dismissedAt)) return state;
-      const remaining = { ...state.dismissed };
-      delete remaining[key];
-      const remainingDone = { ...state.done };
-      delete remainingDone[key];
-      const saved = state.dismissed[key];
-      if (saved.card === "mail" && saved.emailIds?.length) void reopenEmailsInInbox(saved.emailIds, saved.queue);
-      return { ...state, dismissed: remaining, done: remainingDone };
-    });
+    void runTodayInboxChange(applyTodayTransition(changeToday, state => restoreTodayItem(state, key, dismissedAt)));
   }
   function pinsFirst(left: { key: string }, right: { key: string }) {
     return Number(Boolean(today?.pinned?.[right.key])) - Number(Boolean(today?.pinned?.[left.key]));
@@ -300,19 +291,11 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     return <TodayItemActions hideDone={Boolean(proposal)} title={title} pinned={email ? emailHasState(email, pinned) : Boolean(pinned?.[key])}
       assistantName={manager.assistantName}
       onChat={aiReady && focusSources.some(source => source.key === key) ? () => setChatTarget({ key, title, requestId: Date.now() }) : undefined}
-      onPin={() => changeToday(state => {
-        const pinned = { ...state.pinned };
-        const message = groupedInbox.find(item => emailKey(item) === key);
-        const keys = message ? emailPresentationKeys(message) : [key];
-        if (keys.some(alias => pinned[alias])) for (const alias of keys) delete pinned[alias];
-        else pinned[key] = true;
-        return { ...state, pinned };
-      })}
+      onPin={() => changeToday(state => toggleTodayItemPin(state, key, email).state)}
       onDone={task ? () => void setTaskCompletion(task, "done") : () => {
         const completedAt = new Date().toISOString();
-        const item: DoneTodayItem = { key, card, title, completedAt, emailId: email?.id, emailIds: email ? emailIdsOf(email) : undefined, queue: email ? requestQueueOf(email) : undefined };
-        changeToday(state => ({ ...seeTodayItem(state, card, key), done: { ...state.done, [key]: item } }));
-        if (email) void settleEmailsInInbox(emailIdsOf(email));
+        const item: TodayItem = { key, card, title, emailId: email?.id, emailIds: email ? emailIdsOf(email) : undefined, queue: email ? requestQueueOf(email) : undefined };
+        void runTodayInboxChange(applyTodayTransition(changeToday, state => finishTodayItem(state, item, completedAt, { acknowledge: true })));
         completionToast(() => reopenDone(key, completedAt));
       }}
       onDismiss={() => {
@@ -332,9 +315,8 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
           return;
         }
         const dismissedAt = new Date().toISOString();
-        const item: DismissedTodayItem = { key, title, card, dismissedAt, emailId: email?.id, emailIds: email ? emailIdsOf(email) : undefined, queue: email ? requestQueueOf(email) : undefined };
-        changeToday(state => ({ ...seeTodayItem(state, card, key), dismissed: { ...state.dismissed, [key]: item } }));
-        if (email) void settleEmailsInInbox(emailIdsOf(email));
+        const item: TodayItem = { key, title, card, emailId: email?.id, emailIds: email ? emailIdsOf(email) : undefined, queue: email ? requestQueueOf(email) : undefined };
+        void runTodayInboxChange(applyTodayTransition(changeToday, state => dismissTodayItem(state, item, dismissedAt, { acknowledge: true })));
         const toastId = toast({
           body: l("Dismissed from Today", "已从今天移除", "今日から非表示にしました"),
           durationMs: 9000,
