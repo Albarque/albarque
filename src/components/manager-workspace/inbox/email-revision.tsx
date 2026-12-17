@@ -3,8 +3,26 @@ import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { localizedCopy } from "@/lib/preferences";
 import { useLocale } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { isMostlyRewritten, diffText, type TextChange } from "@/lib/text-diff";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
+/** A changed line break is invisible on its own, so it is drawn as an arrow. */
+function visibleBreaks({ kind, text }: TextChange) {
+  if (text.trim() || !text.includes("\n")) return text;
+  return text.replaceAll("\n", kind === "removed" ? "↵" : "↵\n");
+}
+/** The revised text with what it adds and removes; <ins>/<del> alone are rarely announced by screen readers. */
+function MarkedRevision({ changes, addedLabel, removedLabel }: { changes: TextChange[]; addedLabel: string; removedLabel: string }) {
+  return <p>{changes.map((change, index) => {
+    if (change.kind === "same") return <span key={index}>{change.text}</span>;
+    const Mark = change.kind === "added" ? "ins" : "del";
+    return <Mark key={index}>
+      <span className="om-sr-only">{` [${change.kind === "added" ? addedLabel : removedLabel}: `}</span>
+      {visibleBreaks(change)}
+      <span className="om-sr-only">{"] "}</span>
+    </Mark>;
+  })}</p>;
+}
 export function EmailRevision({ text, onApply, disabled, managerName }: { text: string; onApply: (value: string) => void; disabled?: boolean; managerName?: string }) {
   const { emailTools } = useProductTransport();
   const locale = useLocale();
@@ -14,9 +32,11 @@ export function EmailRevision({ text, onApply, disabled, managerName }: { text: 
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [instructions, setInstructions] = useState("");
   const [revision, setRevision] = useState("");
+  const [marksChoice, setMarksChoice] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Editing the draft withdraws the revision, so the marks always compare with the text it would replace.
   if (useInputsChanged(text)) {
     setRevision("");
     setError("");
@@ -27,6 +47,10 @@ export function EmailRevision({ text, onApply, disabled, managerName }: { text: 
       setActiveInstructions("");
     }
   }
+  const changes = useMemo(() => revision ? diffText(text, revision) : [], [text, revision]);
+  const hasMarks = changes.some((change) => change.kind !== "same");
+  const mostlyRewritten = useMemo(() => isMostlyRewritten(changes), [changes]);
+  const showMarks = hasMarks && (marksChoice ?? !mostlyRewritten);
   useEffect(() => () => { request.current?.abort(); request.current = null; }, [text]);
 
   async function revise(customInstructions = instructions) {
@@ -41,6 +65,7 @@ export function EmailRevision({ text, onApply, disabled, managerName }: { text: 
     setBusy(true);
     setError("");
     setRevision("");
+    setMarksChoice(null);
     try {
       const result = await emailTools.revise(text, controller.signal, normalized || undefined);
       if (controller.signal.aborted) return;
@@ -62,10 +87,12 @@ export function EmailRevision({ text, onApply, disabled, managerName }: { text: 
   return <>
     {revision ? <div className="om-composer-revision" role="region" aria-label={lc("Suggested revision", "建议的修改", "修正案")}>
       <strong>{lc("Suggested revision", "建议的修改", "修正案")}</strong>
-      <p>{revision}</p>
+      {mostlyRewritten && !showMarks ? <small>{lc("Most of the text was rewritten, so changes are not marked.", "大部分内容已重写，因此未标记修改之处。", "大部分が書き直されたため、変更箇所は表示していません。")}</small> : null}
+      {showMarks ? <MarkedRevision changes={changes} addedLabel={lc("Added", "新增", "追加")} removedLabel={lc("Removed", "删除", "削除")} /> : <p>{revision}</p>}
       <div className="om-row-actions">
         <button type="button" className="om-button om-button-secondary" disabled={disabled} onClick={() => { onApply(revision); setRevision(""); setInstructionsOpen(false); setInstructions(""); setActiveInstructions(""); }}>{lc("Use revision", "使用修改", "修正案を使う")}</button>
         <button type="button" className="om-button om-button-quiet" onClick={() => setRevision("")}>{lc("Dismiss", "忽略", "閉じる")}</button>
+        {hasMarks ? <button type="button" className="om-button om-button-quiet" onClick={() => setMarksChoice(!showMarks)}>{showMarks ? lc("Hide changes", "隐藏修改标记", "変更箇所を隠す") : lc("Show changes", "显示修改标记", "変更箇所を表示")}</button> : null}
       </div>
     </div> : busy ? <p className="om-composer-revision om-draft-progress-status" role="status" aria-live="polite">
       {localizedCopy(
