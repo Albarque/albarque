@@ -68,7 +68,11 @@ export function MailingListActivityDialog({row,locale,onClose}:{row:MailingListR
         </li>)}</ul>:!loading&&!error?<p>{c.activityEmpty}</p>:null}
         {loading?<p role="status">{c.activityLoading}</p>:null}
         {error?<p role="alert">{c.activityError} <button type="button" className="om-button om-button-secondary" onClick={()=>setRevision(value=>value+1)}>{c.retry}</button></p>:null}
-        {!loading&&!error&&page?.nextOffset!==undefined?<button type="button" className="om-button om-button-secondary" onClick={()=>setOffset(page.nextOffset!)}>{c.activityMore}</button>:null}
+        {!loading&&!error&&page?.nextOffset!==undefined?<button type="button" className="om-button om-button-secondary" onClick={event=>{
+          // This button goes away while loading; keep focus on the last message so Tab continues into the new ones.
+          event.currentTarget.parentElement?.querySelector<HTMLElement>("li:last-child button")?.focus();
+          setOffset(page.nextOffset!);
+        }}>{c.activityMore}</button>:null}
       </div>
     </section>
     {selected?<section className={styles.activityReader}>

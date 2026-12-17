@@ -15011,6 +15011,12 @@ a.email-conversation-attachment-row:hover span { text-decoration: underline; }
     .om-inbox-selection-slot
   ) { display: none; }
 }
+/* The narrowest phones have no room for Refresh beside Compose, so it folds behind Filters too. */
+@media (max-width: 374px) {
+  .om-inbox-controls[data-phone-filters] .om-inbox-refresh-button { order: 1; }
+  .om-inbox-controls[data-phone-filters] .om-inbox-refresh-button + .om-inbox-quick-action { margin-inline-start: auto; }
+  .om-inbox-controls[data-phone-filters="closed"] .om-inbox-refresh-button { display: none; }
+}
 
 .om-card-menu-group {
   display: grid;
@@ -15271,6 +15277,8 @@ a.email-conversation-attachment-row:hover span { text-decoration: underline; }
     width: auto;
     min-width: clamp(76px, 23vw, 104px);
   }
+  .om-inbox-controls[data-phone-filters] :is(.om-inbox-mailbox-picker, .om-inbox-phone-filters-toggle) { padding-inline: 8px; }
+  .om-inbox-controls[data-phone-filters] .om-inbox-phone-filters-toggle > svg:first-child { display: none; }
 
   .om-inbox-controls[data-phone-filters] .om-inbox-control-toolbar {
     column-gap: clamp(4px, 1.25vw, 8px);
@@ -15307,7 +15315,8 @@ a.email-conversation-attachment-row:hover span { text-decoration: underline; }
 
 .om-inbox-mailbox-control { position: relative; flex: 0 0 auto; }
 .om-inbox-mailbox-picker { width: auto; min-width: 104px; max-width: 136px; justify-content: space-between; white-space: nowrap; }
-.om-inbox-mailbox-picker > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.om-inbox-mailbox-picker > span { min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; }
+.om-inbox-mailbox-picker > span::after { content: attr(data-labels); display: block; height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
 .om-inbox-mailbox-picker > svg { flex: none; }
 .om-inbox-mailbox-popover {
   position: absolute;
