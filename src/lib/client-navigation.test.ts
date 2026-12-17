@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
-import { navigateClient, useClientPathname, useClientSearchParams } from "./client-navigation";
+import { afterEach, expect, it, vi } from "vitest";
+import { navigateClient, useAppNavigation, useClientPathname, useClientSearchParams } from "./client-navigation";
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
@@ -22,4 +22,33 @@ it("tracks workspace links, framework navigation and browser history", () => {
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   expect(result.current).toEqual({ path: "/calendar", id: "def" });
+});
+
+const router = vi.hoisted(() => ({ push: vi.fn(), pathname: "/inbox" }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => router.pathname }));
+
+it("sends non-workspace links through the framework router, even after a client surface switch", () => {
+  router.push.mockClear();
+  const assign = vi.fn();
+  vi.stubGlobal("location", { pathname: "/inbox", search: "", assign });
+  try {
+    // The framework page is the Expense book extension; the user then switched to Inbox client-side.
+    router.pathname = "/extensions/expense-book";
+    const { result } = renderHook(() => useAppNavigation());
+    act(() => result.current("/settings/email/drafting"));
+    expect(assign).toHaveBeenCalledWith("/settings/email/drafting");
+    expect(router.push).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+
+  router.pathname = "/inbox";
+  window.history.replaceState(null, "", "/inbox");
+  const { result } = renderHook(() => useAppNavigation());
+  act(() => result.current("/settings/email/drafting"));
+  expect(router.push).toHaveBeenCalledWith("/settings/email/drafting");
+
+  act(() => result.current("/calendar"));
+  expect(window.location.pathname).toBe("/calendar");
+  expect(router.push).toHaveBeenCalledTimes(1);
 });

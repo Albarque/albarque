@@ -4,7 +4,7 @@ import { MessageSquareText } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { loadClientResource, readClientResource, writeClientResource } from "@/lib/client-resource-cache";
-import { navigateClient } from "@/lib/client-navigation";
+import { useAppNavigation } from "@/lib/client-navigation";
 import { ActionMenu } from "@/components/manager-workspace/inbox/action-menu";
 import { fillSavedReplyBody, insertSavedReplyText, savedRepliesForComposer, suggestedSavedReplyName, SAVED_REPLY_BODY_MAX, SAVED_REPLY_NAME_MAX, type SavedReply, type SavedReplyInput } from "@/lib/email-saved-replies";
 const RESOURCE = "email-saved-replies";
@@ -100,6 +100,7 @@ export function SavedRepliesMenu({ userId, accountId, language, recipientName, t
   const [status, setStatus] = useState<{ tone: "status" | "alert"; text: string } | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const requestLoad = saved.request;
+  const navigateApp = useAppNavigation();
 
   useEffect(() => { if (saving === "form") nameInput.current?.focus(); }, [saving]);
 
@@ -144,7 +145,7 @@ export function SavedRepliesMenu({ userId, accountId, language, recipientName, t
       title: text.length > SAVED_REPLY_BODY_MAX ? t("tooLong", { limit: SAVED_REPLY_BODY_MAX }) : undefined,
       onSelect: () => { setName(suggestedSavedReplyName(text)); setStatus(null); setSaving("form"); },
     },
-    { key: "manage", className: itemClass, label: t("manage"), onSelect: () => navigateClient("/settings/email/drafting") },
+    { key: "manage", className: itemClass, label: t("manage"), onSelect: () => navigateApp("/settings/email/drafting") },
   ];
 
   return (

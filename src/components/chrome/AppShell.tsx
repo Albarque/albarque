@@ -25,7 +25,7 @@ import { WebUpdateBanner } from "./WebUpdateBanner";
 import { DesktopUpdateNotice } from "./DesktopUpdateNotice";
 import { ReleaseNotesSheet } from "./ReleaseNotesSheet";
 import { useReleaseNotes } from "@/lib/hooks/useReleaseNotes";
-import { isPrimaryWorkspaceHref, navigateClient, useClientPathname } from "@/lib/client-navigation";
+import { isPrimaryWorkspaceHref, useAppNavigation, useClientPathname } from "@/lib/client-navigation";
 import { prefetchPrimarySurface } from "../manager-workspace/primary-surface-loaders";
 import { useInstalledExtensions } from "../extensions/extensions-client";
 const PINS_CACHE = "albarque.extensions.pins";
@@ -63,14 +63,7 @@ function hrefForNavTarget(next: string) {
   if (next.startsWith("ext:")) return `/extensions/${encodeURIComponent(next.slice(4))}`;
   return `/${next}`;
 }
-export function hasClientNavigationPathMismatch(
-  frameworkPathname: string | null,
-  clientPathname: string | null
-) {
-  return frameworkPathname != null
-    && clientPathname != null
-    && frameworkPathname !== clientPathname;
-}
+export { hasClientNavigationPathMismatch } from "@/lib/client-navigation";
 type IdleWindow = Window & typeof globalThis & {
   requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number;
   cancelIdleCallback?: (id: number) => void;
@@ -102,6 +95,7 @@ export function AppShell({ children }: AppShellProps) {
   const router = useRouter();
   const frameworkPathname = usePathname();
   const pathname = useClientPathname(frameworkPathname);
+  const navigateApp = useAppNavigation();
   const manager = useOptionalManagerWorkspace();
   const managerUserId = manager?.userId;
   const plan = useAccountPlan(managerUserId);
@@ -276,15 +270,7 @@ export function AppShell({ children }: AppShellProps) {
       ? "/knowledge?view=memory&memoryView=review"
       : hrefForNavTarget(next);
     setDrawerOpen(false);
-    if (isPrimaryWorkspaceHref(href)) {
-      navigateClient(href);
-      return;
-    }
-    if (hasClientNavigationPathMismatch(frameworkPathname, pathname)) {
-      window.location.assign(href);
-      return;
-    }
-    router.push(href as never);
+    navigateApp(href);
   };
 
   const isChatSurface = pathname === "/" || pathname === "/updates" || pathname === "/manager" || pathname === "/chat";
