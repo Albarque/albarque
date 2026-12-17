@@ -45,7 +45,9 @@ describe("trial steps", () => {
 
   it("keeps the decision when the creation studio closes without saving", () => {
     const editing = run([{ type: "edit", idea }], decided());
-    expect(run([{ type: "created" }], editing)).toMatchObject({ editing: undefined, result: decision, preview, creationId: undefined });
+    const closed = run([{ type: "created" }], editing);
+    expect(closed).toMatchObject({ editing: undefined, result: decision, preview });
+    expect(closed.creationId).toBeUndefined();
     const created = run([{ type: "created", id: "c1" }], editing);
     expect(created).toMatchObject({ editing: undefined, result: undefined, preview: undefined, creationId: "c1" });
     expect(trialStep(created)).toBe("outcome");
