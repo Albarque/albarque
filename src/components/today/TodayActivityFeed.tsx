@@ -9,9 +9,9 @@ import { todayActionKinds, type TodayActionKind } from "@/lib/today-activity";
 const PHONE_QUERY = "(max-width: 700px)";
 const PHONE_ITEM_LIMIT = 5;
 export type TodayActivityRow = { key: string; kind: TodayActionKind; title: string; at: string; unread: boolean; onOpen: () => void; actions?: ReactNode; pinned?: boolean; status?:ReactNode; message?: InboxMessageListItem; onDelivery?: (id:string)=>void; operation?: string; urgent?: boolean; summary?: string; deadline?: string; deliveryProblem?: boolean; fileCount?: number; completed?: boolean };
-export function TodayActivityFeed({ rows, name, loading, errors, retry, emptyState, filter, onFilter, expanded, onExpand, older, history, now = new Date() }: {
+export function TodayActivityFeed({ rows, name, loading, errors, retry, emptyState, filter, onFilter, older, history, now = new Date() }: {
  rows: TodayActivityRow[]; name: string; loading: boolean; errors: string[]; retry: () => void; emptyState?: ReactNode; history?: ReactNode;
- filter: typeof todayActionKinds[number]; onFilter: (kind: typeof todayActionKinds[number]) => void; expanded: boolean; onExpand: () => void; now?: Date;
+ filter: typeof todayActionKinds[number]; onFilter: (kind: typeof todayActionKinds[number]) => void; now?: Date;
  /** Mail that aged out of the shortlist and still awaits a decision. */
  older?: { count: number; onOpen: () => void };
 }) {
@@ -45,7 +45,7 @@ export function TodayActivityFeed({ rows, name, loading, errors, retry, emptySta
    Number(Boolean(b.row.pinned)) - Number(Boolean(a.row.pinned)) ||
    (sort === "importance" ? b.rank - a.rank : 0) ||
    (Date.parse(b.row.at) || 0) - (Date.parse(a.row.at) || 0) || a.row.key.localeCompare(b.row.key));
- const limited = phone && !expanded && !showAllOnPhone && visible.length > PHONE_ITEM_LIMIT;
+ const limited = phone && !showAllOnPhone && visible.length > PHONE_ITEM_LIMIT;
  const shown = limited ? visible.slice(0, PHONE_ITEM_LIMIT) : visible;
  const hiddenCount = visible.length - shown.length;
  return <section className="om-today-activity" data-guide-card="updates" aria-label={l(`From ${name}`,`来自 ${name}`,`${name} から`)}>
@@ -98,8 +98,6 @@ export function TodayActivityFeed({ rows, name, loading, errors, retry, emptySta
     {l(`Show ${hiddenCount} more`,`再显示 ${hiddenCount} 项`,`さらに ${hiddenCount} 件を表示`)}
    </button>}
   </div>
-  <footer><button type="button" className="om-today-view-all" onClick={onExpand}>{expanded?l("Back to Today","返回今天","今日に戻る"):l("Show all activity","显示全部动态","すべてのアクティビティ")}<ChevronRight size={15} aria-hidden/></button>{older && older.count > 0
-   ? <button type="button" className="om-today-view-all" onClick={older.onOpen}>{l("Review older items","核对较早的项目","以前の項目を確認")} <span className="om-today-count">{older.count}</span><ChevronRight size={15} aria-hidden/></button>
-   : <span>{l("Needs your attention","需要处理","要対応")}</span>}</footer>
+  {older && older.count > 0 && <footer><button type="button" className="om-today-view-all" onClick={older.onOpen}>{l("Review older items","核对较早的项目","以前の項目を確認")} <span className="om-today-count">{older.count}</span><ChevronRight size={15} aria-hidden/></button></footer>}
  </section>;
 }
