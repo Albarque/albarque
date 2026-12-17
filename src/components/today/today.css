@@ -265,8 +265,6 @@
 .om-today-status {
   margin: 0;
   padding: var(--space-5) var(--space-2);
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -674,6 +672,12 @@
 .om-today-archive-open:hover strong { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .om-today-archive-open:disabled { cursor: progress; }
 .om-today-dismissed-list time { display: block; color: var(--muted); font-size: var(--text-sm); }
+.om-today-dismissed-list { margin-inline: auto; }
+.om-today-dismissed-list + .om-today-dismissed-list { margin-top: var(--space-5); }
+.om-today-dismissed-list > .om-today-status { padding-inline: 0; }
+.om-today-closed-header { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.om-today-closed-header h2 { margin: 0; font-size: var(--text-lg); }
+.om-today-closed-header p { margin: 4px 0 0; color: var(--muted); font-size: var(--text-sm); }
 .om-today-dismissed-badge { border-radius: 999px; padding: 4px 9px; background: var(--panel-soft); color: var(--muted); font-size: var(--text-xs); }
 .om-today-dismissed-badge[data-source="work"] { color: var(--green); }
 @container (max-width: 680px) {
@@ -929,7 +933,7 @@
   .om-today-activity-open { flex-basis:100%; }
   .om-today-activity-main>.om-today-item-actions { margin:0 20px 8px; }
 }
-.om-today-activity footer { display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);font-size:var(--text-xs);color:var(--muted); }
+.om-today-activity footer { display:flex;justify-content:flex-end;gap:12px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);font-size:var(--text-xs);color:var(--muted); }
 .om-today-grid>.om-today-section { grid-column:2; }
 @container (max-width: 700px) {
   .om-today-section[data-guide-card="schedule"] { height: 18rem; }
@@ -938,9 +942,6 @@
 @container (max-width: 680px) {
   .om-today-section[data-guide-card="schedule"] { grid-template-rows: auto minmax(0, 1fr) 2.25rem; }
 }
-.om-today-grid[data-activity-expanded] { display:flex;height:auto;overflow:auto; }
-.om-today-grid[data-activity-expanded]>.om-today-section { display:none; }
-.om-today-grid[data-activity-expanded]>.om-today-activity { width:100%; }
 .om-today-detail-intro { padding:24px 28px 0; }
 .om-today-detail-intro h3 { font-size:var(--text-3xl);line-height:1.3;margin:0 0 14px; }
 .om-today-detail-intro p { line-height:1.7;white-space:pre-wrap; }
@@ -962,7 +963,6 @@
  .om-today-work-row>.om-today-item-actions { min-width:0;justify-content:flex-start; }
  .om-today-action-tabs { flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:2px 14px;padding-inline:16px; }
  .om-today-action-tabs::-webkit-scrollbar { display:none; }
- .om-today-activity footer>span { max-width:45%;text-align:end; }
  .om-today-detail-intro { padding:20px 18px 0; }
 }
 @media(pointer:coarse) { .om-today-action-tabs button,.om-today-evidence-link { min-height:44px; } }
@@ -1046,10 +1046,13 @@
 
 .om-today-section-description {
   margin: 0;
-  padding: 0 20px 10px;
+  padding: 10px 14px 4px;
   color: var(--muted);
   font-size: var(--text-xs);
 }
+/* With nothing to list, the message sits in the middle of the card. */
+.om-today-section .om-today-list:has(> .om-today-empty) { display: grid; grid-template-rows: 1fr; }
+.om-today-empty { place-self: center; text-align: center; }
 
 .om-today-activity-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; padding:0 14px 6px; }
 .om-today-activity-toolbar .om-today-section-description { margin:0; padding:0; }

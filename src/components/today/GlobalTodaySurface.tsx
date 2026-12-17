@@ -113,11 +113,10 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     url.searchParams.delete("mail_oauth");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, [mailConnected]);
-  const expandedActivity = search.get("view") === "activity";
   const actionFilter = todayActionKinds.find(kind => kind === search.get("action")) ?? "all";
-  function activityHref(kind: typeof todayActionKinds[number], expanded: boolean) {
+  function activityHref(kind: typeof todayActionKinds[number]) {
     const query=new URLSearchParams(search.toString());query.set("action",kind);
-    if(expanded)query.set("view","activity");else query.delete("view");
+    query.delete("view");
     return `/today?${query}`;
   }
   const host = useTodayProjection();
@@ -581,7 +580,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     items.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 
     return <div className="om-today" data-subview="archive">
-      <WorkspacePageHeader title={showDone ? doneLabel : l("Dismissed", "已移除", "非表示にした項目")}
+      <WorkspacePageHeader
         eyebrow={showDone ? l("Completed items", "已完成的项目", "完了した項目") : l("Items removed from Today", "从今天移除的内容", "今日から非表示にした項目")}
         actions={<Link href="/today" className="om-button om-button-secondary" onClick={event => followClientLink(event, "/today")}>
           {l("Back to Today", "返回今天", "今日に戻る")}
@@ -682,7 +681,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
           {active && !discoveryOpen && productTransport.discovery && <TodayDiscoveryNotice key={manager.userId} feedback={feedback}
             api={productTransport.discovery} name={manager.assistantName} hidden={today?.hiddenPreviews ?? []}
             onOpen={() => setDiscoveryOpen("watch")} />}
-          <div className="om-today-grid" data-activity-expanded={expandedActivity||undefined}>
+          <div className="om-today-grid">
             <TodayActivityFeed rows={activityRows} name={manager.assistantName} now={referenceTime} loading={updatesLoading||inboxLoading||proposalsLoading}
               history={null}
               errors={[updatesError,inboxError,proposalsError]} retry={reload} filter={actionFilter}
@@ -695,8 +694,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
                   </>}
                 </div>
               ) : undefined}
-              onFilter={kind=>navigateClient(activityHref(kind,expandedActivity))}
-              expanded={expandedActivity} onExpand={()=>navigateClient(activityHref(actionFilter,!expandedActivity))}
+              onFilter={kind=>navigateClient(activityHref(kind))}
               older={{ count: olderEmails.length, onOpen: () => navigateClient("/today?view=older") }} />
             <TodaySection
               guideId="schedule"
@@ -1004,7 +1002,7 @@ function TodaySection({
             <div className="om-today-skeleton" />
           </div>
         ) : null}
-        {!loading && !error && !itemCount ? <p className="om-today-status">{empty}</p> : null}
+        {!loading && !error && !itemCount ? <p className="om-today-status om-today-empty">{empty}</p> : null}
         <div className="om-today-rows">{children}</div>
       </div>
       <p className="om-today-overflow" aria-hidden={remaining <= 0 || undefined}>
