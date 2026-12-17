@@ -13,10 +13,11 @@ const CALENDAR_URL = "https://www.googleapis.com/calendar/v3/calendars/primary";
 const CALENDAR_LIST_URL = "https://www.googleapis.com/calendar/v3/users/me/calendarList/primary";
 const COLORS_URL = "https://www.googleapis.com/calendar/v3/colors";
 const NEUTRAL_EVENT_COLOR = "#5f6368";
-export type GoogleCalendarResult = { connected: boolean; reauthRequired: boolean; eventColors: GoogleCalendarColorOption[]; eventLabels?: Array<{ id: string; backgroundColor: string; name?: string }>; labelAssignmentsVerified?: boolean; events: Array<{ id: string; title: string; startsAt: string; endsAt?: string; allDay: boolean; location?: string; description?: string; icalUid?: string; displayColor: string; htmlLink?: string; albarqueEvent: boolean; canEdit?: boolean; privateLabelId?: string }> };
+export type GoogleCalendarResult = { connected: boolean; reauthRequired: boolean; eventColors: GoogleCalendarColorOption[]; eventLabels?: Array<{ id: string; backgroundColor: string; name?: string }>; labelAssignmentsVerified?: boolean; events: Array<{ id: string; title: string; startsAt: string; endsAt?: string; allDay: boolean; location?: string; description?: string; icalUid?: string; displayColor: string; htmlLink?: string; albarqueEvent: boolean; canEdit?: boolean; privateLabelId?: string; declined?: boolean; seriesId?: string }> };
 type GoogleEventTime = { dateTime?: string; date?: string; timeZone?: string };
 type GoogleEvent = { id?: string; iCalUID?: string; summary?: string; description?: string; start?: GoogleEventTime; end?: GoogleEventTime; location?: string; colorId?: string; htmlLink?: string; extendedProperties?: { private?: Record<string, unknown> };
   etag?: string; status?: string; eventType?: string; locked?: boolean; organizer?: { self?: boolean }; guestsCanModify?: boolean; privateCopy?: boolean; recurringEventId?: string; recurrence?: string[];
+  attendees?: Array<{ self?: boolean; responseStatus?: string }>;
 };
 const EDIT_FIELDS = "etag,status,eventType,locked,organizer/self,guestsCanModify,privateCopy,recurringEventId,recurrence";
 function canEditImportedEvent(event: GoogleEvent) {
@@ -36,7 +37,7 @@ export async function listGoogleCalendarEvents(userId: string, timeMin: string, 
     return { connected: false, reauthRequired: status.reauthRequired, eventColors: DEFAULT_GOOGLE_EVENT_COLORS, events: [] };
   }
   const headers = { authorization: `Bearer ${token}` };
-  const url = googleEventsUrl(timeMin, timeMax, { fields: `nextPageToken,items(id,summary,start,end,location,colorId,htmlLink,extendedProperties/private,${EDIT_FIELDS}${includeDetails ? ",description,iCalUID" : ""})` });
+  const url = googleEventsUrl(timeMin, timeMax, { fields: `nextPageToken,items(id,summary,start,end,location,colorId,htmlLink,extendedProperties/private,attendees(self,responseStatus),${EDIT_FIELDS}${includeDetails ? ",description,iCalUID" : ""})` });
   const labelUrl = googleEventsUrl(timeMin, timeMax, { eventLabelVersion: "1", fields: "nextPageToken,items(id,eventLabelId)" });
   const [events, labelEvents, calendarMetadata, calendarListMetadata, colors] = await Promise.all([
     readGoogleCalendarPages<GoogleEvent>(url, headers),
@@ -53,7 +54,9 @@ export async function listGoogleCalendarEvents(userId: string, timeMin: string, 
   return { connected: true, reauthRequired: false, eventColors: googleEventColorOptions(colors?.event), eventLabels, labelAssignmentsVerified: labelEvents !== null, events: events.flatMap((event) => {
     const startsAt = event.start?.date ?? event.start?.dateTime; if (!event.id || !event.summary || !startsAt) return [];
     const legacyColor = colors?.event?.[event.colorId ?? ""]?.background;
-    return [{ id: event.id, title: event.summary, startsAt, endsAt: event.end?.date ?? event.end?.dateTime, allDay: Boolean(event.start?.date), location: event.location, ...(includeDetails && event.description ? { description: event.description } : {}), ...(includeDetails && event.iCalUID ? { icalUid: event.iCalUID } : {}), displayColor: resolveGoogleEventColor(labelColors.get(labelIds.get(event.id) ?? ""), legacyColor, defaultCalendarColor), ...(labelIds.has(event.id)?{privateLabelId:labelIds.get(event.id)}:{}), htmlLink: event.htmlLink, albarqueEvent: Boolean(event.extendedProperties?.private?.albarqueCalendarItemId), canEdit: canEditImportedEvent(event) }];
+    return [{ id: event.id, title: event.summary, startsAt, endsAt: event.end?.date ?? event.end?.dateTime, allDay: Boolean(event.start?.date), location: event.location, ...(includeDetails && event.description ? { description: event.description } : {}), ...(includeDetails && event.iCalUID ? { icalUid: event.iCalUID } : {}), displayColor: resolveGoogleEventColor(labelColors.get(labelIds.get(event.id) ?? ""), legacyColor, defaultCalendarColor), ...(labelIds.has(event.id)?{privateLabelId:labelIds.get(event.id)}:{}), htmlLink: event.htmlLink, albarqueEvent: Boolean(event.extendedProperties?.private?.albarqueCalendarItemId), canEdit: canEditImportedEvent(event),
+      ...(event.attendees?.some(attendee => attendee.self && attendee.responseStatus === "declined") ? { declined: true } : {}),
+      ...(event.recurringEventId ? { seriesId: event.recurringEventId } : {}) }];
   }) };
 }
 function googleEventsUrl(timeMin: string, timeMax: string, extra: Record<string, string> = {}) {
