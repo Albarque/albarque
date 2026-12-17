@@ -237,7 +237,7 @@ export function DownloadProvider({ userId, children }: { userId: string; childre
   const prioritized = [...active, ...completed].slice(0, 3);
   const visible = expanded ? items : items.filter(item => prioritized.includes(item));
   return <DownloadContext.Provider value={start}>{children}
-    {items.length ? <NotificationSlot order={30} alwaysVisible><section className="om-download-list" aria-label={t("title")}>
+    {items.length ? <NotificationSlot order={30}><section className="om-download-list" aria-label={t("title")}>
       <div className="om-download-controls">
         {items.length > 3 ? <button type="button" onClick={() => setExpanded(v => !v)}>{expanded ? t("showLess") : t("showMore", { count: items.length - 3 })}</button> : null}
         <button type="button" disabled={completed.length === 0} onClick={() => completed.forEach(dismiss)}>{t("clearCompleted")}</button>
