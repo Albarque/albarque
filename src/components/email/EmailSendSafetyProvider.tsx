@@ -205,5 +205,5 @@ export function EmailSendSafetyProvider({ userId, children, reopenDraftAfterUndo
       {send.state === "pending" && now < Date.parse(send.sendAt) ? <button type="button" aria-label={`${(ja ? "送信を取り消す" : zh ? "取消发送" : "Cancel send")}: ${send.subject || ((ja ? "メール" : zh ? "邮件" : "Email"))}`} disabled={Boolean(cancelling)} onClick={() => void cancel(send)}>{(ja ? "送信を取り消す" : zh ? "取消发送" : "Cancel send")}{now < Date.parse(send.undoUntil) ? ` (${Math.max(1, Math.ceil((Date.parse(send.undoUntil) - now) / 1000))}s)` : ""}</button> : null}</>}
     </div>)}{error ? <p role="alert">{error}</p> : null}{refreshFailed ? <p role="alert">{(interfaceLocale === "ja" ? "送信状況を更新できませんでした。再送信しないでください。" : zh ? "发送状态刷新失败，当前信息可能已过期。请勿重复发送。" : "Send status could not be refreshed and may be out of date. Do not resend.")}</p> : null}<button type="button" onClick={() => void refresh()}>{(interfaceLocale === "ja" ? "送信状況を更新" : zh ? "刷新发送状态" : "Refresh send status")}</button>
   </section> : null;
-  return <EmailSendSafetyContext.Provider value={value}>{children}{panel ? <NotificationSlot order={10} alwaysVisible>{panel}</NotificationSlot> : null}</EmailSendSafetyContext.Provider>;
+  return <EmailSendSafetyContext.Provider value={value}>{children}{panel ? <NotificationSlot order={10}>{panel}</NotificationSlot> : null}</EmailSendSafetyContext.Provider>;
 }
