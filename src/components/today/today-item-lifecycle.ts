@@ -134,6 +134,17 @@ export function toggleTodayItemPin(state: TodayState, key: string, message?: Inb
   return isTodayItemPinned(state, key, message) ? unpinTodayItem(state, key, message) : pinTodayItem(state, key);
 }
 
+/**
+ * The pin button of a row that stands for a whole correspondence. Unpins every
+ * part if any is pinned, otherwise pins the part that leads the row.
+ */
+export function toggleTodayRowPin(state: TodayState, members: Array<{ key: string; message?: InboxMessageListItem }>): TodayTransition {
+  if (!members.some(({ key, message }) => isTodayItemPinned(state, key, message))) {
+    return members.length ? toggleTodayItemPin(state, members[0].key, members[0].message) : unchanged(state);
+  }
+  return { state: members.reduce((next, { key, message }) => unpinTodayItem(next, key, message).state, state), inbox: null };
+}
+
 export const todayProposalKey = (id: string) => `proposal:${id}`;
 /** Record a Proposal's outcome: approved is Done, rejected is Dismissed. Other statuses change nothing. */
 export function resolveTodayProposal(state: TodayState, outcome: TodayProposalOutcome): TodayTransition {

@@ -11,7 +11,10 @@ import type { TodayProjectionControl } from "./today-projection-context";
 import { observeTodayProjection, reconcileToday, todayFocusSources, type TodaySources } from "./today-projection";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { createTodaySourceLoader, type TodaySourceReads } from "./today-source-loader";
+import { activityProposalSources } from "@/lib/today-activity";
+import { emailIdsOf } from "./today-mail-sync";
 import { resolveTodayProposal } from "./today-item-lifecycle";
+import { newestEmailIds } from "@/lib/today-thread";
 import { useTodayState } from "./today-state";
 import { useTodayFocus } from "./use-today-focus";
 /**
@@ -85,14 +88,28 @@ function useTodayProjectionHost(control: TodayProjectionControl, readsFor?: Toda
   const proposalsLoading = loading.proposals, projectsLoading = loading.projects, updatesLoading = loading.updates;
   const calendarError = failed.calendar, inboxError = failed.inbox !== "";
   const proposalsError = failed.proposals, projectsError = failed.projects, updatesError = failed.updates;
+  // Which mail belongs together depends on the whole mailbox, so the server decides it.
+  const threadIds = useMemo(() => newestEmailIds([
+    ...[...inboxMessages, ...pinnedEmails].map(message => ({ ids: emailIdsOf(message), at: message.receivedAt })),
+    ...proposals.map(packet => ({ ids: activityProposalSources(packet), at: packet.updatedAt })),
+  ]).join(","), [inboxMessages, pinnedEmails, proposals]);
+  const [emailThreads, setEmailThreads] = useState<string[][]>([]);
+  useEffect(() => {
+    if (!enabled || !threadIds) return;
+    const controller = new AbortController();
+    // Without an answer each email keeps its own row, as it would if nothing were related.
+    void transport.todayActions.relatedThreads(threadIds.split(","), controller.signal)
+      .then(result => { if (!controller.signal.aborted) setEmailThreads(result.threads); }).catch(() => {});
+    return () => controller.abort();
+  }, [enabled, threadIds, transport.todayActions]);
   const { actions: updateActionList, hiddenMessageIds, knownMessageIds, ready: updateActionsReady, error: updateActionsError } = sharedUpdateActions;
   const sources = useMemo<TodaySources>(() => ({
-    now: referenceTime, projects, calendarEvents, inboxMessages, pinnedEmails, proposals,
+    now: referenceTime, projects, calendarEvents, inboxMessages, pinnedEmails, proposals, emailThreads,
     updates: updateFeed,
     updateActions: { actions: updateActionList, hiddenMessageIds, knownMessageIds, ready: updateActionsReady, error: updateActionsError },
     workspace: { tasks: manager.workspace.tasks, calendarItems: manager.workspace.calendarItems, contacts: manager.workspace.contacts },
     state: today ?? undefined,
-  }), [referenceTime, projects, calendarEvents, inboxMessages, pinnedEmails, proposals, updateFeed,
+  }), [referenceTime, projects, calendarEvents, inboxMessages, pinnedEmails, proposals, emailThreads, updateFeed,
     updateActionList, hiddenMessageIds, knownMessageIds, updateActionsReady, updateActionsError,
     manager.workspace.tasks, manager.workspace.calendarItems, manager.workspace.contacts, today]);
   const day = localDateKey(referenceTime)!;

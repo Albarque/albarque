@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { InboxMessageListItem } from "@/lib/types";
 import {
   applyTodayTransition, dismissTodayItem, finishTodayItem, finishTodayItems, isTodayItemPinned, pinTodayItem,
-  reopenTodayItem, resolveTodayProposal, restoreTodayItem, todayPinAliases, toggleTodayItemPin, unpinTodayItem,
+  reopenTodayItem, resolveTodayProposal, restoreTodayItem, todayPinAliases, toggleTodayItemPin, toggleTodayRowPin, unpinTodayItem,
   type TodayItem, type TodayTransition,
 } from "./today-item-lifecycle";
 import type { TodayState } from "./today-state";
@@ -266,5 +266,18 @@ describe("applying a transition", () => {
     const inbox = applyTodayTransition(update => { next = update(start); }, value => reopenTodayItem(value, mail.key, at));
     expect(next).toBe(start);
     expect(inbox).toBeNull();
+  });
+});
+
+describe("pinning a row that holds several items", () => {
+  const members = [{ key: mail.key, message }, { key: "proposal:contact" }];
+  it("pins the item that leads the row", () => {
+    const { state: next } = toggleTodayRowPin(frozen(state()), members);
+    expect(isTodayItemPinned(next, mail.key, message)).toBe(true);
+    expect(isTodayItemPinned(next, "proposal:contact")).toBe(false);
+  });
+  it("unpins every item, including one pinned before the row had an email", () => {
+    const start = pinTodayItem(state(), "proposal:contact").state;
+    expect(toggleTodayRowPin(frozen(start), members).state.pinned).toEqual({});
   });
 });

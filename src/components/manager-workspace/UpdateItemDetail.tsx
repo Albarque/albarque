@@ -31,6 +31,12 @@ import { calendarAttachmentAccept, prepareCalendarAttachment, type CalendarRevie
 import type { ChatMessage, InboxMessageListItem } from "@/lib/types";
 import type { ProactiveActionState } from "@/lib/proactive-actions";
 import { SafeMessageMarkdown } from "./BriefingReport";
+import { leadThreadEmail, sortThreadEntries, type TodayThreadProposal } from "@/lib/today-thread";
+import type { TodayThread } from "../today/use-today-thread";
+import { TodayProposalCard, proposalCardId } from "../today/TodayProposalCard";
+import { TodayProposalList } from "../today/TodayProposalList";
+import { TodayThreadEmailEntry, threadEmailHeadline } from "../today/TodayThreadEmailEntry";
+import "../today/today-thread.css";
 import { UpdateCalendarAction } from "./UpdateCalendarAction";
 import { RecurringPublicationLinks } from "./RecurringPublicationLinks";
 import { RecurringTaskMatches } from "./RecurringTaskMatches";
@@ -49,7 +55,9 @@ function SourceLoading() {
 }
 const ApprovalInbox=dynamic(()=>import("./ApprovalInbox").then(module=>module.ApprovalInbox));
 const InboxRouteSurface = dynamic(() => import("./InboxRouteSurface").then(module => module.InboxRouteSurface), { loading: SourceLoading });
-export function UpdateItemDetail({ message, conversationId, initialSourceId, onClose, standalone = false, initialProposalId, initialProposalKind, reviewOnly = false, readerMessages = [], readMessageId, anchorMessageId, latestFirst = false, opening, itemSources = [], noteActions }: {
+export function UpdateItemDetail({ message, conversationId, initialSourceId, onClose, standalone = false, initialProposalId, initialProposalKind, reviewOnly = false, readerMessages = [], readMessageId, anchorMessageId, latestFirst = false, opening, itemSources = [], noteActions, thread, threadEmailId }: {
+  /** The whole correspondence behind this item. With it, the conversation becomes one timeline. */
+  thread?: TodayThread; threadEmailId?: string;
   message: ChatMessage; conversationId: string; initialSourceId?: string; dismissed?: boolean; onClose?: () => void;
   itemSources?: Array<{id:string;title:string}>; noteActions?: ReactNode;
   latestFirst?: boolean; anchorMessageId?: string; opening?: { failed: boolean; retry: () => void };
@@ -213,6 +221,46 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
     if (target) target.scrollIntoView?.({ block: "start" });
     scrolled.current = true;
   }, [latestFirst, messages, firstUnread]);
+  // With the correspondence loaded, emails, chat and Proposals share one timeline in the order they happened.
+  const history = latestFirst ? thread?.history : undefined;
+  const threadLoading = latestFirst && Boolean(thread) && history === undefined;
+  const leadEmail = history ? leadThreadEmail(history.entries, threadEmailId) : undefined;
+  const threadProposals: TodayThreadProposal[] = history ? history.entries.flatMap(entry => entry.type === "proposal" ? [entry] : []) : [];
+  const threadProposalIds = new Set(threadProposals.map(proposal => proposal.id));
+  const openProposals = threadProposals.filter(proposal => proposal.state === "open");
+  const refreshThread = thread?.refresh;
+  useEffect(() => { if (latestReview) refreshThread?.(); }, [latestReview, refreshThread]);
+  function jumpToProposal(id: string) {
+    setSourceId(undefined);
+    setReviewAction({ id, kind: threadProposals.find(proposal => proposal.id === id)?.kind ?? "calendar" });
+    requestAnimationFrame(() => {
+      const card = document.getElementById(proposalCardId(id));
+      card?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      card?.focus({ preventScroll: true });
+    });
+  }
+  // Open on what this item is about now; everything before it is above.
+  const positioned = useRef(false), releaseStart = useRef<() => void>(undefined);
+  const startId = history && !opening ? (threadEmailId || !initialProposalId || !threadProposalIds.has(initialProposalId)
+    ? "update-thread-message-" + original.id : proposalCardId(initialProposalId)) : undefined;
+  useLayoutEffect(() => {
+    if (!startId || positioned.current) return;
+    positioned.current = true;
+    const log = document.getElementById(startId)?.closest<HTMLElement>(".om-update-conversation-log");
+    if (!log) return;
+    const place = () => document.getElementById(startId)?.scrollIntoView?.({ block: "start" });
+    place();
+    if (typeof ResizeObserver === "undefined") return;
+    // Cards above load after this and would push the start away. Hold it until the User takes over.
+    const observer = new ResizeObserver(place);
+    for (const child of log.children) observer.observe(child);
+    const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    const dialog = log.closest<HTMLElement>("[role=dialog]") ?? log;
+    const release = () => { observer.disconnect(); events.forEach(name => dialog.removeEventListener(name, release, true)); };
+    events.forEach(name => dialog.addEventListener(name, release, { capture: true, passive: true }));
+    releaseStart.current = release;
+  }, [startId]);
+  useEffect(() => () => releaseStart.current?.(), []);
   const calendarReview = message.updateFinding?.calendarReview;
   const isCalendarReview = Boolean(calendarReview);
   const hasScheduleReview = Boolean(calendarReview?.hasDeletionProposals && !message.updateFinding?.dismissed);
@@ -234,7 +282,7 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
       <div className="om-update-thread-meta"><strong className="om-update-speaker">{manager.assistantName}</strong>
         {item.createdAt && <time dateTime={item.createdAt}>{new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeStyle:"short"}).format(new Date(item.createdAt))}</time>}
         {latestFirst && item.id === message.id && !message.updateFinding?.calendarComparison && <>
-          <SharedUpdateActionStatus actions={visibleLinkedActions} />
+          {!history && <SharedUpdateActionStatus actions={visibleLinkedActions} />}
           {!standalone && !hiddenFromToday && <button type="button" className="om-icon-button om-today-hide"
             title={hideLabel} aria-label={hideLabel} disabled={busy} onClick={() => void hideNews()}>
             <EyeOff size={16} aria-hidden="true" />
@@ -268,6 +316,9 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
     catch { if (mounted.current) setError(l("That attachment could not be read. Try a smaller image or a PDF, document, spreadsheet, or text file.", "无法读取此附件，请尝试较小的图片、PDF、文档、表格或文本文件。", "添付を読み込めませんでした。小さな画像、PDF、文書、表計算またはテキストファイルをお試しください。")); }
     finally { fileLock.current = false; if (mounted.current) setPreparing(false); }
   }
+  // A decided Proposal is history. Ask about the selected open one, or the only one left.
+  const discussedProposalId = !history ? reviewAction?.id
+    : openProposals.find(proposal => proposal.id === reviewAction?.id)?.id ?? (openProposals.length === 1 ? openProposals[0].id : undefined);
   async function send(instruction?: string) {
     if (!conversationId || admission.current || retryLock.current || active || preparing) return;
     const submittedDraft = snapshot();
@@ -283,7 +334,7 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
     try {
       const run = await enqueue({ mode: "chat", conversationId, replyToMessageId: replyTargetId,
         clientTurnId, userMessage: question, chatAttachments: files,
-        ...(reviewOnly ? {reviewOnly:true, ...(reviewAction?.id ? {reviewProposalId:reviewAction.id} : {})} : {}),
+        ...(reviewOnly ? {reviewOnly:true, ...(discussedProposalId ? {reviewProposalId:discussedProposalId} : {})} : {}),
         locale: resolveLocale("auto", locale), clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       if (!mounted.current || !isScopeCurrent(submittedDraft)) return;
       setCurrentRunId(run.id); identities.settle("send");
@@ -339,7 +390,7 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
                 </details>}
               </>} />}
             {standalone ? null : hiddenFromToday ?<span>{l("Hidden from Today; linked actions remain unchanged.","已从今天隐藏；关联操作未更改。","今日から非表示にしました。関連する対応は変更されません。")}</span> : (!latestFirst || hasScheduleReview) && <button type="button" className="om-button om-button-quiet" disabled={busy} onClick={()=>void hideNews()}>{hideLabel}</button>}
-            {proposalsToReview.filter(action => action.proposalId !== reviewAction?.id).map(action=><button key={action.proposalId} type="button" className="om-button om-button-secondary" onClick={()=>setReviewAction({id:action.proposalId,kind:action.kind})}>{proposalsToReview.length > 1 && action.title?.trim() ? action.title : action.kind==="calendar"?l("Review calendar proposal","审核日历建议","カレンダーの提案を確認"):l("Review proposal","审核建议","提案を確認")}</button>)}
+            {proposalsToReview.filter(action => action.proposalId !== reviewAction?.id && !threadProposalIds.has(action.proposalId)).map(action=><button key={action.proposalId} type="button" className="om-button om-button-secondary" onClick={()=>setReviewAction({id:action.proposalId,kind:action.kind})}>{proposalsToReview.length > 1 && action.title?.trim() ? action.title : action.kind==="calendar"?l("Review calendar proposal","审核日历建议","カレンダーの提案を確認"):l("Review proposal","审核建议","提案を確認")}</button>)}
             {visibleLinkedActions.map(action => {
               const href = savedUpdateActionHref(action);
               return href && <a key={action.id} className="om-button om-button-quiet" href={href}>{l("View saved item","查看已保存的内容","保存済みの項目を表示")}</a>;
@@ -350,13 +401,69 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
             {calendarTarget && shared.ready && !linkedActions.some(action=>action.kind==="calendar") && !isCalendarReview && !message.updateFinding?.calendarComparison && !message.updateFinding?.scheduleRisks?.length && <UpdateCalendarAction key={calendarTarget.id} {...calendarTarget} disabled={busy || active || preparing} />}
             {suggestions.map(action => <button key={action.label} type="button" className="om-button om-button-secondary" disabled={busy || active || preparing} onClick={() => void send(action.prompt)}>{action.label}</button>)}
           </div>);
-  const calendarChangeReview = standalone && reviewAction?.kind === "update_calendar_item";
+  const calendarChangeReview = !history && standalone && reviewAction?.kind === "update_calendar_item";
   const lastAnswer = discussion.at(-1);
   const clarification = discussion.at(-2);
   const duplicateHint = lastAnswer?.role === "assistant" && lastAnswer.duplicateReviewId === reviewAction?.id &&
     lastAnswer.duplicateReviewId && clarification?.role === "user" ? clarification.body : undefined;
-  const proposalReview = reviewAction&&<ApprovalInbox duplicateHint={duplicateHint} today={latestFirst} key={reviewAction.id} destination={mutationDestination(({calendar:"create_calendar_item",contact:"create_contact",project:"create_plan",task:"create_task",affiliation:"create_affiliation",opportunity:"create_opportunity",knowledge:"create_note"} as Record<string,string>)[reviewAction.kind]??reviewAction.kind)} reviewOnly followLinks={false} panelOpen proposalId={reviewAction.id} onDismiss={()=>{setReviewAction(undefined);shared.refresh();}}/>;
-  return <div className={"om-update-conversation"+(hasScheduleReview ? " "+scheduleStyles.reader : "")} data-latest-first={latestFirst || undefined}>
+  const reviewFor = (id: string, kind: string, onDismiss: () => void) => <ApprovalInbox duplicateHint={id === reviewAction?.id ? duplicateHint : undefined} today={latestFirst} key={id}
+    destination={mutationDestination(({calendar:"create_calendar_item",contact:"create_contact",project:"create_plan",task:"create_task",affiliation:"create_affiliation",opportunity:"create_opportunity",knowledge:"create_note"} as Record<string,string>)[kind]??kind)}
+    reviewOnly followLinks={false} panelOpen proposalId={id} onDismiss={onDismiss}/>;
+  // Until the history arrives, do not open a review that would have to be mounted again.
+  const proposalReview = reviewAction && !threadLoading && reviewFor(reviewAction.id, reviewAction.kind, () => { setReviewAction(undefined); shared.refresh(); });
+  const discussionItem = (item: ChatMessage) => <div key={chatMessageKey(item)}>
+    {item.id === firstUnread && <div className="om-update-thread-unread">{l("New updates", "新动态", "新しいアップデート")}</div>}
+    <article id={"update-thread-message-" + item.id} className={isPublishedUpdate(item) ? "om-update-thread-change" : item.role === "user" ? "om-update-user-message" : undefined}>
+      {isPublishedUpdate(item) ? publication(item) : <>
+        <strong className="om-update-speaker">{item.role === "assistant" ? manager.assistantName : l("You", "你", "あなた")}
+          {item.createdAt && Number.isFinite(Date.parse(item.createdAt)) && <time className="om-update-speaker-time" dateTime={item.createdAt}>{new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeStyle:"short"}).format(new Date(item.createdAt))}</time>}</strong>
+        <SafeMessageMarkdown>{latestFirst && item.role === "assistant" ? explicitCcWording(item.body) : item.body}</SafeMessageMarkdown>
+      </>}
+      {item.id === message.id && updateActions}
+      {item.chatAttachmentNames?.map((name,index) => <p key={name + index} className="om-calendar-review-file-name">{name}</p>)}
+      {item.reviewProposalIds?.map(id=><button type="button" key={id} className="om-button om-button-secondary" onClick={()=>history ? jumpToProposal(id) : setReviewAction({id,kind:"calendar"})}>{l("Review revised proposal","审阅修改后的建议","修正された提案を確認")}</button>)}
+      {item.inlineProposal && <button type="button" className="om-button om-button-secondary" onClick={() => void manager.handleInlineProposalAction(item.id,"approve")}>{l("Approve proposal", "批准提案", "提案を承認")}</button>}
+    </article>
+        </div>;
+  const noteArticle = (item: ChatMessage, headline?: string) => <article key="note" className={latestFirst ? "om-update-latest-note" : undefined} id={"update-thread-message-" + original.id}>
+    {headline && <p className="om-thread-email-headline">{headline}</p>}
+    {publication(item)}
+    {!latestFirst && noteActions && <div className="om-update-suggestions">{noteActions}</div>}
+    {!opening && original.id === message.id && updateActions}
+  </article>;
+  function timeline() {
+    if (!history) return null;
+    const shownMessages = new Set(threadMessages.map(item => item.id));
+    const wroteBefore = (at: string, direction: string) => history.entries.some(entry =>
+      entry.type === "email" && entry.direction !== direction && Date.parse(entry.at) < Date.parse(at));
+    type Placed = { type: "email" | "message" | "proposal"; id: string; at: string; node: ReactNode };
+    const entries = history.entries.flatMap((entry): Placed[] => {
+      if (entry.type === "email" && entry.id === leadEmail?.id) return [];
+      if (entry.type === "message") {
+        return shownMessages.has(entry.id) ? [] : [{ type: entry.type, id: entry.id, at: entry.at,
+          node: discussionItem({ id: entry.id, role: entry.role, body: entry.body, createdAt: entry.at }) }];
+      }
+      return [{ type: entry.type, id: entry.id, at: entry.at, node: entry.type === "email"
+        ? <TodayThreadEmailEntry key={entry.id} email={entry} reply={wroteBefore(entry.at, entry.direction)} managerName={manager.assistantName} onOpen={openSource} />
+        : <TodayProposalCard key={entry.id} proposal={entry} selected={reviewAction?.id === entry.id}
+          onSelect={() => setReviewAction(current => current?.id === entry.id ? current : { id: entry.id, kind: entry.kind })}>
+          {reviewFor(entry.id, entry.kind, () => { refreshThread?.(); shared.refresh(); })}
+        </TodayProposalCard> }];
+    });
+    // The note speaks about the newest email, so it stands where that email arrived.
+    const said = leadEmail && standalone ? [leadEmail.summary, leadEmail.nextStep].filter(Boolean).join("\n\n") : "";
+    const at = leadEmail?.at ?? (standalone ? history.entries[0]?.at : undefined) ?? original.createdAt ?? "";
+    entries.push({ type: "email", id: original.id, at, node: noteArticle({ ...original, createdAt: at || undefined, ...(said ? { body: said } : {}) },
+      leadEmail && threadEmailHeadline(leadEmail, wroteBefore(leadEmail.at, "incoming"), locale)) });
+    const now = new Date().toISOString();
+    for (const item of discussion) entries.push({ type: "message", id: item.id, at: item.createdAt ?? now, node: discussionItem(item) });
+    return <>
+      {history.truncated && <p className="om-thread-truncated">{l("Older messages are in Inbox.", "更早的邮件请在收件箱中查看。", "これより前のメールは受信トレイで確認できます。")}</p>}
+      {sortThreadEntries(entries).map(entry => entry.node)}
+    </>;
+  }
+  return <div className={"om-update-conversation"+(hasScheduleReview ? " "+scheduleStyles.reader : "")} data-latest-first={latestFirst || undefined} data-thread={history ? true : undefined}>
+    {threadProposals.length > 0 && <TodayProposalList proposals={threadProposals} selectedId={reviewAction?.id} onJump={jumpToProposal} />}
     <section hidden={!sourceId} className="om-update-email-view">
       <div className="om-update-source-toolbar">
         <button ref={backButton} type="button" className="om-button om-button-quiet" onClick={() => {
@@ -375,34 +482,21 @@ export function UpdateItemDetail({ message, conversationId, initialSourceId, onC
     <div hidden={Boolean(sourceId)} className="om-update-conversation-content">
       <div className="om-update-conversation-log" role="log" aria-label={manager.assistantName}>
         {calendarChangeReview && proposalReview}
-        {!calendarChangeReview && <article className={latestFirst ? "om-update-latest-note" : undefined} id={"update-thread-message-" + original.id}>
-          {publication(original)}
-          {!latestFirst && noteActions && <div className="om-update-suggestions">{noteActions}</div>}
-          {!opening && original.id === message.id && updateActions}
-        </article>}
+        {history ? timeline() : !calendarChangeReview && noteArticle(original)}
         {opening?.failed && <div role="alert" className="om-update-opening-status">
           <p>{l("Could not open the conversation. Your item is unchanged.", "无法打开对话，该项目未更改。", "会話を開けませんでした。項目は変更されていません。")}</p>
           <button type="button" className="om-button om-button-secondary" onClick={opening.retry}>{l("Retry", "重试", "再試行")}</button>
         </div>}
-        {latestFirst && !calendarChangeReview && proposalReview}
+        {latestFirst && !history && !calendarChangeReview && proposalReview}
+        {latestFirst && thread?.failed && <div role="alert" className="om-update-opening-status">
+          <p>{l("Could not load the history of this item.", "无法加载此项目的历史记录。", "この項目の履歴を読み込めませんでした。")}</p>
+          <button type="button" className="om-button om-button-secondary" onClick={thread.refresh}>{l("Retry", "重试", "再試行")}</button>
+        </div>}
         {earlier.length > 0 && <details className="om-update-earlier">
           <summary>{l("Earlier updates", "此前的动态", "以前のアップデート")}</summary>
           {earlier.map(item => <article key={item.id} id={"update-thread-message-" + item.id}>{publication(item)}</article>)}
         </details>}
-        {discussion.map(item => <div key={chatMessageKey(item)}>
-          {item.id === firstUnread && <div className="om-update-thread-unread">{l("New updates", "新动态", "新しいアップデート")}</div>}
-          <article id={"update-thread-message-" + item.id} className={isPublishedUpdate(item) ? "om-update-thread-change" : item.role === "user" ? "om-update-user-message" : undefined}>
-            {isPublishedUpdate(item) ? publication(item) : <>
-              <strong className="om-update-speaker">{item.role === "assistant" ? manager.assistantName : l("You", "你", "あなた")}
-                {item.createdAt && Number.isFinite(Date.parse(item.createdAt)) && <time className="om-update-speaker-time" dateTime={item.createdAt}>{new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeStyle:"short"}).format(new Date(item.createdAt))}</time>}</strong>
-              <SafeMessageMarkdown>{latestFirst && item.role === "assistant" ? explicitCcWording(item.body) : item.body}</SafeMessageMarkdown>
-            </>}
-            {item.id === message.id && updateActions}
-            {item.chatAttachmentNames?.map((name,index) => <p key={name + index} className="om-calendar-review-file-name">{name}</p>)}
-            {item.reviewProposalIds?.map(id=><button type="button" key={id} className="om-button om-button-secondary" onClick={()=>setReviewAction({id,kind:"calendar"})}>{l("Review revised proposal","审阅修改后的建议","修正された提案を確認")}</button>)}
-            {item.inlineProposal && <button type="button" className="om-button om-button-secondary" onClick={() => void manager.handleInlineProposalAction(item.id,"approve")}>{l("Approve proposal", "批准提案", "提案を承認")}</button>}
-          </article>
-        </div>)}
+        {!history && discussion.map(discussionItem)}
         {!latestFirst && !calendarChangeReview && proposalReview}
         {(active || submitting || preparing) && <p role="status">{t(submitting ? "chatActivitySubmitting" : preparing ? "backgroundQueued" : activeRun?.status === "queued" ? "chatActivityQueued" : activeRun?.activity ? chatActivityLabels[activeRun.activity] : "chatActivityRunning")}</p>}
         {(error || historyError) && <p role="alert">{error || historyError}</p>}

@@ -37,6 +37,7 @@ import { SourceNoteLink } from "../manager-workspace/NoteActions";
 import { WorkspacePageHeader } from "../manager-workspace/page-header";
 import { ActionMenu } from "../manager-workspace/inbox/action-menu";
 import dynamic from "next/dynamic";
+import { proposalSubject } from "@/lib/today-thread";
 import { TodayItemConversation } from "./TodayItemConversation";
 import { OlderEmailReview } from "./OlderEmailReview";
 import { AutoClosedMail } from "./AutoClosedMail";
@@ -200,6 +201,18 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
 
   const unseen = (card: TodayCard) => projection.unseen[card];
   const markSeen = (card: TodayCard, id: string) => changeToday(state => seeTodayItem(state, card, id));
+  const markRowSeen = (key: string, members: string[] = [key]) =>
+    changeToday(state => members.reduce((next, member) => seeTodayItem(next, "mail", member), state));
+  /** Names the Proposals a row holds besides the one it is named after. */
+  const proposalParts = (packets: ReviewPacketSummary[] = [], namedAfter?: string): Pick<TodayActivityRow, "also" | "status"> => {
+    const rest = packets.filter(packet => packet.id !== namedAfter);
+    if (!rest.length) return {};
+    return {
+      also: [...new Set(rest.map(proposalPrimaryAction))],
+      status: <span className="om-today-activity-meta om-today-row-proposals">{l(rest.length === 1 ? "1 proposal" : `${rest.length} proposals`, `${rest.length} 项建议`, `提案 ${rest.length} 件`)}
+        {": "}{rest.map(packet => proposalSubject(packet.title)).join(" · ")}</span>,
+    };
+  };
   const newCount = (card: TodayCard) => {
     const count = unseen(card).length;
     return count ? l(`${count} new`, `${count} 项新内容`, `新着 ${count} 件`) : undefined;
@@ -460,7 +473,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
       actions:<button type="button" className="om-button om-button-secondary" disabled={Boolean(preparingProject)}
         onClick={()=>void draftProjectReply(project)}>{l("Draft reply to","起草回复给","返信案を作成：")} {project.conflictReply.sender}</button>
     }] : []),
-    ...activity.mail.map(({ message, key, unread }) => {
+    ...activity.mail.map(({ message, key, unread, members, proposals: rowProposals }) => {
       const fileCount = emailUpdateNoteFiles(message, emailUpdateNoteText(message), true).length;
       const open = message.openRequest;
       const action = open
@@ -478,10 +491,14 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
       fileCount, deadline:message.triage.dueAt,
       deliveryProblem:message.replyState==="failed"||message.replyState==="delivery_problem",
       at:message.conversationActivityAt??message.receivedAt, unread,pinned:Boolean(pinned?.[emailKey(message)]),
-      onOpen:()=>{markSeen("mail",emailKey(message));setDetail({kind:"email",emailId:message.id,conversation:true});},actions:rowActions("mail",emailKey(message),title)};
+      ...proposalParts(rowProposals),onOpen:()=>{markRowSeen(key,members);setDetail({kind:"email",emailId:message.id,conversation:true});},actions:rowActions("mail",emailKey(message),title)};
     }),
     ...activity.rows.map((row): TodayActivityRow => {
-      if (row.type === "proposal") return { ...proposalRows.get(row.proposal.id)!, unread: row.unread };
+      if (row.type === "proposal") {
+        const own = proposalRows.get(row.proposal.id)!, parts = proposalParts(row.proposals, row.proposal.id);
+        return { ...own, ...parts, status: <>{own.status}{parts.status}</>, unread: row.unread,
+          onOpen: () => { markRowSeen(row.key, row.members); setDetail({ kind: "proposal", packet: row.proposal }); } };
+      }
       if (row.type === "color") {
         const { groupKey } = row;
         const group = colorGroups.get(groupKey)!;
@@ -788,7 +805,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
           : detail.kind === "task" ? l("To-do", "待办事项", "ToDo")
           : detail.kind === "calendar" ? l("Calendar event", "日历活动", "カレンダーの予定")
           : detail.kind === "calendar-color" ? detail.title
-          : detail.kind === "proposal" ? l("Proposal", "建议", "提案")
+          : detail.kind === "proposal" ? detail.packet.source?.email?.subject || proposalSubject(detail.packet.title)
           : detail.kind === "update" ? detail.message.updateFinding?.sources.find(source => source.type === "email" && source.quotes?.some(quote => quote.trim().length >= 8 && source.body.includes(quote)))?.title
             || detail.message.calendarGap?.event.title
             || groupedInbox.find(source => source.id === detail.message.proactive?.sourceMessageId)?.subject
@@ -797,7 +814,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
           : detail.kind === "email" && detail.conversation && readerMessage?.subject ? readerMessage.subject : l("Email", "邮件", "メール")}
         closeLabel={l("Close", "关闭", "閉じる")}
         onClose={() => setDetail(undefined)}
-        wide={false}
+        wide={detail.kind === "proposal" || detail.kind === "update" || (detail.kind === "email" && detail.conversation)}
         managerName={detail.kind === "update" || detail.kind === "calendar-color" || detail.kind === "proposal" || (detail.kind === "email" && detail.conversation) ? manager.assistantName : undefined}
         back={detail.kind === "email" && detail.project ? {
           label: l("Back to project", "返回项目", "プロジェクトに戻る"),

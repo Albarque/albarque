@@ -9,6 +9,7 @@ import { localizedCopy } from "@/lib/preferences";
 import { suggestsWritingEmail, type TodayReviewConversation, type TodayReviewTarget } from "@/lib/today-review-conversation";
 import { emailPrimaryAction } from "@/lib/today-activity";
 import { TodayComposeEmail } from "./TodayComposeEmail";
+import { useTodayThread } from "./use-today-thread";
 import { useManagerWorkspace } from "../manager-workspace/ManagerWorkspaceProvider";
 import { UpdateItemDetail } from "../manager-workspace/UpdateItemDetail";
 export type TodayDetailPreview = {proposalKind?:string;title:string; summary:string; sources:Array<{id:string;title:string}>};
@@ -21,6 +22,7 @@ export function TodayItemConversation({target,readerMessages=[],preview,selected
  const [saveState, setSaveState] = useState<"saving" | "failed">();
  const [error,setError]=useState(false),[attempt,setAttempt]=useState(0);
  const {kind,id}=target,scope=userId+":"+kind+":"+id;
+ const thread = useTodayThread(target, userId);
   if (useInputsChanged(scope, locale, attempt, todayActions)) { setError(false); }
   useEffect(() => {
     let live = true;
@@ -65,6 +67,7 @@ export function TodayItemConversation({target,readerMessages=[],preview,selected
   anchorMessageId={ready?.message.id} standalone={ready?.standalone ?? !selectedUpdate}
   readMessageId={kind === "update" ? id : undefined}
   initialProposalId={ready?.proposalId} initialProposalKind={updateProposalKind ?? preview?.proposalKind}
+  thread={thread} threadEmailId={kind === "email" ? id : undefined}
   latestFirst opening={ready ? undefined : { failed: error, retry }}
   reviewOnly readerMessages={readerMessages} itemSources={sources} noteActions={(canCompose || (ready && onSaveTask)) ? <>
    {canCompose && <TodayComposeEmail key={scope} target={target} />}
