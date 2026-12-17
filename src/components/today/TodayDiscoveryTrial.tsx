@@ -1,11 +1,12 @@
 "use client";
 import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { discoveryLimits, type DiscoveryApproval, type DiscoveryDecision, type DiscoveryIdea, type DiscoveryReceipt, type DiscoveryOption, type DiscoveryReview, type DiscoveryRecord, type DiscoveryRecordRef, type DiscoverySelection, type DiscoverySource, type DiscoveryTransport } from "@/lib/discovery";
+import { useCallback, useEffect, useId, useReducer, useRef, useState } from "react";
+import { discoveryLimits, type DiscoveryApproval, type DiscoveryOption, type DiscoveryReview, type DiscoveryRecord, type DiscoveryRecordRef, type DiscoverySource, type DiscoveryTransport } from "@/lib/discovery";
 import { TodayDetailWindow } from "./TodayDetailWindow";
 import { DiscoveryNoteReview } from "./DiscoveryNoteReview";
 import type { DiscoveryFeedback } from "./discovery-feedback";
+import { canPickRecord, trialExpires, trialExpiry, trialSession, trialStep, trialTransition } from "./discovery-trial-session";
 import { CreationStudio } from "@/components/manager-workspace/Creations";
 import "./today-discovery.css";
 export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRecord, aiReady, hidden, onHide, onReset, onSaved, onClose }: {
@@ -20,7 +21,6 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
   const ct = useTranslations("creations");
   const dirty = useRef(false);
   const trackDraft = useCallback((value: boolean) => { dirty.current = value; }, []);
-  const [creationId, setCreationId] = useState<string>();
   const language = useLocale();
   const locale = language === "ja" || language === "zh-CN" ? language : "en";
   const [options, setOptions] = useState<DiscoveryOption[]>([]);
@@ -31,17 +31,8 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
   const [pickedRecords, setPickedRecords] = useState<Array<DiscoveryRecordRef & { title?: string }>>(initialRecord ? [initialRecord] : []);
   const records = pickedRecords.map(({ source, id }) => ({ source, id }));
   const availableMatches = matches?.filter(item => !pickedRecords.some(record => record.source === item.source && record.id === item.id));
-  const [review, setReview] = useState<DiscoveryReview>();
-  const [selected, setSelected] = useState<DiscoverySelection[]>([]);
-  const [result, setResult] = useState<DiscoveryDecision>();
-  const [preview, setPreview] = useState<DiscoveryApproval["preview"]>();
-  const [editing, setEditing] = useState<DiscoveryIdea>();
-  const [receipt, setReceipt] = useState<DiscoveryReceipt>();
-  const [postponed, setPostponed] = useState<string>();
-  const [tooLate, setTooLate] = useState(false);
-  const [lastHidden, setLastHidden] = useState<string>();
-  const [currentKey, setCurrentKey] = useState<string>();
-  const [error, setError] = useState<"changed" | "unavailable" | "failed" | "saveFailed">();
+  const [session, dispatch] = useReducer(trialTransition, undefined, trialSession);
+  const { review, selected, result, preview, editing, receipt, creationId, postponed, tooLate, lastHidden, currentKey, error } = session;
   const initialRequest = Boolean(fromWatch || initialRecord || !api.findRecords);
   const [busy, setBusy] = useState(initialRequest);
   const pending = useRef<AbortController | undefined>(undefined);
@@ -53,17 +44,13 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
-    setError(undefined);
+    dispatch({ type: "start" });
     try {
       const value = await action(controller.signal);
       if (!controller.signal.aborted) receive(value);
     } catch (reason) {
       if (controller.signal.aborted) return;
-      setReview(undefined);
-      setSelected([]);
-      const stale = (reason as { status?: number })?.status === 409;
-      if (saving && stale) { setEditing(undefined); setResult(undefined); setPreview(undefined); }
-      setError(stale ? "changed" : saving ? "saveFailed" : sending ? "failed" : "unavailable");
+      dispatch({ type: "fail", stale: (reason as { status?: number })?.status === 409, sending, saving });
     } finally {
       if (pending.current === controller) {
         pending.current = undefined;
@@ -73,7 +60,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
     }
   }, []);
 
-  if (useInputsChanged(api, fromWatch, initialRecord)) { setBusy(initialRequest); setError(undefined); }
+  if (useInputsChanged(api, fromWatch, initialRecord)) { setBusy(initialRequest); dispatch({ type: "start" }); }
   useEffect(() => {
     const controller = new AbortController();
     pending.current = controller;
@@ -83,7 +70,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
         if (fromWatch) {
           const [choices, packet] = await Promise.all([api.options(signal), api.openWatch(signal)]);
           if (signal.aborted) return;
-          setOptions(choices); setPreview(packet.preview); setResult(packet.decision);
+          setOptions(choices); dispatch({ type: "opened", preview: packet.preview, decision: packet.decision });
         } else if (initialRecord && api.findRecords) {
           const packet = await api.review([initialRecord.source], signal, [initialRecord]);
           if (signal.aborted) return;
@@ -96,7 +83,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
           if (!signal.aborted) setOptions(choices);
         }
       } catch (reason) {
-        if (!signal.aborted) setError((reason as { status?: number })?.status === 409 ? "changed" : "unavailable");
+        if (!signal.aborted) dispatch({ type: "loadFail", stale: (reason as { status?: number })?.status === 409 });
       } finally {
         if (pending.current === controller) { pending.current = undefined; setBusy(false); }
       }
@@ -113,21 +100,13 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
     return () => document.removeEventListener("visibilitychange", hide);
   }, [onClose]);
   useEffect(() => {
-    if (!review && !result) return;
+    if (!trialExpires({ review, result })) return;
     const timeout = window.setTimeout(() => {
       pending.current?.abort();
       pending.current = undefined;
       setBusy(false);
-      setReview(undefined);
-      setSelected([]);
-      setResult(undefined);
-      setEditing(undefined);
-      setPreview(undefined);
-      setLastHidden(undefined);
-      setPostponed(undefined);
-      setCurrentKey(undefined);
-      setError("changed");
-    }, 5 * 60_000);
+      dispatch({ type: "expire" });
+    }, trialExpiry);
     return () => window.clearTimeout(timeout);
   }, [review, result]);
 
@@ -137,8 +116,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
   }
 
   function receiveRecordReview(packet: DiscoveryReview) {
-    setReview(packet);
-    setSelected(packet.excerpts.map(item => ({ revision: item.revision, includePhoto: false })));
+    dispatch({ type: "reviewed", review: packet, selectAll: true });
   }
 
   function searchRecords() {
@@ -152,29 +130,21 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
       void run(signal => api.review(requested, signal, records), receiveRecordReview);
       return;
     }
-    void run(signal => api.review(sources, signal), setReview);
+    void run(signal => api.review(sources, signal), packet => dispatch({ type: "reviewed", review: packet }));
   }
   function send() {
     if (!aiReady || !selected.length) return;
     const chosen = review?.excerpts.filter(item => selected.some(choice => choice.revision === item.revision)) ?? [];
     const requested = [...new Set(chosen.map(item => item.source))];
     const input = { action: "preview" as const, locale, selected, sources: requested, ...(api.findRecords && !fromWatch && { records: records.filter(record => requested.includes(record.source)) }) } satisfies DiscoveryApproval["preview"];
-    void run(signal => api.preview(input, signal), decision => {
-      setPreview(input);
-      setSelected([]);
-      setReview(undefined);
-      setResult(decision);
-    }, true);
+    void run(signal => api.preview(input, signal), decision => dispatch({ type: "decided", preview: input, decision }), true);
   }
   function approve(draft: Pick<DiscoveryApproval, "title" | "bodyMd">, edited: boolean) {
     if (!preview || !editing?.noteReview || pending.current) return;
     const input: DiscoveryApproval = { action: "approve_note", preview, ticket: editing.noteReview, ...draft };
     void run(signal => api.approveNote(input, signal), saved => {
       if (!saved.alreadySaved && !saved.differs) feedback.record(editing, edited ? "edited" : "saved");
-      setReceipt(saved);
-      setPreview(undefined);
-      setResult(undefined);
-      setEditing(undefined);
+      dispatch({ type: "saved", receipt: saved });
       onSaved();
     }, false, true);
   }
@@ -188,18 +158,19 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
   const { index, item: visible } = queue.at(currentKey);
   const returning = fromWatch && visible ? queue.returning(visible) : undefined;
   const delays = feedback.reminders.options(visible?.reminder);
-  function showIdea(key?: string) {
-    setTooLate(false);
-    setCurrentKey(key);
+  function scrollTop() {
     if (body.current) body.current.scrollTop = 0;
   }
+  function showIdea(key?: string) {
+    dispatch({ type: "show", key });
+    scrollTop();
+  }
   function hide(key: string, value: boolean) {
-    setPostponed(undefined);
     onHide(key, value);
     if (value && visible?.evidenceKey === key) feedback.record(visible, "dismissed");
     if (!value) feedback.restore(key);
-    setLastHidden(value ? key : undefined);
-    showIdea(value ? undefined : key);
+    dispatch({ type: "hide", key, hidden: value });
+    scrollTop();
   }
 
   const photos = selected.filter(item => item.includePhoto).length;
@@ -210,17 +181,11 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
         <CreationStudio id="new" managerName={name} onDirtyChange={trackDraft}
           today={{ onSave: edited => feedback.record(editing, edited ? "edited" : "saved"),
             review: editing.creationReview, proposal: editing.work ? ct("revise", { title: editing.work.title, version: editing.work.revision }) + " · " + editing.proposal : editing.proposal, locale: preview.locale }}
-          navigate={id => {
-            setEditing(undefined);
-            if (!id) return;
-            setCreationId(id);
-            setResult(undefined);
-            setPreview(undefined);
-          }} />
+          navigate={id => dispatch({ type: "created", id })} />
       </div>
     </TodayDetailWindow>;
   }
-  const step = result || receipt || creationId ? "outcome" : review ? "review" : "choose";
+  const step = trialStep(session);
   const recordPicker = !fromWatch && !!api.findRecords;
   return <TodayDetailWindow title={t(fromWatch ? "watchReview" : "title")} managerName={name} onClose={onClose} closeLabel={t("close")}>
     <div ref={body} className="om-discovery" aria-busy={busy}>
@@ -232,7 +197,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
         {error && <p role="alert">{t(error)}</p>}
         {busy && <p role="status">{editing ? t("saving") : review ? t("thinking", { name }) : t("checking")}</p>}
         {editing?.noteReview && <DiscoveryNoteReview idea={editing} ticket={editing.noteReview} busy={busy}
-          onCancel={() => { setEditing(undefined); setError(undefined); }} onApprove={approve} />}
+          onCancel={() => dispatch({ type: "cancelEdit" })} onApprove={approve} />}
         {creationId && <>
           <p role="status">{t("creationSaved")}</p>
           <div className="om-discovery-actions">
@@ -247,7 +212,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
             <a className="om-button" href={`/${locale}/knowledge?view=notes&note=${encodeURIComponent(receipt.id)}`}>{t("openNote")}</a>
           </div>
         </>}
-        {!review && !result && !receipt && !creationId && (!fromWatch || !busy) && <>
+        {step === "choose" && (!fromWatch || !busy) && <>
           {recordPicker ? <>
             <form className="om-discovery-search" onSubmit={event => { event.preventDefault(); searchRecords(); }}>
               <input className="om-input" type="search" aria-label={t("searchItems")} placeholder={t("searchItems")} value={query}
@@ -265,7 +230,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
             {matches?.length === 0 && <p role="status">{t("noMatchingItems")}</p>}
             {!!availableMatches?.length && <div className="om-discovery-list">
               {availableMatches.map(item => <article key={item.source + ":" + item.id}><label>
-                <input type="checkbox" checked={false} disabled={busy || records.length >= 2}
+                <input type="checkbox" checked={false} disabled={busy || !canPickRecord(records.length)}
                   onChange={() => setPickedRecords(current => [...current, item])} />
                 <span><strong>{item.title}</strong><br />{label(item.source)}</span>
               </label></article>)}
@@ -309,14 +274,14 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
                 const choice = selected.find(item => item.revision === revision);
                 return <article key={revision}>
                   <label><input type="checkbox" disabled={busy} checked={!!choice}
-                    onChange={() => setSelected(choice ? selected.filter(item => item !== choice)
-                      : [...selected, { revision, includePhoto: false }])} />
+                    onChange={() => dispatch({ type: "select", selected: choice ? selected.filter(item => item !== choice)
+                      : [...selected, { revision, includePhoto: false }] })} />
                     <strong>{label(source)}{title && " · " + title}</strong>
                   </label>
                   <p dir="auto">{text}</p>
                   {photo && <label><input type="checkbox" checked={!!choice?.includePhoto}
                     disabled={busy || !choice || (!choice.includePhoto && photos >= discoveryLimits.photos)}
-                    onChange={() => setSelected(selected.map(item => item === choice ? { ...item, includePhoto: !item.includePhoto } : item))} />
+                    onChange={() => dispatch({ type: "select", selected: selected.map(item => item === choice ? { ...item, includePhoto: !item.includePhoto } : item) })} />
                     {t("photo")}
                   </label>}
                 </article>;
@@ -326,8 +291,8 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
           </>}
           <div className="om-discovery-actions">
             <button className="om-button om-button-secondary" type="button" disabled={busy} onClick={() => {
-              setReview(undefined); setSelected([]); if (body.current) body.current.scrollTop = 0;
-            }}>{t(recordPicker ? records.length < 2 ? "addItem" : "changeItems" : "back")}</button>
+              dispatch({ type: "back" }); scrollTop();
+            }}>{t(recordPicker ? canPickRecord(records.length) ? "addItem" : "changeItems" : "back")}</button>
             {!!review.excerpts.length && <button type="button" className="om-button" disabled={busy || !aiReady || !selected.length}
               onClick={send}>{recordPicker ? t("recordSend") : t("send", { count: selected.length, photos })}</button>}
           </div>
@@ -337,8 +302,8 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
             <p>{t("reminderSet", { when: new Date(snoozed.at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) })}</p>
             <button type="button" className="om-button om-button-secondary" onClick={() => {
               feedback.reminders.cancel(snoozed.token);
-              setPostponed(undefined);
-              showIdea(postponed);
+              dispatch({ type: "unpostpone" });
+              scrollTop();
             }}>{t("undo")}</button>
           </div>}
           {dismissed && <div className="om-discovery-result">
@@ -386,12 +351,11 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
             {!tooLate && <div>{delays.map(minutes => <button type="button" className="om-button om-button-secondary"
               key={minutes} onClick={() => {
                 if (!visible.reminder || !feedback.reminders.set(visible.reminder, minutes)) {
-                  setTooLate(true);
+                  dispatch({ type: "tooLate" });
                   return;
                 }
-                setLastHidden(undefined);
-                setPostponed(visible.evidenceKey);
-                showIdea();
+                dispatch({ type: "postpone", key: visible.evidenceKey });
+                scrollTop();
               }}>{minutes === 15 ? t("inMinutes", { count: minutes }) : t("inHours", { count: minutes / 60 })}</button>)}</div>}
           </details>}
           <p className="om-discovery-hint">{t(visible?.creationReview ? "creationTrial" : "trial")}</p>
@@ -400,7 +364,7 @@ export function TodayDiscoveryTrial({ api, name, feedback, fromWatch, initialRec
               onClick={() => hide(visible.evidenceKey, true)}>{t("dismiss")}</button>}
             <button type="button" className="om-button" onClick={onClose}>{t("close")}</button>
             {(visible?.noteReview || visible?.creationReview) && <button type="button" className="om-button om-button-primary"
-              onClick={() => { setEditing(visible); if (body.current) body.current.scrollTop = 0; }}>{t(visible.creationReview ? "reviewCreation" : visible.target ? "reviewAddition" : "reviewNote")}</button>}
+              onClick={() => { dispatch({ type: "edit", idea: visible }); scrollTop(); }}>{t(visible.creationReview ? "reviewCreation" : visible.target ? "reviewAddition" : "reviewNote")}</button>}
           </div>
         </>}
       </div>
