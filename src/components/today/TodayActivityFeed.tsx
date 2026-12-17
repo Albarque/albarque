@@ -8,7 +8,9 @@ import { localizedCopy } from "@/lib/preferences";
 import { todayActionKinds, type TodayActionKind } from "@/lib/today-activity";
 const PHONE_QUERY = "(max-width: 700px)";
 const PHONE_ITEM_LIMIT = 5;
-export type TodayActivityRow = { key: string; kind: TodayActionKind; title: string; at: string; unread: boolean; onOpen: () => void; actions?: ReactNode; pinned?: boolean; status?:ReactNode; message?: InboxMessageListItem; onDelivery?: (id:string)=>void; operation?: string; urgent?: boolean; summary?: string; deadline?: string; deliveryProblem?: boolean; fileCount?: number; completed?: boolean };
+export type TodayActivityRow = { key: string; kind: TodayActionKind; /** Other kinds of work inside this row, so each filter finds it. */ also?: TodayActionKind[]; title: string; at: string; unread: boolean; onOpen: () => void; actions?: ReactNode; pinned?: boolean; status?:ReactNode; message?: InboxMessageListItem; onDelivery?: (id:string)=>void; operation?: string; urgent?: boolean; summary?: string; deadline?: string; deliveryProblem?: boolean; fileCount?: number; completed?: boolean };
+const inFilter = (row: TodayActivityRow, kind: typeof todayActionKinds[number]) =>
+ kind === "all" || row.kind === kind || Boolean(row.also?.includes(kind));
 export function TodayActivityFeed({ rows, name, loading, errors, retry, emptyState, filter, onFilter, expanded, onExpand, older, history, now = new Date() }: {
  rows: TodayActivityRow[]; name: string; loading: boolean; errors: string[]; retry: () => void; emptyState?: ReactNode; history?: ReactNode;
  filter: typeof todayActionKinds[number]; onFilter: (kind: typeof todayActionKinds[number]) => void; expanded: boolean; onExpand: () => void; now?: Date;
@@ -33,7 +35,7 @@ export function TodayActivityFeed({ rows, name, loading, errors, retry, emptySta
  function select(kind: typeof todayActionKinds[number]) { positions.current[filter]=list.current?.scrollTop??0; setShowAllOnPhone(false); onFilter(kind); requestAnimationFrame(()=>{if(list.current)list.current.scrollTop=positions.current[kind]??0;}); }
  const [sort, setSort] = useState<"importance" | "newest">("importance");
  const openRows = rows.filter(row => !row.completed);
- const visible = rows.filter(row => filter === "all" || row.kind === filter).map(row => {
+ const visible = rows.filter(row => inFilter(row, filter)).map(row => {
    const deadline = row.deadline ? Date.parse(row.deadline.length === 10 ? row.deadline + "T23:59:59" : row.deadline) : NaN;
    if (deadline <= now.getTime() + 86400000) return { row, rank: 5, due: "", reason: deadline < now.getTime() ? l("Overdue","已逾期","期限超過") : l("Due within a day","一天内到期","24時間以内に期限") };
    // A later deadline does not change the order, but the row still says when it is.
@@ -61,7 +63,7 @@ export function TodayActivityFeed({ rows, name, loading, errors, retry, emptySta
     </select>
   </div>
   <div className="om-today-action-tabs" role="tablist" aria-label={l("Filter by primary action","按主要操作筛选","主な対応で絞り込む")} data-guide-card="action">
-   {todayActionKinds.map((kind,index)=><button key={kind} id={`today-filter-${kind}`} type="button" role="tab" aria-selected={kind===filter} aria-controls="today-activity-items" tabIndex={kind===filter?0:-1} onClick={()=>select(kind)} onKeyDown={event=>{const direction=event.key==="ArrowRight"?1:event.key==="ArrowLeft"?-1:0; if(!direction&&event.key!=="Home"&&event.key!=="End")return;event.preventDefault();const next=event.key==="Home"?"all":event.key==="End"?todayActionKinds[todayActionKinds.length-1]:todayActionKinds[(index+direction+todayActionKinds.length)%todayActionKinds.length];select(next);document.getElementById(`today-filter-${next}`)?.focus();}}>{labels[kind]}{" "}<span>{openRows.filter(row=>kind==="all"||row.kind===kind).length}</span></button>)}
+   {todayActionKinds.map((kind,index)=><button key={kind} id={`today-filter-${kind}`} type="button" role="tab" aria-selected={kind===filter} aria-controls="today-activity-items" tabIndex={kind===filter?0:-1} onClick={()=>select(kind)} onKeyDown={event=>{const direction=event.key==="ArrowRight"?1:event.key==="ArrowLeft"?-1:0; if(!direction&&event.key!=="Home"&&event.key!=="End")return;event.preventDefault();const next=event.key==="Home"?"all":event.key==="End"?todayActionKinds[todayActionKinds.length-1]:todayActionKinds[(index+direction+todayActionKinds.length)%todayActionKinds.length];select(next);document.getElementById(`today-filter-${next}`)?.focus();}}>{labels[kind]}{" "}<span>{openRows.filter(row=>inFilter(row,kind)).length}</span></button>)}
   </div>
   <div ref={list} id="today-activity-items" className="om-today-activity-items" role="tabpanel" aria-labelledby={`today-filter-${filter}`} tabIndex={0}>
    {errors.filter(Boolean).map(error=><div className="om-today-error" role="alert" key={error}>{error}<button type="button" onClick={retry}>{l("Retry","重试","再試行")}</button></div>)}

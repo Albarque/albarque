@@ -1,5 +1,6 @@
 import { apiGet, apiSend } from "./api/client";
 import { jsonRequest, requestOutcome, type Outcome } from "./api/outcome";
+import type { TodayThreadHistory } from "./today-thread";
 import type { TodayEmailDraftSuggestion, TodayReviewConversation } from "./today-review-conversation";
 import type { WorkspaceTask } from "./types";
 import type { CompletedEmailRequest } from "./email-types";
@@ -13,6 +14,10 @@ import type { CompletedEmailRequest } from "./email-types";
 export type TodayActionsTransport = {
   /** The conversation that discusses one Today item. Throws `ApiError`. */
   conversation(target: { kind: string; id: string }, locale: string): Promise<TodayReviewConversation>;
+  /** Everything that happened with the correspondence behind a Today item, or `null` when there is no such history. */
+  threadHistory(target: { kind: string; id: string }, signal?: AbortSignal): Promise<TodayThreadHistory | null>;
+  /** Which of these emails belong to the same correspondence. Emails that stand alone are left out. */
+  relatedThreads(emailIds: string[], signal?: AbortSignal): Promise<{ threads: string[][] }>;
   completedEmailRequests(signal?: AbortSignal): Promise<{ requests: CompletedEmailRequest[] }>;
   reopenCompletedEmailRequest(request: CompletedEmailRequest): Promise<void>;
   /** The email an archived delivery key points to. Throws `ApiError` with `fallbackMessage`. */
@@ -30,6 +35,8 @@ export type TodayActionsTransport = {
 export function createHttpTodayActions(): TodayActionsTransport {
   return {
     conversation: (target, locale) => apiSend<TodayReviewConversation>("/api/today/conversation?" + new URLSearchParams({ kind: target.kind, id: target.id }), "POST", { target, locale }),
+    threadHistory: async () => null,
+    relatedThreads: async () => ({threads:[]}),
     completedEmailRequests: async () => ({requests:[]}),
     reopenCompletedEmailRequest: async request => {
       await apiSend(`/api/email/messages/${encodeURIComponent(request.id)}/triage`, "PATCH", {

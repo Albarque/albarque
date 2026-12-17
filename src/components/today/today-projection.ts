@@ -6,6 +6,7 @@ import { activityProposalSources, calendarAlreadyContains, calendarProposalEvent
 import { matchableCalendarEvents } from "@/lib/calendar-occurrence-match";
 import type { TodayFocus, TodaySource } from "@/lib/today-context";
 import { addLocalDays, localDateKey, selectTodayCalendarEvents, selectTodayProjectAttention, selectTodayProjectEvents, selectTodayRelationshipFollowUps, selectTodayUpdates, sortTodayCalendarEvents, type TodayCalendarEvent, type TodayGoogleCalendarEvent, type TodayProject, type TodayProjectAttention, type TodayUpdateItem } from "@/lib/today-model";
+import { groupTodayThreadRows } from "@/lib/today-thread";
 import { defaultScheduleDay, type ScheduleDay } from "@/lib/today-schedule";
 import { todayChangeUpdates, todayEmailAction, todayMailDuplicatesWork, todayManualTaskDate, todayManualTaskIsDue, todayRequestWasSaved, todayTaskIsCurrent } from "@/lib/today-sections";
 import type { ChatMessage, InboxMessageListItem, ReviewPacketSummary, WorkspaceCalendarItem, WorkspaceContact, WorkspaceTask } from "@/lib/types";
@@ -28,6 +29,8 @@ export type TodaySources = {
   inboxMessages: InboxMessageListItem[];
   pinnedEmails: InboxMessageListItem[];
   proposals: ReviewPacketSummary[];
+  /** Emails the server placed in the same correspondence, by id. */
+  emailThreads?: string[][];
   updates?: { messages: ChatMessage[]; readAt: string; dismissedEventIds: string[] };
   updateActions: {
     actions: SharedUpdateAction[];
@@ -82,6 +85,8 @@ export type TodayProjection = {
   /** The Proposal an Update row stands for, by Update id. */
   proposalByUpdate: Map<string, ReviewPacketSummary>;
   colorGroups: ReturnType<typeof todayCalendarColorGroups>;
+  /** One entry per correspondence with mail or Proposals: the key of its only row, then every key that row stands for. */
+  threadRows: Map<string, string[]>;
   mailIds: string[];
   updatesReadAt?: string;
   focusSources: TodaySource[];
@@ -266,13 +271,25 @@ export function reconcileToday(sources: TodaySources, focus?: TodayFocusReview):
   const latestUpdates = base.latestUpdatesUnfiltered.filter(item => updateRows.has(item.id));
   const visibleUpdates = previewUpdates.filter(message => updateRows.has(message.id));
   const mailIds = [...visibleMail.map(emailKey), ...activeProposals.map(proposalKey)];
+  // One correspondence is one row: the reply it needs and the Proposals it led to are not separate items.
+  const threadRows = groupTodayThreadRows([
+    ...visibleMail.map(message => ({ key: emailKey(message), kind: "email" as const, emailIds: emailIdsOf(message),
+      at: message.conversationActivityAt ?? message.receivedAt })),
+    ...activeProposals.map(packet => ({ key: proposalKey(packet), kind: "proposal" as const,
+      emailIds: activityProposalSources(packet), at: packet.updatedAt })),
+  ], sources.emailThreads ?? []);
 
+  // A Proposal inside an email's row is new with that row, not with the Update that mentions it.
+  const absorbed = new Set([...threadRows].flatMap(([lead, members]) => members.filter(key => key !== lead)));
   // Other mounted views may observe a different shortlist. Count only rows
   // belonging to this view; shared storage owns acknowledgment, not layout.
   const visibleByCard: Partial<Record<TodayCard, string[]>> = {
     work: visibleWorkIds,
-    mail: mailIds.filter(id => !id.startsWith("proposal:") || !representedProposalIds.has(id.slice("proposal:".length))),
-    updates: latestUpdates.map(item => item.id),
+    mail: mailIds.filter(id => !id.startsWith("proposal:") || absorbed.has(id) || !representedProposalIds.has(id.slice("proposal:".length))),
+    updates: latestUpdates.filter(item => {
+      const packet = proposalByUpdate.get(item.id);
+      return !packet || !absorbed.has(proposalKey(packet));
+    }).map(item => item.id),
   };
   const unseenFor = (card: TodayCard) => {
     const snapshot = state?.cards[card];
@@ -280,7 +297,10 @@ export function reconcileToday(sources: TodaySources, focus?: TodayFocusReview):
     const visible = visibleByCard[card];
     return visible ? snapshot.unseen.filter(id => visible.includes(id)) : snapshot.unseen;
   };
-  const unseen = { work: unseenFor("work"), mail: unseenFor("mail"), schedule: unseenFor("schedule"), updates: unseenFor("updates") };
+  // A row with several new parts is still one new item.
+  const unseenMail = new Set(unseenFor("mail"));
+  const unseenRows = [...threadRows].flatMap(([lead, members]) => members.some(key => unseenMail.has(key)) ? [lead] : []);
+  const unseen = { work: unseenFor("work"), mail: base.day === state?.cards.mail?.day ? unseenRows : unseenFor("mail"), schedule: unseenFor("schedule"), updates: unseenFor("updates") };
 
   return {
     day: base.day,
@@ -289,9 +309,10 @@ export function reconcileToday(sources: TodaySources, focus?: TodayFocusReview):
     groupedInbox: base.groupedInbox, visibleMail, olderEmails: base.olderEmails, activeProposals,
     previewUpdates, visibleUpdates, latestUpdates, updateRows, proposalByUpdate,
     colorGroups: todayCalendarColorGroups(visibleUpdates, now),
+    threadRows,
     mailIds, updatesReadAt: sources.updates?.readAt, focusSources: base.focusSources,
     doNextCount: visibleWorkIds.length,
-    needsActionCount: visibleMail.length + activeProposals.length + projectAttention.filter(project => project.conflictReply).length,
+    needsActionCount: threadRows.size + projectAttention.filter(project => project.conflictReply).length,
     unseen, unseenTotal: unseen.work.length + unseen.mail.length + unseen.updates.length,
   };
 }
@@ -305,13 +326,25 @@ export function projectTodayActivity(projection: TodayProjection, completed: Com
   });
   const unreadMail = new Set(projection.unseen.mail);
   const unreadUpdates = new Set(projection.unseen.updates);
+  const proposalsByKey = new Map(projection.activeProposals.map(packet => [proposalKey(packet), packet]));
+  const settled = new Set(projection.visibleMail
+    .filter(message => emailIdsOf(message).some(id => completedIds.has(id))).map(emailKey));
+  // A settled email no longer leads its correspondence; the next open part takes the row.
+  const threads = new Map([...projection.threadRows].flatMap(([, members]) => {
+    const open = members.filter(key => !settled.has(key));
+    return open.length ? [[open[0], open] as const] : [];
+  }));
+  const represented = new Set([...threads].flatMap(([lead, members]) => members.filter(key => key !== lead)));
+  const proposalsOf = (key: string) => (threads.get(key) ?? []).flatMap(member => proposalsByKey.get(member) ?? []);
+  const unreadRow = (key: string) => (threads.get(key) ?? [key]).some(member => unreadMail.has(member)) ||
+    [...projection.threadRows].some(([lead, members]) => unreadMail.has(lead) && members.includes(key));
   const mail = projection.visibleMail
-    .filter(message => !emailIdsOf(message).some(id => completedIds.has(id)))
+    .filter(message => threads.has(emailKey(message)))
     .map(message => {
       const key = emailKey(message);
-      return { message, key, unread: unreadMail.has(key) };
+      return { message, key, unread: unreadRow(key), members: threads.get(key)!, proposals: proposalsOf(key) };
     });
-  type Row = { key: string; unread: boolean } & (
+  type Row = { key: string; unread: boolean; members?: string[]; proposals?: ReviewPacketSummary[] } & (
     | { type: "proposal"; proposal: ReviewPacketSummary }
     | { type: "color"; groupKey: string }
     | { type: "update"; message: ChatMessage; proposal?: ReviewPacketSummary; kind: TodayActionKind; operation?: string; urgent: boolean; presentsCalendarProposal: boolean }
@@ -319,7 +352,8 @@ export function projectTodayActivity(projection: TodayProjection, completed: Com
   const rows = new Map<string, Row>();
   for (const proposal of projection.activeProposals) {
     const key = proposalKey(proposal);
-    rows.set(key, { key, type: "proposal", proposal, unread: unreadMail.has(key) });
+    if (represented.has(key)) continue;
+    rows.set(key, { key, type: "proposal", proposal, unread: unreadRow(key), members: threads.get(key), proposals: proposalsOf(key) });
   }
   const groupedMessages = new Set<string>();
   for (const [groupKey, group] of projection.colorGroups) {
@@ -331,6 +365,8 @@ export function projectTodayActivity(projection: TodayProjection, completed: Com
     if (groupedMessages.has(message.id)) continue;
     const proposal = projection.proposalByUpdate.get(message.id);
     const key = proposal ? proposalKey(proposal) : `update:${message.id}`;
+    // The email this Proposal came from already has the row.
+    if (represented.has(key)) continue;
     const identityConflict = proposal && proposalPrimaryAction(proposal) === "conflict";
     const updateKind = projection.updateRows.get(message.id)!;
     const finding = message.updateFinding;
@@ -340,7 +376,7 @@ export function projectTodayActivity(projection: TodayProjection, completed: Com
     if (identityConflict) operation = "identity_conflict";
     else if (proposal?.mutations.length === 1) operation = proposal.mutations[0].kind;
     rows.set(key, {
-      key, type: "update", message, proposal, unread: unreadUpdates.has(message.id),
+      key, type: "update", message, proposal, unread: unreadUpdates.has(message.id), members: threads.get(key), proposals: proposalsOf(key),
       kind: identityConflict ? "conflict" : updateKind,
       operation,
       presentsCalendarProposal: updateKind === "proposal" && !identityConflict && proposal?.mutations.length === 1 &&

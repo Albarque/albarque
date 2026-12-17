@@ -163,6 +163,8 @@ export type ReviewPacketUpdateResult = {
   }>;
 };
 export type ReviewPacket = ProposalSummary & {
+  /** The priority of the email it came from. Today shows an unrequested Proposal only when this is high. */
+  priority?: EmailTriagePriority;
   currentCalendarItems?: CalendarReviewEvent[];
   currentNotes?: import("@/lib/types").ReviewNoteSnapshot[];
   calendarTimeZone?: string;
@@ -536,6 +538,7 @@ export function reviewPacketFromRows(
 
   return {
     ...batch,
+    priority: (batchRow.source_priority as EmailTriagePriority | null) ?? primarySource?.priority,
     source: {
       type: batch.sourceType,
       id: batch.sourceId,
