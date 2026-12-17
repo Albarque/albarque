@@ -25,8 +25,10 @@ export function emailDeliveryStatus(state: EmailDraftState, locale: string | boo
     delivery_unknown: ["The message may already have been sent. Check Sent in the original mailbox and refresh the status before taking any further action. Do not resend.", "邮件可能已经发出。请先检查原邮箱的已发送文件夹，再刷新状态；请勿重复发送。", "すでに送信されている可能性があります。元のメールボックスの送信済みを確認し、状態を更新してから次の操作をしてください。再送信はしないでください。"],
     failed: ["Your draft is saved. Review the sending account and try again when ready.", "草稿已保留，请检查发件邮箱后重试。", "下書きは保存されています。送信アカウントを確認してから、もう一度お試しください。"],
   };
-  // A normal send needs no visible caveat, so this one is shown as a tooltip.
-  const sentHint = ["The provider accepted this message. This does not confirm delivery to the recipient.", "服务商已接受邮件，尚不代表收件人已收到。", "プロバイダーがこのメールを受け付けました。受信者に届いたことを示すものではありません。"];
-  return { label: labels[state][index], detail: details[state]?.[index], hint: state === "sent" ? sentHint[index] : undefined,
+  // Shown as a tooltip: a normal send needs no visible caveat.
+  const hints: Partial<Record<EmailDraftState, [string, string, string]>> = {
+    sent: ["The provider accepted this message. This does not confirm delivery to the recipient.", "服务商已接受邮件，尚不代表收件人已收到。", "プロバイダーがこのメールを受け付けました。受信者に届いたことを示すものではありません。"],
+  };
+  return { label: labels[state][index], detail: details[state]?.[index], hint: hints[state]?.[index],
     canSend: ["draft", "failed", "bounced", "complained"].includes(state) };
 }
