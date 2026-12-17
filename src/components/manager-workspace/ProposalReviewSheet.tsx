@@ -494,7 +494,8 @@ export function ProposalReviewSheet({
             </div>)}
           {!event && !calendarChange && visibleMutationGroups.filter(() => contactCard
             ? !contactCard.hideApproval && !packet.selectedMutationIds.includes(packet.mutations[0].id)
-            : !(contextual && packet.mutations.length === 1 && packet.mutations[0].kind === "create_contact" && packet.selectedMutationIds.includes(packet.mutations[0].id) && !showContactSelection)
+            // A single Today card has no header, so this row is its only title.
+            : single || !(contextual && packet.mutations.length === 1 && packet.mutations[0].kind === "create_contact" && packet.selectedMutationIds.includes(packet.mutations[0].id) && !showContactSelection)
           ).map((group) => (
             <section
               key={group.label}
