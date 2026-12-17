@@ -37,7 +37,7 @@ export async function listGoogleCalendarEvents(userId: string, timeMin: string, 
     return { connected: false, reauthRequired: status.reauthRequired, eventColors: DEFAULT_GOOGLE_EVENT_COLORS, events: [] };
   }
   const headers = { authorization: `Bearer ${token}` };
-  const url = googleEventsUrl(timeMin, timeMax, { fields: `nextPageToken,items(id,summary,start,end,location,colorId,htmlLink,extendedProperties/private,attendees(self,responseStatus),${EDIT_FIELDS}${includeDetails ? ",description,iCalUID" : ""})` });
+  const url = googleEventsUrl(timeMin, timeMax, { fields: `nextPageToken,items(id,summary,start,end,location,colorId,htmlLink,extendedProperties/private,${EDIT_FIELDS},attendees(self,responseStatus)${includeDetails ? ",description,iCalUID" : ""})` });
   const labelUrl = googleEventsUrl(timeMin, timeMax, { eventLabelVersion: "1", fields: "nextPageToken,items(id,eventLabelId)" });
   const [events, labelEvents, calendarMetadata, calendarListMetadata, colors] = await Promise.all([
     readGoogleCalendarPages<GoogleEvent>(url, headers),
