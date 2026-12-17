@@ -265,8 +265,6 @@
 .om-today-status {
   margin: 0;
   padding: var(--space-5) var(--space-2);
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -674,6 +672,12 @@
 .om-today-archive-open:hover strong { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .om-today-archive-open:disabled { cursor: progress; }
 .om-today-dismissed-list time { display: block; color: var(--muted); font-size: var(--text-sm); }
+.om-today-dismissed-list { margin-inline: auto; }
+.om-today-dismissed-list + .om-today-dismissed-list { margin-top: var(--space-5); }
+.om-today-dismissed-list > .om-today-status { padding-inline: 0; }
+.om-today-closed-header { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.om-today-closed-header h2 { margin: 0; font-size: var(--text-lg); }
+.om-today-closed-header p { margin: 4px 0 0; color: var(--muted); font-size: var(--text-sm); }
 .om-today-dismissed-badge { border-radius: 999px; padding: 4px 9px; background: var(--panel-soft); color: var(--muted); font-size: var(--text-xs); }
 .om-today-dismissed-badge[data-source="work"] { color: var(--green); }
 @container (max-width: 680px) {
@@ -1046,10 +1050,13 @@
 
 .om-today-section-description {
   margin: 0;
-  padding: 0 20px 10px;
+  padding: 10px 14px 4px;
   color: var(--muted);
   font-size: var(--text-xs);
 }
+/* With nothing to list, the message sits in the middle of the card. */
+.om-today-section .om-today-list:has(> .om-today-empty) { display: grid; grid-template-rows: 1fr; }
+.om-today-empty { place-self: center; text-align: center; }
 
 .om-today-activity-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; padding:0 14px 6px; }
 .om-today-activity-toolbar .om-today-section-description { margin:0; padding:0; }

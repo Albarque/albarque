@@ -56,11 +56,13 @@ export function AutoClosedMail({ onOpen }: { onOpen: (emailId: string) => void }
   }
 
   return <section className="om-today-dismissed-list" aria-label={l("Closed for you", "已为你关闭", "自動で閉じたもの")}>
-    <h2>{l("Closed for you", "已为你关闭", "自動で閉じたもの")}</h2>
-    <p className="om-today-status">{l(
-      "Requests closed because they were archived in Gmail, expired, long overdue or answered by a later email. Restore anything that should stay open.",
-      "因在 Gmail 中已归档、已过期、长期逾期或已有后续邮件答复而关闭的请求。需要保持打开的请随时恢复。",
-      "Gmailでアーカイブされた、期限切れ、大幅に過ぎた、または後続のメールで対応済みのため閉じた依頼です。開いたままにしたいものは復元してください。")}</p>
+    <header className="om-today-closed-header">
+      <h2>{l("Closed for you", "已为你关闭", "自動で閉じたもの")}</h2>
+      <p>{l(
+        "Requests closed because they were archived in Gmail, expired, long overdue or answered by a later email. Restore anything that should stay open.",
+        "因在 Gmail 中已归档、已过期、长期逾期或已有后续邮件答复而关闭的请求。需要保持打开的请随时恢复。",
+        "Gmailでアーカイブされた、期限切れ、大幅に過ぎた、または後続のメールで対応済みのため閉じた依頼です。開いたままにしたいものは復元してください。")}</p>
+    </header>
     {rows === null && !error && <p className="om-today-status" role="status">{l("Loading…", "正在加载…", "読み込み中…")}</p>}
     {error && <p role="alert">{l("Could not load closed mail.", "无法加载已关闭的邮件。", "閉じたメールを読み込めませんでした。")}{" "}
       <button type="button" className="om-button om-button-secondary" onClick={() => load()}>{l("Retry", "重试", "再試行")}</button></p>}

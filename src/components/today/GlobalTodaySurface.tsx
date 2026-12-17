@@ -564,7 +564,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     items.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 
     return <div className="om-today" data-subview="archive">
-      <WorkspacePageHeader title={showDone ? doneLabel : l("Dismissed", "已移除", "非表示にした項目")}
+      <WorkspacePageHeader
         eyebrow={showDone ? l("Completed items", "已完成的项目", "完了した項目") : l("Items removed from Today", "从今天移除的内容", "今日から非表示にした項目")}
         actions={<Link href="/today" className="om-button om-button-secondary" onClick={event => followClientLink(event, "/today")}>
           {l("Back to Today", "返回今天", "今日に戻る")}
@@ -987,7 +987,7 @@ function TodaySection({
             <div className="om-today-skeleton" />
           </div>
         ) : null}
-        {!loading && !error && !itemCount ? <p className="om-today-status">{empty}</p> : null}
+        {!loading && !error && !itemCount ? <p className="om-today-status om-today-empty">{empty}</p> : null}
         <div className="om-today-rows">{children}</div>
       </div>
       <p className="om-today-overflow" aria-hidden={remaining <= 0 || undefined}>
