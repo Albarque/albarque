@@ -1058,7 +1058,7 @@ export function StandaloneMailboxPanel({
         </div>
       ) : mailboxList}
       <div className="om-inbox-reading-pane" data-mobile-open={detailOpen ? "true" : "false"}>
-        {detailOpen ? detail : <div className="om-inbox-mailbox-placeholder quiet">Select a message</div>}
+        {detailOpen ? detail : <div className="om-inbox-mailbox-placeholder quiet">{localizedCopy(interfaceLocale, "Select a message", "选择一封邮件", "メールを選択")}</div>}
       </div>
     </div>
   );
