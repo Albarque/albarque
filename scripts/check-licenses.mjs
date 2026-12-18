@@ -32,13 +32,55 @@ async function allowList() {
   return allowed;
 }
 
-/** True when an SPDX expression is satisfied by the allow list. */
+/**
+ * True when an SPDX expression is satisfied by the allow list. OR needs one
+ * allowed side and AND needs both, with AND binding tighter than OR and
+ * parentheses kept, so "(MIT OR Apache-2.0) AND GPL-2.0-only" still needs
+ * GPL-2.0-only. Anything that doesn't parse is treated as not allowed.
+ */
 export function licenseAllowed(expression, allowed) {
-  const clean = expression.replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
-  return clean.split(/ OR /i).some((choice) => choice.split(/ AND /i).every((id) => {
-    const license = id.trim().replace(/\+$/, "-or-later");
-    return allowed.has(license) || allowed.has(id.trim());
-  }));
+  const tokens = expression.match(/\(|\)|[^\s()]+/g) ?? [];
+  let i = 0;
+  const peek = () => tokens[i];
+  const keyword = (word) => peek()?.toUpperCase() === word;
+
+  function atom() {
+    if (peek() === "(") {
+      i++;
+      const value = orExpr();
+      if (peek() !== ")") throw new Error("unbalanced parentheses");
+      i++;
+      return value;
+    }
+    const id = peek();
+    if (!id || id === ")" || keyword("AND") || keyword("OR") || keyword("WITH")) throw new Error("expected a license");
+    i++;
+    if (keyword("WITH")) {
+      i++;
+      const exception = peek();
+      if (!exception || exception === "(" || exception === ")") throw new Error("expected an exception");
+      i++;
+      return allowed.has(`${id} WITH ${exception}`);
+    }
+    return allowed.has(id) || allowed.has(id.replace(/\+$/, "-or-later"));
+  }
+  function andExpr() {
+    let value = atom();
+    while (keyword("AND")) { i++; value = atom() && value; }
+    return value;
+  }
+  function orExpr() {
+    let value = andExpr();
+    while (keyword("OR")) { i++; value = andExpr() || value; }
+    return value;
+  }
+
+  try {
+    const value = orExpr();
+    return i === tokens.length && value;
+  } catch {
+    return false;
+  }
 }
 
 async function main() {
