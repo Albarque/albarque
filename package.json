@@ -109,7 +109,7 @@
     "@next/eslint-plugin-next": {
       "fast-glob": "npm:tinyglobby@0.2.17"
     },
-    "vite": "7.3.7",
+    "vite": "7.3.8",
     "next": {
       "postcss": "8.5.28"
     },
@@ -135,6 +135,15 @@
       ".": "4.3.4",
       "minimatch": "11.0.10"
     },
-    "css-what": "8.1.0"
+    "css-what": "8.1.0",
+    "electron-updater": {
+      "semver@7": "7.8.6"
+    },
+    "app-builder-lib": {
+      "semver@7": "7.8.6"
+    },
+    "node-exports-info": {
+      "semver@6": "6.3.2"
+    }
   }
 }
