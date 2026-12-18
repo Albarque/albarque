@@ -50,7 +50,7 @@ Reviews are routed by label, one review per commit, never per push. Policy, rout
 - Add `review:skip` only for documentation-only or similarly trivial changes the owner would not want reviewed. Never combine it with `risk:high` or a `review:*` reviewer label: conflicting labels stop all review and are reported in the PR.
 - Do not add `review:claude`, `review:codex` or `review:both` unless the user asks. They override the automatic choice.
 - Open the PR as a draft while you expect to push again. Drafts are not reviewed. Mark it ready when finished; that starts the review.
-- Do not comment `/ai-review` to repeat a review unless the user asks. Reviewers only report: address the findings, then reply in each thread. Never merge, approve or push on a reviewer's behalf.
+- Do not start a manual follow-up review (the `AI review` workflow's Run workflow) unless the user asks. Reviewers only report: address the findings, then reply in each thread. Never merge, approve or push on a reviewer's behalf.
 - Do not add API-key-based review steps or other paid services without the owner's approval.
 
 ## Code Review Rules

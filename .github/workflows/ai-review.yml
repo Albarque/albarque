@@ -11,8 +11,19 @@ name: AI review
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, labeled, synchronize, converted_to_draft]
-  issue_comment:
-    types: [created]
+  # Manual follow-up review (needs write access): Actions tab, or
+  # `gh workflow run ai-review.yml -f pr_number=123 -f reviewers=claude`.
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number
+        required: true
+        type: string
+      reviewers:
+        description: Which reviewers to run on the current commit
+        type: choice
+        default: auto
+        options: [auto, claude, codex, both]
 
 permissions: {}
 
@@ -27,9 +38,7 @@ jobs:
           (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'ready_for_review' ||
             (github.event.action == 'labeled' &&
               (startsWith(github.event.label.name, 'author:') || startsWith(github.event.label.name, 'review:') || github.event.label.name == 'risk:high')))) ||
-        (github.event_name == 'issue_comment' &&
-          github.event.issue.pull_request &&
-          startsWith(github.event.comment.body, '/ai-review'))
+        github.event_name == 'workflow_dispatch'
       )
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -38,7 +47,7 @@ jobs:
       pull-requests: write # status comment and the Codex request
     # One routing decision at a time per PR, so label bursts cannot start duplicates.
     concurrency:
-      group: ai-review-route-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: ai-review-route-${{ github.event.pull_request.number || inputs.pr_number }}
       cancel-in-progress: false
     outputs:
       claude: ${{ steps.route.outputs.claude }}
@@ -57,13 +66,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
           EVENT_NAME: ${{ github.event_name }}
           EVENT_ACTION: ${{ github.event.action }}
           LABEL_NAME: ${{ github.event.label.name }}
-          COMMENT_BODY: ${{ github.event.comment.body }}
-          COMMENT_ASSOCIATION: ${{ github.event.comment.author_association }}
-        run: node .github/scripts/ai-review-route.mjs
+          REVIEWERS: ${{ inputs.reviewers }}
+        run: |
+          if [ ! -f .github/scripts/ai-review-route.mjs ] || [ ! -f .github/ai-review.json ]; then
+            echo "::notice::The routing script is not on the base branch yet, so nothing was routed. This is expected on the pull request that adds it."
+            exit 0
+          fi
+          node .github/scripts/ai-review-route.mjs
 
   claude:
     needs: route

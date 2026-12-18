@@ -73,15 +73,15 @@ test('a later risk label only adds the missing reviewer', () => {
   assert.deepEqual(d.reviewers, ['codex']);
 });
 
-test('comment command repeats a review and overrides labels', () => {
-  assert.deepEqual(parseCommand('/ai-review codex\nthanks').reviewers, ['codex']);
-  assert.deepEqual(parseCommand('/ai-review both').reviewers, ['claude', 'codex']);
-  assert.deepEqual(parseCommand('/ai-review').reviewers, []);
-  assert.equal(parseCommand('please /ai-review claude'), null);
-  assert.equal(parseCommand('/ai-reviewer'), null);
-  const d = run({ labels: ['review:skip'], done: [`claude:${sha}`], command: parseCommand('/ai-review claude') });
+test('manual run repeats a review and overrides labels', () => {
+  assert.deepEqual(parseCommand('codex').reviewers, ['codex']);
+  assert.deepEqual(parseCommand('Both').reviewers, ['claude', 'codex']);
+  assert.deepEqual(parseCommand('auto').reviewers, []);
+  assert.equal(parseCommand('everyone'), null);
+  assert.equal(parseCommand(''), null);
+  const d = run({ labels: ['review:skip'], done: [`claude:${sha}`], command: parseCommand('claude') });
   assert.deepEqual(d.reviewers, ['claude']);
-  const auto = run({ labels: ['author:codex'], files: ['README.md'], done: [`claude:${sha}`], command: parseCommand('/ai-review') });
+  const auto = run({ labels: ['author:codex'], files: ['README.md'], done: [`claude:${sha}`], command: parseCommand('auto') });
   assert.deepEqual(auto.reviewers, ['claude']);
 });
 

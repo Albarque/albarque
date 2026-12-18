@@ -18,7 +18,6 @@ export const LABELS = {
   riskHigh: 'risk:high',
 };
 const RELEVANT = new Set(Object.values(LABELS));
-const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const STATUS_MARKER = '<!-- ai-review-status -->';
 const DONE_RE = /<!-- ai-review-done:(claude|codex):([0-9a-f]{40}) -->/g;
 
@@ -38,10 +37,10 @@ export function globToRegExp(glob) {
 }
 export const matchesAny = (path, globs) => globs.some((g) => globToRegExp(g).test(path));
 
-export function parseCommand(body) {
-  const m = /^\s*\/ai-review(?:[ \t]+(claude|codex|both))?[ \t]*(?:\r?\n|$)/.exec(body || '');
-  if (!m) return null;
-  const who = m[1] || 'auto';
+// Manual runs (workflow_dispatch) pass `auto`, `claude`, `codex` or `both`.
+export function parseCommand(value) {
+  const who = String(value || '').trim().toLowerCase();
+  if (!['auto', 'claude', 'codex', 'both'].includes(who)) return null;
   return { reviewers: who === 'both' ? ['claude', 'codex'] : who === 'auto' ? [] : [who] };
 }
 
@@ -56,7 +55,7 @@ export function readMarkers(body) {
  * @param {{trivial:string[],highRisk:string[]}} i.config
  * @param {string[]} i.done           "reviewer:sha" pairs already requested
  * @param {string}   i.headSha
- * @param {{reviewers:string[]}|null} i.command  parsed /ai-review comment, if any
+ * @param {{reviewers:string[]}|null} i.command  manual run request, if any
  */
 export function decide({ labels, files, config, done = [], headSha, command = null }) {
   const L = new Set(labels);
@@ -85,7 +84,7 @@ export function decide({ labels, files, config, done = [], headSha, command = nu
   let status = 'run';
   if (manual) {
     want = manual;
-    reasons.push(`Requested by comment: ${manual.join(' and ')}.${conflicts.length ? ' Label conflicts were ignored for this request.' : ''}`);
+    reasons.push(`Requested by a manual run: ${manual.join(' and ')}.${conflicts.length ? ' Label conflicts were ignored for this request.' : ''}`);
   } else if (L.has(LABELS.reviewSkip)) {
     status = 'skip';
     reasons.push('`review:skip` is set.');
@@ -106,9 +105,9 @@ export function decide({ labels, files, config, done = [], headSha, command = nu
     want = [authors[0] === LABELS.authorCodex ? 'claude' : 'codex'];
     reasons.push(`\`${authors[0]}\`: reviewed by ${want[0] === 'claude' ? 'Claude' : 'Codex'}.`);
   } else if (command) {
-    // `/ai-review` with no reviewer: use the author label, else ask.
+    // A manual `auto` run with no reviewer: use the author label, else ask.
     status = 'skip';
-    reasons.push('No `author:*` or `review:*` label, so there is nothing to route. Add one, or comment `/ai-review claude|codex|both`.');
+    reasons.push('No `author:*` or `review:*` label, so there is nothing to route. Add one, or start a manual run (see `docs/ai-review.md`).');
   } else {
     status = 'unlabeled';
     reasons.push('No `author:*` or `review:*` label, so no reviewer was chosen. Add `author:codex` or `author:claude` (or a `review:*` label).');
@@ -123,7 +122,7 @@ export function decide({ labels, files, config, done = [], headSha, command = nu
     if (!command && done.includes(`${r}:${headSha}`)) dupes.push(r);
     else fresh.push(r);
   }
-  if (dupes.length) reasons.push(`Already requested for this commit: ${dupes.join(', ')}. Comment \`/ai-review ${dupes[0]}\` to repeat.`);
+  if (dupes.length) reasons.push(`Already requested for this commit: ${dupes.join(', ')}. Start a manual run to repeat.`);
   if (!fresh.length && want.length) status = 'duplicate';
   return result(fresh, { status, risk, trivial });
 }
@@ -142,7 +141,7 @@ export function renderStatus({ headSha, decision, previous = [] }) {
     ...decision.conflicts.map((r) => `- **Conflict:** ${r}`),
     ...decision.warnings.map((r) => `- Note: ${r}`),
     '',
-    'Labels and commands are described in `docs/ai-review.md`. Pushes do not start a new review; comment `/ai-review` to ask for one.',
+    'Labels and commands are described in `docs/ai-review.md`. Pushes do not start a new review; ask for one with a manual run.',
   ];
   const markers = [...new Set([...previous, ...decision.reviewers.map((r) => `${r}:${headSha}`)])].slice(-20);
   return [...lines, ...markers.map((m) => `<!-- ai-review-done:${m} -->`)].join('\n');
@@ -191,10 +190,10 @@ export async function main(env = process.env) {
   if (pull.head.repo?.full_name !== repo) return none('fork pull request (never reviewed automatically)');
 
   let command = null;
-  if (env.EVENT_NAME === 'issue_comment') {
-    command = parseCommand(env.COMMENT_BODY);
-    if (!command) return none('comment is not a review command');
-    if (!TRUSTED.has(env.COMMENT_ASSOCIATION)) return none('commenter is not an owner, member or collaborator');
+  if (env.EVENT_NAME === 'workflow_dispatch') {
+    // Only people with write access can start a manual run.
+    command = parseCommand(env.REVIEWERS || 'auto');
+    if (!command) return none(`unknown reviewer choice "${env.REVIEWERS}"`);
   } else if (env.EVENT_ACTION === 'labeled' && !RELEVANT.has(env.LABEL_NAME)) {
     return none(`label "${env.LABEL_NAME}" does not affect review routing`);
   }
