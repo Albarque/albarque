@@ -8,7 +8,9 @@ export type ServerEmailMatchingEntitlement = EmailMatchingEntitlement & {
 type SupabaseLike = ReturnType<typeof createSupabaseAdmin>;
 export async function getEmailMatchingEntitlement(
   userId: string,
-  db: Pick<SupabaseLike, "from"> = createSupabaseAdmin(),
+  // Every account currently resolves to the free entitlement, so the lookup
+  // needs no database; callers may still pass one for when billing returns.
+  db?: Pick<SupabaseLike, "from">,
   now = new Date()
 ): Promise<ServerEmailMatchingEntitlement> { return { status: "expired", smartMatchingEnabled: false, aiFirstAllowance: 0, aiFirstUsed: 0, allowanceResetAt: null, trialEndsAt: null, source: "free" }; }
 export async function reserveAiFirstAllowance(
