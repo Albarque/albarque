@@ -12,7 +12,7 @@ Report security vulnerabilities privately as described in the [security policy](
 
 ## Supported platforms
 
-Albarque Open builds for Windows and Linux with Node.js 22.12 or later. CI tests Node.js 24 on Linux, and Node.js 22 and Windows when desktop or build files change. There is no macOS build.
+Albarque Open builds for Windows and Linux with Node.js 22.22.2 or later. CI tests Node.js 24 on Linux, and Node.js 22 and Windows when desktop or build files change. There is no macOS build.
 
 ## Merging pull requests
 

@@ -6,7 +6,7 @@ This repository starts with an independent source snapshot. It is a **source pre
 
 ## Run locally
 
-Use Node.js 22.12 or later, npm and a desktop environment supported by Electron. Start with a fresh checkout.
+Use Node.js 22.22.2 or later, npm and a desktop environment supported by Electron. Start with a fresh checkout.
 
 ```sh
 npm ci

@@ -47,13 +47,34 @@ function resolve(from, specifier) {
 
 const IMPORT = /(?:^|[\s;])(?:import|export)\s+(type\s+)?(?:[^'"`;]*?\s+from\s+)?["']([^"']+)["']|(?:import|require)\(\s*["']([^"']+)["']\s*\)/g;
 
+// True when the file's first statement is the "use client" directive. Skips
+// leading whitespace and comments with a plain scan, because a regular
+// expression for this can backtrack badly on unusual comment runs.
+function startsWithUseClient(text) {
+  let i = 0;
+  for (;;) {
+    while (i < text.length && /\s/.test(text[i])) i++;
+    if (text.startsWith("//", i)) {
+      const end = text.indexOf("\n", i);
+      if (end === -1) return false;
+      i = end + 1;
+    } else if (text.startsWith("/*", i)) {
+      const end = text.indexOf("*/", i + 2);
+      if (end === -1) return false;
+      i = end + 2;
+    } else {
+      return text.startsWith('"use client"', i) || text.startsWith("'use client'", i);
+    }
+  }
+}
+
 async function graph() {
   const edges = new Map();
   const clientFiles = new Set();
   for (const dir of ["src", "desktop"]) {
     for await (const file of sourceFiles(dir)) {
       const text = await readFile(path.join(ROOT, file), "utf8");
-      if (/^\s*(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/\s*)*["']use client["']/.test(text)) clientFiles.add(file);
+      if (startsWithUseClient(text)) clientFiles.add(file);
       const targets = new Set();
       for (const m of text.matchAll(IMPORT)) {
         if (m[1]) continue; // import type / export type

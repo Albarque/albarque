@@ -4,7 +4,7 @@ Every pull request and every push to `main` runs the same checks in GitHub Actio
 
 ## Run the checks locally
 
-Use Node.js 22.12 or later and run `npm ci` first. Tests that open the local database need `ALBARQUE_DATABASE=local`, as CI sets it.
+Use Node.js 22.22.2 or later and run `npm ci` first. Tests that open the local database need `ALBARQUE_DATABASE=local`, as CI sets it.
 
 | Command | What it checks |
 | --- | --- |
@@ -77,7 +77,7 @@ These checks do not connect real mail accounts or test the Electron window itsel
 
 ## Platforms
 
-The desktop app is built for Windows and Linux; [manual-builder.cjs](../desktop/manual-builder.cjs) has no macOS target, so CI does not build for macOS. The main CI runs on Linux with Node.js 24. The compatibility workflow builds, tests and smoke tests on Windows, and tests and builds with Node.js 22.12, the oldest version the README supports.
+The desktop app is built for Windows and Linux; [manual-builder.cjs](../desktop/manual-builder.cjs) has no macOS target, so CI does not build for macOS. The main CI runs on Linux with Node.js 24. The compatibility workflow builds, tests and smoke tests on Windows, and tests and builds with Node.js 22.22.2, the oldest version the README supports. The test tools (jsdom and its dependencies) need at least that version.
 
 ## Performance
 
