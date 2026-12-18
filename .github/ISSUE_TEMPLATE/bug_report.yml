@@ -1,0 +1,45 @@
+name: Bug report
+description: Something in Albarque Open doesn't work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Report security vulnerabilities privately as described in SECURITY.md,
+        not here. Use synthetic data only: leave out real messages, workspace
+        data, credentials and tokens.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Choose ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The release version, or the commit you built from.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, Linux, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Redact anything private before pasting.

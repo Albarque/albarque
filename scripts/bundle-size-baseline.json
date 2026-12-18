@@ -1,0 +1,12 @@
+{
+  "description": "Browser bundle size after desktop:build. See docs/ci.md#performance.",
+  "budget": 0.05,
+  "sizes": {
+    "js_bytes": 5249956,
+    "js_gzip_bytes": 1706565,
+    "css_bytes": 776065,
+    "css_gzip_bytes": 140536,
+    "largest_js_bytes": 248249,
+    "js_files": 127
+  }
+}

@@ -21,6 +21,10 @@ trust boundaries, and sensitive data flows.
 
 Before completing a feature addition, change or removal, follow [registry and Help maintenance](docs/feature-registry/README.md). Update the affected records and localized Help guides in the implementation commit, including local-only work. Preserve retired IDs, run `npm run check:feature-registry`, and report the affected IDs or the reason no guide changes were needed.
 
+## Validation
+
+Before reporting a change as done, run `npm run check` and the checks that match the change in [docs/ci.md](docs/ci.md), such as `check:integration` for database code or `check:e2e` after a build for interface changes. Report what you ran, what failed before your change, and what you could not run. Don't weaken checks, baselines or suppressions to make a change pass.
+
 ## Merging pull requests
 
 Follow the [merge instructions](CONTRIBUTING.md#merging-pull-requests) when

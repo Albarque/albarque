@@ -1,0 +1,11 @@
+# Gitleaks findings reviewed as false positives. Each line is one finding's
+# fingerprint (commit:file:rule:line, or file:rule:line for the working tree),
+# so a new secret in the same file is still reported.
+# Reason and review date go on the line above each entry.
+# See docs/security-scanning.md#gitleaks before adding anything here.
+
+# 2026-12-18: DENSITY_STORAGE_KEY is the name of a localStorage key for the
+# density preference, not a credential. The generic-api-key rule matches its
+# dotted name.
+efdc59bd569dac5fbd4cb39404e8dcc966e71f0e:src/lib/preferences.ts:generic-api-key:3
+src/lib/preferences.ts:generic-api-key:3

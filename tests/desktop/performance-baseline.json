@@ -1,0 +1,19 @@
+{
+  "description": "Median timings (ms) and memory (MB) on the machine named here. Report only; see docs/ci.md#performance.",
+  "machine": "Playwright 1.65.2 container on a 4-core Linux cloud machine; GitHub runners differ, so treat changes as signals",
+  "tolerance": 0.25,
+  "metrics": {
+    "server_start_ms": 4725,
+    "first_page_ready_ms": 909,
+    "route_inbox_ms": 486,
+    "route_calendar_ms": 457,
+    "route_knowledge_ms": 500,
+    "route_relationships_ms": 433,
+    "route_projects_ms": 432,
+    "route_extensions_ms": 603,
+    "route_today_ms": 377,
+    "route_settings_help_ms": 422,
+    "page_js_heap_mb": 32,
+    "app_process_rss_mb": 778
+  }
+}

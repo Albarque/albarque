@@ -16,3 +16,6 @@ test-results/
 /desktop/generated/
 
 /desktop/oauth-clients.json
+
+# Security scan reports (scripts/security-scan.mjs --sarif sarif)
+sarif/

@@ -1,0 +1,45 @@
+# Settings for actions/dependency-review-action on pull requests, also read
+# by scripts/check-licenses.mjs so the pull request check and the full
+# lockfile check use one list. See docs/security-scanning.md.
+
+# Block a pull request that adds a dependency with a known vulnerability of
+# this severity or worse. Lower severities are reported in the job summary.
+fail-on-severity: high
+# Runtime and development dependencies both run on contributors' machines
+# and in CI, so both are checked.
+fail-on-scopes:
+  - runtime
+  - development
+# Licenses that are compatible with distributing Albarque under
+# AGPL-3.0-only. A dependency whose license is not listed fails the check
+# until someone reviews it and either adds the license here or adds a
+# documented exception in scripts/check-licenses.mjs.
+allow-licenses:
+  - 0BSD
+  - AGPL-3.0-only
+  - AGPL-3.0-or-later
+  - Apache-2.0
+  - BlueOak-1.0.0
+  - BSD-2-Clause
+  - BSD-3-Clause
+  - CC-BY-4.0
+  - CC0-1.0
+  - GPL-3.0-only
+  - GPL-3.0-or-later
+  - ISC
+  - LGPL-2.1-or-later
+  - LGPL-3.0-only
+  - LGPL-3.0-or-later
+  - MIT
+  - MIT-0
+  - MPL-2.0
+  - OFL-1.1
+  - Python-2.0
+  - Unlicense
+  - WTFPL
+  - Zlib
+# A package whose license npm cannot read is reported, not silently allowed.
+license-check: true
+vulnerability-check: true
+# The job summary carries the results; no bot comment on the pull request.
+comment-summary-in-pr: never
