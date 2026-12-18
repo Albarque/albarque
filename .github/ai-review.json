@@ -1,0 +1,31 @@
+{
+  "$comment": "Rules for the label-routed AI review. See docs/ai-review.md. Globs: ** crosses folders, * does not.",
+  "trivial": [
+    "**/*.md",
+    "docs/**",
+    "LICENSE",
+    "third-party-notices/**"
+  ],
+  "highRisk": [
+    ".github/**",
+    "package.json",
+    "package-lock.json",
+    "next.config.mjs",
+    "src/middleware.ts",
+    "src/instrumentation.ts",
+    "src/app/api/**",
+    "src/lib/api/**",
+    "src/lib/auth.ts",
+    "**/*auth*",
+    "**/*oauth*",
+    "**/*credential*",
+    "**/*secret*",
+    "**/*crypto*",
+    "db/**",
+    "desktop/**",
+    "packages/**",
+    "scripts/**",
+    "SECURITY.md",
+    "docs/threat-model.md"
+  ]
+}
