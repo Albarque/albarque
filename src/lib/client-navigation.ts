@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { usePathname, useRouter } from "next/navigation";
 const CLIENT_NAVIGATION_EVENT = "albarque:client-navigation";
 const PRIMARY_WORKSPACE_PATHS = new Set([
   "/manager",
@@ -46,6 +47,37 @@ export function subscribeClientNavigation(listener: () => void) {
 }
 export function useClientPathname(frameworkPathname: string | null) {
   return useSyncExternalStore(subscribeClientNavigation, () => window.location.pathname, () => frameworkPathname);
+}
+export function hasClientNavigationPathMismatch(
+  frameworkPathname: string | null,
+  clientPathname: string | null
+) {
+  return frameworkPathname != null
+    && clientPathname != null
+    && frameworkPathname !== clientPathname;
+}
+/**
+ * Navigates to any app page. Primary workspace paths switch surfaces in place.
+ * Every other route (Settings, Extensions, …) needs the framework router: pushState
+ * alone would leave the last framework page on screen under the new URL.
+ */
+export function useAppNavigation() {
+  const router = useRouter();
+  const frameworkPathname = usePathname();
+  const pathname = useClientPathname(frameworkPathname);
+  return useCallback((href: string) => {
+    if (isPrimaryWorkspaceHref(href)) {
+      navigateClient(href);
+      return;
+    }
+    // After client-side surface switches the framework router still points at an
+    // older page, so a hard load is the only reliable way out.
+    if (hasClientNavigationPathMismatch(frameworkPathname, pathname)) {
+      window.location.assign(href);
+      return;
+    }
+    router.push(href as never);
+  }, [frameworkPathname, pathname, router]);
 }
 export function useClientSearchParams(frameworkSearchParams: { toString(): string }) {
   const frameworkSearch = frameworkSearchParams.toString();

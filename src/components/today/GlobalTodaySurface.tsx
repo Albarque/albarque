@@ -29,7 +29,7 @@ import { todayCalendarHref, type TodayCalendarEvent, type TodayProjectAttention 
 import type { ChatMessage, InboxMessageListItem, ReviewPacketSummary, WorkspaceTask } from "@/lib/types";
 import { RecurringPublicationLinks } from "../manager-workspace/RecurringPublicationLinks";
 import { recurringFindingHref } from "@/lib/recurring-run-link";
-import { navigateClient, useClientSearchParams } from "@/lib/client-navigation";
+import { navigateClient, useAppNavigation, useClientSearchParams } from "@/lib/client-navigation";
 import { patchTaskCommand } from "@/lib/workspace-mutations";
 import { localizedCopy } from "@/lib/preferences";
 import { useManagerWorkspace } from "../manager-workspace/ManagerWorkspaceProvider";
@@ -95,6 +95,7 @@ function HostedTodaySurface(props: { active?: boolean }) {
 }
 function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolean; aiReady: boolean }) {
   const productTransport = useProductTransport();
+  const navigateApp = useAppNavigation();
   const { approvalsApi } = useProductTransport();
   const { todayActions } = useProductTransport();
   const { workspaceOps } = useProductTransport();
@@ -690,7 +691,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
                   <h3>{l("Nothing needs immediate attention.", "暂时没有需要立即处理的事项。", "今すぐ対応が必要なことはありません。")}</h3>
                   {noMailbox && <>
                     <p>{l("Connect your mail and Today shows the messages that need you.", "连接邮箱后，“今天”会显示需要你处理的邮件。", "メールを接続すると、対応が必要なメールが「今日」に表示されます。")}</p>
-                    <Link className="om-button om-button-primary" href={"/settings/email" as Route} onClick={event => followClientLink(event, "/settings/email")}>{l("Connect your mail", "连接邮箱", "メールを接続")}</Link>
+                    <Link className="om-button om-button-primary" href={"/settings/email" as Route} onClick={event => followClientLink(event, "/settings/email", navigateApp)}>{l("Connect your mail", "连接邮箱", "メールを接続")}</Link>
                   </>}
                 </div>
               ) : undefined}
@@ -1066,10 +1067,10 @@ function TodayRow({
   }
   return <button type="button" className="om-today-row" onClick={onClick}>{content}</button>;
 }
-function followClientLink(event: ReactMouseEvent<HTMLAnchorElement>, href: string) {
+function followClientLink(event: ReactMouseEvent<HTMLAnchorElement>, href: string, navigate: (href: string) => void = navigateClient) {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  navigateClient(href);
+  navigate(href);
 }
 function proposalMeta(
   packet: ReviewPacketSummary,
