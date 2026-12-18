@@ -10,6 +10,10 @@ Include the affected edition, installed version or source revision, operating sy
 
 We may ask for more information to assess the report and will coordinate disclosure through the private reporting thread. If you have a disclosure deadline, include it in your report.
 
+## Secrets
+
+If you find a credential in this repository or its history, report it privately in the same way. Don't post it anywhere. Maintainers rotate exposed credentials first and then remove them; [security scanning](docs/security-scanning.md#when-gitleaks-finds-a-secret) describes how CI handles them.
+
 ## Versions
 
 We prioritize fixes for the [latest official desktop release](https://github.com/Albarque/albarque/releases/latest) and the current Albarque Open source on `main`. Reports about older versions are welcome. Include the exact version or commit where you observed the issue.

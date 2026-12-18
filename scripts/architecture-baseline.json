@@ -1,0 +1,68 @@
+{
+  "description": "Known boundary breaks and import cycles. Lower these as code is untangled; see docs/ci.md#architecture.",
+  "boundaries": [
+    "lib-imports-ui: src/lib/product-transport/http.ts -> src/components/today/today-source-loader.ts"
+  ],
+  "cycles": [
+    [
+      "src/components/manager-desk/chat-surface.tsx",
+      "src/components/manager-workspace/ApprovalInbox.tsx",
+      "src/components/manager-workspace/BriefingEmailPanel.tsx",
+      "src/components/manager-workspace/BriefingReport.tsx",
+      "src/components/manager-workspace/CalendarRouteSurface.tsx",
+      "src/components/manager-workspace/ChatEmailMessage.tsx",
+      "src/components/manager-workspace/ChatRouteSurface.tsx",
+      "src/components/manager-workspace/ContactProposalFields.tsx",
+      "src/components/manager-workspace/DraftProgress.tsx",
+      "src/components/manager-workspace/EmailPreviewLink.tsx",
+      "src/components/manager-workspace/EmailReader.tsx",
+      "src/components/manager-workspace/InboxRouteSurface.tsx",
+      "src/components/manager-workspace/LegacyReviewRedirect.tsx",
+      "src/components/manager-workspace/ManagerConversationSurface.tsx",
+      "src/components/manager-workspace/ManagerWorkspaceProvider.tsx",
+      "src/components/manager-workspace/NotesWorkspace.tsx",
+      "src/components/manager-workspace/UpdateCalendarAction.tsx",
+      "src/components/manager-workspace/UpdateCalendarComparison.tsx",
+      "src/components/manager-workspace/UpdateItemDetail.tsx",
+      "src/components/manager-workspace/UpdatesContextActions.tsx",
+      "src/components/manager-workspace/UpdatesHistoryView.tsx",
+      "src/components/manager-workspace/UpdatesMessageActions.tsx",
+      "src/components/manager-workspace/UpdatesMessageBody.tsx",
+      "src/components/manager-workspace/WorkspaceEmailSendProvider.tsx",
+      "src/components/manager-workspace/inbox/email-message-card.tsx",
+      "src/components/manager-workspace/inbox/mailbox-panel.tsx",
+      "src/components/manager-workspace/inbox/reply-presentation-editor.tsx",
+      "src/components/manager-workspace/primary-surface-loaders.ts",
+      "src/components/manager-workspace/route-surfaces.tsx",
+      "src/components/manager-workspace/use-shared-update-actions.ts",
+      "src/components/manager-workspace/work-calendar-surface.tsx",
+      "src/components/relationships/ContactUpdateHistory.tsx",
+      "src/components/relationships/RelationshipCardDetail.tsx",
+      "src/components/relationships/RelationshipInteractions.tsx",
+      "src/components/today/GlobalTodaySurface.tsx",
+      "src/components/today/RecordSuggestionAction.tsx",
+      "src/components/today/TodayComposeEmail.tsx",
+      "src/components/today/TodayItemConversation.tsx",
+      "src/components/today/today-projection-host.tsx",
+      "src/components/today/today-projection-provider.tsx"
+    ],
+    [
+      "src/lib/server/email-connectors.ts",
+      "src/lib/server/mail-accounts.ts"
+    ],
+    [
+      "src/lib/server/extensions/media.ts",
+      "src/lib/server/extensions/store.ts"
+    ],
+    [
+      "src/lib/server/independent-smtp.ts",
+      "src/lib/server/mail-adapters.ts",
+      "src/lib/server/mail-senders.ts"
+    ],
+    [
+      "src/lib/server/relationship-tag-approval.ts",
+      "src/lib/server/review-store.ts",
+      "src/lib/server/workspace-mutation-store.ts"
+    ]
+  ]
+}

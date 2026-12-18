@@ -1,0 +1,55 @@
+{
+  "description": "Known serious and critical axe-core results. Lower these as issues are fixed; see docs/ci.md#accessibility.",
+  "violations": {
+    "desktop /calendar aria-prohibited-attr": {
+      "nodes": 6,
+      "impact": "serious",
+      "help": "Elements must only use permitted ARIA attributes"
+    },
+    "desktop /calendar aria-required-children": {
+      "nodes": 6,
+      "impact": "critical",
+      "help": "Certain ARIA roles must contain particular children"
+    },
+    "desktop /calendar label-content-name-mismatch": {
+      "nodes": 4,
+      "impact": "serious",
+      "help": "Elements must have their visible text as part of their accessible name"
+    },
+    "desktop /extensions label-content-name-mismatch": {
+      "nodes": 4,
+      "impact": "serious",
+      "help": "Elements must have their visible text as part of their accessible name"
+    },
+    "desktop /inbox label-content-name-mismatch": {
+      "nodes": 5,
+      "impact": "serious",
+      "help": "Elements must have their visible text as part of their accessible name"
+    },
+    "desktop /knowledge label-content-name-mismatch": {
+      "nodes": 4,
+      "impact": "serious",
+      "help": "Elements must have their visible text as part of their accessible name"
+    },
+    "desktop /projects label-content-name-mismatch": {
+      "nodes": 4,
+      "impact": "serious",
+      "help": "Elements must have their visible text as part of their accessible name"
+    },
+    "desktop /relationships label-content-name-mismatch": {
+      "nodes": 4,
+      "impact": "serious",
+      "help": "Elements must have their visible text as part of their accessible name"
+    },
+    "desktop /settings/help label-content-name-mismatch": {
+      "nodes": 4,
+      "impact": "serious",
+      "help": "Elements must have their visible text as part of their accessible name"
+    },
+    "desktop /today label-content-name-mismatch": {
+      "nodes": 4,
+      "impact": "serious",
+      "help": "Elements must have their visible text as part of their accessible name"
+    }
+  }
+}

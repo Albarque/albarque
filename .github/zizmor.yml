@@ -1,0 +1,8 @@
+# zizmor settings, read by the workflow-lint job in security.yml.
+# Each change here is a reviewed decision; see docs/security-scanning.md.
+rules:
+  # Suggests GitHub's newer "$/" syntax for calling this repository's own
+  # reusable workflows. The "./" form is still supported, and the pinned
+  # actionlint validates it, so release-validation.yml keeps "./".
+  self-repository:
+    disable: true

@@ -1,0 +1,160 @@
+# Release validation: runs every check, builds the desktop app for each
+# supported platform, and produces checksums and SBOMs, so a maintainer can
+# decide whether a commit is ready to release. It never publishes, tags,
+# uploads to a release, or deploys anything.
+#
+# Only the owner starts it (Actions > Release validation > Run workflow);
+# see docs/maintenance/releases.md.
+name: Release validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      attest:
+        description: >-
+          Record build provenance attestations for the packages. For a public
+          repository this writes an entry to the public Sigstore transparency
+          log, so leave it off for a trial run.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  security:
+    name: Security
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  codeql:
+    name: CodeQL
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  e2e:
+    name: E2E
+    uses: ./.github/workflows/e2e.yml
+
+  compatibility:
+    name: Compatibility
+    uses: ./.github/workflows/compatibility.yml
+
+  performance:
+    name: Performance
+    uses: ./.github/workflows/performance.yml
+
+  package:
+    name: Package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      ALBARQUE_DATABASE: local
+      NODE_OPTIONS: --max-old-space-size=5120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No dependency or build cache here, so a release build cannot pick up
+      # anything a cache from another run left behind.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run desktop:build
+      - run: npm run desktop:package
+      - name: Write checksums and SBOMs
+        run: node scripts/release-artifacts.mjs
+      - name: Archive the unpacked app
+        id: archive
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          cd dist-desktop
+          for dir in *-unpacked; do
+            name="albarque-open-${version}-${dir%-unpacked}"
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              7z a -tzip -bd "release-files/${name}.zip" "$dir" > /dev/null
+            else
+              tar -czf "release-files/${name}.tar.gz" "$dir"
+            fi
+          done
+          cd release-files
+          # Each platform makes one kind of archive, so hash only that kind;
+          # an unmatched pattern would reach sha256sum as a missing file.
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=zip; else ext=tar.gz; fi
+          sha256sum -- *."$ext" > "SHA256SUMS-${RUNNER_OS}.txt"
+          cat "SHA256SUMS-${RUNNER_OS}.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files-${{ runner.os }}
+          path: dist-desktop/release-files/
+          retention-days: 14
+          if-no-files-found: error
+
+  attest:
+    name: Build provenance
+    needs: package
+    if: inputs.attest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-files-*
+          path: release-files
+          merge-multiple: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-files/*.zip
+            release-files/*.tar.gz
+
+  summary:
+    name: Release validation result
+    needs: [ci, security, codeql, e2e, compatibility, performance, package]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summarize
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          {
+            echo "### Release validation"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "$RESULTS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'
+            echo ""
+            echo "Nothing was published. Packages, checksums and SBOMs are in this run's artifacts."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if echo "$RESULTS" | jq -e 'to_entries | any(.value.result != "success")' > /dev/null; then
+            echo "::error::At least one check did not pass. Do not release this commit."
+            exit 1
+          fi

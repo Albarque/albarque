@@ -1,0 +1,65 @@
+# Browser checks of the compiled app beyond the smoke test in ci.yml:
+# accessibility (axe-core at desktop and phone widths, compared with a
+# baseline) and keyboard navigation. Runs on main, weekly, by hand, and on
+# pull requests that change the interface. See docs/ci.md#end-to-end-checks.
+name: E2E
+
+on:
+  pull_request:
+    paths:
+      - "src/app/**"
+      - "src/components/**"
+      - "messages/**"
+      - "public/**"
+      - "tests/desktop/**"
+      - "package-lock.json"
+      - ".github/workflows/e2e.yml"
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, Wednesday 05:07 in Tokyo.
+    - cron: "7 20 * * 2"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  ALBARQUE_DATABASE: local
+  ALBARQUE_TEMPORARY_SESSION: "1"
+  NODE_OPTIONS: --max-old-space-size=5120
+
+jobs:
+  browser:
+    name: Smoke, accessibility and keyboard checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run desktop:build
+      - name: Smoke test, accessibility and keyboard checks
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(command -v google-chrome)
+          npm run check:e2e
+      - name: Keep failure screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-diagnostics
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

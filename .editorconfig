@@ -13,3 +13,8 @@ trim_trailing_whitespace = false
 
 [*.{yml,yaml}]
 indent_size = 2
+
+# Applied migrations never change (see docs/ci.md#database-migrations). This
+# schema dump keeps the trailing spaces it was generated with.
+[db/migrations/0001_baseline.sql]
+trim_trailing_whitespace = false

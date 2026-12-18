@@ -18,18 +18,17 @@ updates:
     commit-message:
       prefix: "deps"
       prefix-development: "deps(dev)"
+    # Minor and patch updates come together in one pull request. A major
+    # update gets a pull request of its own, so it can be reviewed for
+    # breaking changes. Dependabot never merges anything; every pull request
+    # runs the same checks as any other.
     groups:
       npm-minor-and-patch:
         applies-to: version-updates
         update-types: [minor, patch]
-      npm-major:
-        applies-to: version-updates
-        dependency-type: production
-        update-types: [major]
-      npm-major-dev:
-        applies-to: version-updates
-        dependency-type: development
-        update-types: [major]
+      npm-security:
+        applies-to: security-updates
+        update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
@@ -43,10 +42,9 @@ updates:
     open-pull-requests-limit: 2
     commit-message:
       prefix: "ci"
+    # Actions are pinned to commit SHAs; Dependabot updates the SHA and the
+    # version comment together. Major updates get their own pull request.
     groups:
       actions-minor-and-patch:
         applies-to: version-updates
         update-types: [minor, patch]
-      actions-major:
-        applies-to: version-updates
-        update-types: [major]
