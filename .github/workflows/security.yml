@@ -1,0 +1,176 @@
+# Security scans: secrets (Gitleaks), code patterns (Semgrep), vulnerable
+# dependencies and misconfiguration (Trivy), new dependencies on pull
+# requests (dependency review) and the workflows themselves (actionlint and
+# zizmor). CodeQL has its own workflow. See docs/security-scanning.md.
+#
+# No job here uses a repository secret, so pull requests from forks get the
+# same scans with a read-only token.
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Daily, 04:23 in Tokyo, so new advisories are found without a push.
+    - cron: "23 19 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gitleaks:
+    name: Secrets (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Pull requests scan only their own commits; other runs scan all history.
+      # A found secret always fails, and its value is never printed.
+      - name: Scan for secrets
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            node scripts/security-scan.mjs gitleaks --mode pr --base "origin/$BASE_REF"
+          else
+            node scripts/security-scan.mjs gitleaks
+          fi
+
+  semgrep:
+    name: Code patterns (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test the Albarque rules
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src:ro" -w /src \
+            semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40 \
+            semgrep --metrics off --disable-version-check --test --config .semgrep/albarque.yaml .semgrep/albarque.tsx
+      # Pull requests report only findings their changes introduce. Findings
+      # fail the job once the SECURITY_SCANS_ENFORCE repository variable is
+      # "true" (see docs/security-scanning.md#turning-on-enforcement).
+      - name: Scan the code
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          ENFORCE: ${{ vars.SECURITY_SCANS_ENFORCE }}
+        run: |
+          args=(--sarif sarif)
+          if [ -n "$BASE_REF" ]; then args+=(--mode pr --base "origin/$BASE_REF"); fi
+          if [ "$ENFORCE" = "true" ]; then args+=(--enforce); fi
+          node scripts/security-scan.mjs semgrep "${args[@]}"
+      - name: Keep the SARIF report
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-semgrep
+          path: sarif/semgrep.sarif
+          retention-days: 7
+          if-no-files-found: ignore
+
+  trivy:
+    name: Dependencies and configuration (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pick the vulnerability database cache key
+        id: day
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: Restore the vulnerability database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/albarque-trivy
+          key: trivy-db-${{ steps.day.outputs.day }}
+          restore-keys: trivy-db-
+      - name: Scan dependencies and configuration
+        env:
+          ENFORCE: ${{ vars.SECURITY_SCANS_ENFORCE }}
+        run: |
+          args=(--sarif sarif)
+          if [ "$ENFORCE" = "true" ]; then args+=(--enforce); fi
+          node scripts/security-scan.mjs trivy "${args[@]}"
+      - name: Keep the SARIF report
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-trivy
+          path: sarif/trivy.sarif
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Only this job can write to code scanning, and it never runs on pull
+  # requests or checks out code.
+  upload-sarif:
+    name: Publish results to code scanning
+    needs: [semgrep, trivy]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [semgrep, trivy]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: download
+        continue-on-error: true
+        with:
+          name: sarif-${{ matrix.tool }}
+          path: sarif
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: steps.download.outcome == 'success'
+        with:
+          sarif_file: sarif/${{ matrix.tool }}.sarif
+          category: ${{ matrix.tool }}
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Blocks a pull request that adds a dependency with a high or critical
+      # vulnerability, or with a license not on the allow list.
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          config-file: ./.github/dependency-review-config.yml
+
+  workflow-lint:
+    name: Workflow lint (actionlint and zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check workflow syntax and expressions (actionlint)
+        run: |
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+      - name: Check workflow security (zizmor)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor/bin/pip" install --quiet --require-hashes --only-binary :all: -r .github/workflow-lint-requirements.txt
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --offline --format github .github/workflows

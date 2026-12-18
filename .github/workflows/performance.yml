@@ -1,0 +1,68 @@
+# Performance report: browser bundle size, app server start time, route
+# load times and memory, compared with the baselines in
+# scripts/bundle-size-baseline.json and tests/desktop/performance-baseline.json.
+# Report only: results go to the job summary and slowdowns show as
+# warnings, because shared runners vary too much for a hard limit.
+# See docs/ci.md#performance.
+name: Performance
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "desktop/**"
+      - "package-lock.json"
+      - "next.config.mjs"
+      - "tests/desktop/**"
+      - ".github/workflows/performance.yml"
+  schedule:
+    # Weekly, Friday 05:29 in Tokyo.
+    - cron: "29 20 * * 4"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  ALBARQUE_DATABASE: local
+  ALBARQUE_TEMPORARY_SESSION: "1"
+  NODE_OPTIONS: --max-old-space-size=5120
+
+jobs:
+  report:
+    name: Bundle size, start time and memory
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run desktop:build
+      - run: node scripts/report-bundle-size.mjs
+      - name: Measure start time, route loads and memory
+        env:
+          # Three cold starts on a pull request, five on the weekly run.
+          ALBARQUE_PERF_RUNS: ${{ github.event_name == 'pull_request' && '3' || '5' }}
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(command -v google-chrome)
+          npm run check:performance
+      - name: Keep the measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance
+          path: test-results/
+          retention-days: 14
+          if-no-files-found: ignore

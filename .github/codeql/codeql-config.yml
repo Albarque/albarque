@@ -1,0 +1,12 @@
+# CodeQL advanced setup for .github/workflows/codeql.yml.
+# security-extended adds more security queries than the default suite,
+# with a few more false positives; quality queries are left to ESLint.
+name: Albarque CodeQL config
+queries:
+  - uses: security-extended
+paths-ignore:
+  # Semgrep rule fixtures contain deliberately unsafe code.
+  - .semgrep
+  - node_modules
+  - .next
+  - dist-desktop

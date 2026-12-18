@@ -1,0 +1,20 @@
+# Paths Semgrep skips. Keep this list short: every entry hides code from
+# security review. See docs/security-scanning.md#semgrep.
+#
+# Dependencies, build output and generated files.
+node_modules/
+.next/
+dist/
+dist-desktop/
+out/
+coverage/
+desktop/generated/
+*.min.js
+*.d.ts
+*.d.mts
+# Test code and the rule fixtures (they contain deliberate bad patterns).
+# Tests use synthetic data and never ship in the desktop build.
+*.test.ts
+*.test.tsx
+*.test.mjs
+.semgrep/

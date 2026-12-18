@@ -1,51 +1,11 @@
 // Isolated smoke test of the compiled local app. Never open a real profile.
+// The shared setup in harness.mjs saves a screenshot and trace on failure.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
 import { expect } from "@playwright/test";
-import { startServer, stopServer } from "../../desktop/app-server.mjs";
-import { chooseAppPort, LAUNCH_HEADER } from "../../desktop/shell.mjs";
+import { openWorkspace, ROUTES, withApp } from "./harness.mjs";
 
-const appDir = fileURLToPath(new URL("../../", import.meta.url));
-const dataDir = await mkdtemp(path.join(os.tmpdir(), "albarque-web-test-"));
-const secret = randomBytes(32).toString("base64url");
-const port = await chooseAppPort(dataDir);
-const origin = "http://localhost:" + port;
-const originalFetch = globalThis.fetch;
-process.env.NEXT_PUBLIC_APP_BUILD_ID = "manual-test";
-process.env.ALBARQUE_BACKGROUND = "off";
-process.env.NEXT_TELEMETRY_DISABLED = "1";
-globalThis.fetch = async (input, init) => {
-  const url = new URL(input instanceof Request ? input.url : input);
-  if (url.origin === origin) return originalFetch(input, init);
-  return new Response(null, { status: 503 });
-};
-let browser;
-try {
-  await startServer({ port, secret, encryptionKey: randomBytes(32).toString("base64"),
-    dev: false, appDir, dataDir, temporarySession: true });
-  browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: "en-US", serviceWorkers: "block" });
-  await page.route("**/*", route => {
-    if (new URL(route.request().url()).origin !== origin) return route.abort();
-    return route.continue({ headers: { ...route.request().headers(), [LAUNCH_HEADER]: secret } });
-  });
-  const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
-  const failures = new Set();
-  page.on("response", response => {
-    const url = new URL(response.url());
-    if (response.status() >= 400 && url.pathname.startsWith("/api/")) failures.add(response.status()+" "+url.pathname);
-  });
-  await page.goto(origin + "/inbox");
-  const open = page.getByRole("button", {name: "Open workspace"});
-  await expect(open).toBeVisible({timeout: 30000});
-  await open.click();
-  await expect(open).toBeHidden({timeout: 20000});
+await withApp("desktop-smoke", async ({ page, origin, errors, failures }) => {
+  await openWorkspace(page, origin, expect);
   await page.evaluate(async () => {
     for (const mutation of [
       { kind: "create_note", title: "Seminar checklist", folderPath: "Notes", noteType: "user", bodyMd: "Carry spare pens." },
@@ -57,7 +17,7 @@ try {
       if (!response.ok) throw new Error("Fixture creation failed: " + mutation.kind);
     }
   });
-  for(const route of ["inbox","calendar","knowledge","relationships","projects","extensions","today","settings/help"]){
+  for (const route of ROUTES) {
     await page.goto(origin + "/" + route);
     await page.waitForTimeout(1500);
     assert.ok(new URL(page.url()).pathname.endsWith("/"+route));
@@ -92,13 +52,4 @@ try {
   await expect(page).toHaveURL(/\/today$/);
   assert.deepEqual([...failures], []);
   assert.deepEqual(errors, []);
-} catch (error) {
-  // Next installs process-level error listeners. Explicitly fail the command.
-  console.error(error);
-  process.exitCode = 1;
-} finally {
-  await browser?.close();
-  await stopServer();
-  globalThis.fetch = originalFetch;
-  await rm(dataDir, { recursive: true, force: true });
-}
+});

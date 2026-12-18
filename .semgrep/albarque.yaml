@@ -1,0 +1,152 @@
+# Albarque-specific Semgrep rules.
+#
+# These complement the community rule packs that the Semgrep workflow loads
+# (see docs/security-scanning.md). Each rule targets a control that the
+# threat model (docs/threat-model.md) relies on. When a match is intentional,
+# keep it and add `// nosemgrep: <rule-id>` with a short reason on the line
+# above, so reviewers can see why it is safe.
+#
+# Test fixtures live in .semgrep/albarque.tsx. Run `semgrep --test --config .semgrep/albarque.yaml .semgrep/albarque.tsx`
+# after changing a rule.
+rules:
+  - id: albarque-api-route-without-route-auth
+    message: >-
+      This API route handler is not wrapped in withRouteAuth. Wrap it, or
+      check the caller explicitly (for example with requireAuthenticatedUser)
+      and add a nosemgrep comment that says how the route is protected.
+    severity: ERROR
+    languages: [typescript]
+    paths:
+      include:
+        - /src/app/api/**/route.ts
+        - /src/app/api/**/route.tsx
+    metadata:
+      category: security
+      cwe: ["CWE-862: Missing Authorization"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: export async function $METHOD(...) { ... }
+          - pattern: export function $METHOD(...) { ... }
+          - patterns:
+              - pattern: export const $METHOD = $HANDLER;
+              - pattern-not: export const $METHOD = withRouteAuth(...);
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$
+
+  - id: albarque-electron-open-external-unchecked
+    message: >-
+      shell.openExternal hands the URL to the operating system. Check that the
+      URL uses an allowed scheme (https: or mailto:) before calling it, and
+      add a nosemgrep comment pointing at that check.
+    severity: WARNING
+    languages: [javascript, typescript]
+    metadata:
+      category: security
+      cwe: ["CWE-939: Improper Authorization in Handler for Custom URL Scheme"]
+      confidence: LOW
+    pattern: shell.openExternal(...)
+
+  - id: albarque-electron-insecure-web-preferences
+    message: >-
+      This Electron webPreferences setting weakens renderer isolation. Keep
+      sandbox and contextIsolation on, nodeIntegration and insecure content
+      off, and webSecurity on.
+    severity: ERROR
+    languages: [javascript, typescript]
+    metadata:
+      category: security
+      cwe: ["CWE-693: Protection Mechanism Failure"]
+      references:
+        - https://www.electronjs.org/docs/latest/tutorial/security
+      confidence: HIGH
+    pattern-either:
+      - pattern: "{..., nodeIntegration: true, ...}"
+      - pattern: "{..., nodeIntegrationInWorker: true, ...}"
+      - pattern: "{..., nodeIntegrationInSubFrames: true, ...}"
+      - pattern: "{..., contextIsolation: false, ...}"
+      - pattern: "{..., sandbox: false, ...}"
+      - pattern: "{..., webSecurity: false, ...}"
+      - pattern: "{..., allowRunningInsecureContent: true, ...}"
+      - pattern: "{..., experimentalFeatures: true, ...}"
+      - pattern: "{..., enableBlinkFeatures: $X, ...}"
+
+  - id: albarque-sql-built-from-template
+    message: >-
+      SQL text is built from a template literal with interpolated values.
+      Pass values as bound parameters ($1, $2, ...) instead. If the value is
+      an identifier from a fixed allow-list, add a nosemgrep comment that
+      names the allow-list.
+    severity: ERROR
+    languages: [javascript, typescript]
+    metadata:
+      category: security
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: $DB.exec(`...${$X}...`, ...)
+          - pattern: $DB.query(`...${$X}...`, ...)
+          - pattern: $DB.sql(`...${$X}...`, ...)
+      - metavariable-regex:
+          metavariable: $DB
+          regex: (?i)^(pg|db|tx|client|pool|database|conn|connection|sql)$
+
+  - id: albarque-unsanitised-html
+    message: >-
+      HTML is rendered with dangerouslySetInnerHTML without a visible
+      sanitizer call. Pass it through the email HTML sanitizer (or another
+      sanitize* helper) first, or add a nosemgrep comment that says where it
+      was sanitized.
+    severity: WARNING
+    languages: [typescript]
+    metadata:
+      category: security
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: LOW
+    patterns:
+      - pattern: "<$EL dangerouslySetInnerHTML={{__html: $HTML}} />"
+      - pattern-not: "<$EL dangerouslySetInnerHTML={{__html: $SANITIZE(...)}} />"
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: "..."}} />'
+
+  - id: albarque-secret-in-public-env
+    message: >-
+      Variables prefixed NEXT_PUBLIC_ are inlined into the browser bundle.
+      Never put a service-role key, secret, password or private token in one.
+    severity: ERROR
+    languages: [javascript, typescript]
+    metadata:
+      category: security
+      cwe: ["CWE-200: Exposure of Sensitive Information to an Unauthorized Actor"]
+      confidence: HIGH
+    patterns:
+      - pattern: process.env.$NAME
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^NEXT_PUBLIC_.*(SERVICE_ROLE|SECRET|PASSWORD|PRIVATE|_TOKEN).*$
+
+  - id: albarque-server-module-in-client-component
+    message: >-
+      A client component imports a server-only module. Code and constants
+      under @/lib/server can reach the browser bundle this way. Call an API
+      route instead.
+    severity: ERROR
+    languages: [typescript]
+    metadata:
+      category: security
+      cwe: ["CWE-200: Exposure of Sensitive Information to an Unauthorized Actor"]
+      confidence: MEDIUM
+    patterns:
+      - pattern-inside: |
+          "use client";
+          ...
+      - pattern: import "$MOD";
+      # Type-only imports are erased at build time.
+      - pattern-not-regex: ^import\s+type\s
+      - metavariable-regex:
+          metavariable: $MOD
+          regex: ^(@/lib/server\b|\.\.?/.*\blib/server/)

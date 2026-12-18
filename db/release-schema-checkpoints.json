@@ -1,0 +1,6 @@
+{
+  "description": "Last migration shipped in each release. The migration integration test upgrades a database from each checkpoint to the current schema. Add an entry when you cut a release (see docs/maintenance/releases.md).",
+  "releases": {
+    "0.2.1": "0066_desktop_discovery.sql"
+  }
+}

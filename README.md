@@ -23,12 +23,11 @@ Mail providers require separate configuration. Google uses `GOOGLE_CLIENT_ID` an
 ## Verify changes
 
 ```sh
-npm run check:feature-registry
-npx tsc --noEmit
-npm test -- --maxWorkers=2
+npm run check
+npm run check:integration
 ```
 
-After building, run `node tests/desktop/manual.mjs` with Playwright Chromium installed or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a compatible browser. This exercises the compiled app server with a temporary database and browser. It does not package an installer or test real mail accounts.
+After building, run `npm run check:e2e` with Playwright Chromium installed or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a compatible browser. This exercises the compiled app server with a temporary database and browser, including accessibility and keyboard checks. It does not package an installer or test real mail accounts. [Continuous integration](docs/ci.md) lists every check and its npm script.
 
 Read the [contribution guide](CONTRIBUTING.md), [security policy](SECURITY.md) and [threat model](docs/threat-model.md).
 
