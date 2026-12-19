@@ -9,6 +9,8 @@ type ActionMenuItem = {
   key: string;
   label: string;
   onSelect: () => void;
+  /** Renders a real link, so middle-click and Cmd/Ctrl-click open it in a new tab; a plain click runs onSelect. */
+  href?: string;
   restoreFocusOnSelect?: boolean;
   title?: string;
 };
@@ -138,8 +140,8 @@ export function ActionMenu({
       const focusTimer = window.setTimeout(
         () =>
           sheetRef.current
-            ?.querySelector<HTMLButtonElement>(
-              ".om-mobile-email-action-sheet-list button:not([disabled])",
+            ?.querySelector<HTMLElement>(
+              ".om-mobile-email-action-sheet-list :is(button:not([disabled]), a[href])",
             )
             ?.focus(),
         0,
@@ -181,6 +183,26 @@ export function ActionMenu({
   if (itemCount === 0) return null;
 
   function renderItem(item: ActionMenuItem) {
+    if (item.href) {
+      return (
+        <a
+          key={item.key}
+          href={item.href}
+          className={item.className}
+          role="menuitem"
+          title={item.title}
+          aria-label={item.ariaLabel}
+          onClick={event => {
+            closeMenu(item.restoreFocusOnSelect ?? false);
+            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            item.onSelect();
+          }}
+        >
+          {item.label}
+        </a>
+      );
+    }
     return (
       <button
         key={item.key}

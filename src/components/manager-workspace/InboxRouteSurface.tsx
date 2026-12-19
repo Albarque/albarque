@@ -1890,6 +1890,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     />
   ) : null;
 
+  const mailingListsHref = "/inbox/mailing-lists?" + new URLSearchParams(mailingListNavigation(searchParams, mailAccountFilter));
   const inboxActions = (
     <>
       <MailAccountPicker
@@ -1953,13 +1954,16 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
             key: "mailing-lists",
             label: mailingListLabel,
             className: "om-button om-button-secondary om-email-card-action",
-            onSelect: () => navigateClient("/inbox/mailing-lists?" + new URLSearchParams(mailingListNavigation(searchParams, mailAccountFilter))),
+            href: mailingListsHref,
+            onSelect: () => navigateClient(mailingListsHref),
           },
           ...(shortcutsEnabled ? [{
             key: "shortcuts",
             label: tShortcuts("open"),
             className: "om-button om-button-secondary om-email-card-action",
             onSelect: () => setShortcutHelpOpen(true),
+            // The dialog hands focus back to the button that was focused when it opened.
+            restoreFocusOnSelect: true,
           }] : []),
         ]}
       />
