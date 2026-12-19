@@ -1,24 +1,9 @@
 # Browser checks of the compiled app beyond the smoke test in ci.yml:
 # accessibility (axe-core at desktop and phone widths, compared with a
-# baseline) and keyboard navigation. Runs on main, weekly, by hand, and on
-# pull requests that change the interface. See docs/ci.md#end-to-end-checks.
+# baseline) and keyboard navigation. See docs/ci.md#end-to-end-checks.
 name: E2E
 
 on:
-  pull_request:
-    paths:
-      - "src/app/**"
-      - "src/components/**"
-      - "messages/**"
-      - "public/**"
-      - "tests/desktop/**"
-      - "package-lock.json"
-      - ".github/workflows/e2e.yml"
-  push:
-    branches: [main]
-  schedule:
-    # Weekly, Wednesday 05:07 in Tokyo.
-    - cron: "7 20 * * 2"
   workflow_dispatch:
   workflow_call:
 
@@ -26,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"

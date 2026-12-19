@@ -7,16 +7,7 @@
 name: Performance
 
 on:
-  pull_request:
-    paths:
-      - "src/**"
-      - "desktop/**"
-      - "package-lock.json"
-      - "next.config.mjs"
-      - "tests/desktop/**"
-      - ".github/workflows/performance.yml"
   schedule:
-    # Weekly, Friday 05:29 in Tokyo.
     - cron: "29 20 * * 4"
   workflow_dispatch:
   workflow_call:
@@ -25,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: performance-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: performance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
@@ -52,8 +43,7 @@ jobs:
       - run: node scripts/report-bundle-size.mjs
       - name: Measure start time, route loads and memory
         env:
-          # Three cold starts on a pull request, five on the weekly run.
-          ALBARQUE_PERF_RUNS: ${{ github.event_name == 'pull_request' && '3' || '5' }}
+          ALBARQUE_PERF_RUNS: "5"
         run: |
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
           PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(command -v google-chrome)

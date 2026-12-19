@@ -1,6 +1,6 @@
 # Continuous integration
 
-Every pull request and every push to `main` runs the same checks in GitHub Actions. Every check also runs locally with an npm script, so you can reproduce a failure before pushing. Security scanning is described in [security scanning](security-scanning.md).
+Pull requests run checks selected from the diff. Full regression runs nightly and before releases. The npm scripts below let you reproduce failures locally. Security scanning is described in [security scanning](security-scanning.md).
 
 ## Run the checks locally
 
@@ -25,7 +25,7 @@ Use Node.js 22.22.2 or later and run `npm ci` first. Tests that open the local d
 | `npm run check:a11y` | Accessibility and keyboard checks of the compiled app |
 | `npm run check:e2e` | The smoke test, then the accessibility checks |
 | `npm run check:performance` | Start time, route load times and memory (report only) |
-| `npm run check:all` | Everything above that a pull request runs |
+| `npm run check:all` | Local quality, tests, security, build and E2E checks |
 | `npm run check:release` | `check:all`, then the unpacked package, checksums and SBOMs |
 
 The browser checks use Playwright Chromium. Run `npx playwright install chromium`, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a Chrome or Chromium binary, or `PLAYWRIGHT_CHROMIUM_CHANNEL=chrome` to use an installed Chrome. Each run uses a new temporary profile, and the browser can only reach the local app.
@@ -34,19 +34,22 @@ The browser checks use Playwright Chromium. Run `npx playwright install chromium
 
 | Workflow | Runs on | Jobs |
 | --- | --- | --- |
-| [CI](../.github/workflows/ci.yml) | Pull requests, `main`, weekly, by hand | Lint, format, types and structure. Unit and integration tests. Desktop build and smoke test |
-| [Security](../.github/workflows/security.yml) | Pull requests, `main`, daily, by hand | Gitleaks, Semgrep, Trivy, dependency review (pull requests), workflow lint |
-| [CodeQL](../.github/workflows/codeql.yml) | Pull requests, `main`, weekly, by hand | CodeQL for JavaScript and TypeScript, and for the workflows |
-| [E2E](../.github/workflows/e2e.yml) | Interface changes, `main`, weekly, by hand | Smoke test, accessibility and keyboard checks |
-| [Compatibility](../.github/workflows/compatibility.yml) | Desktop, build and dependency changes, `main`, weekly, by hand | Windows build, tests and smoke test. Node.js 22 on Linux |
-| [Performance](../.github/workflows/performance.yml) | Source changes, weekly, by hand | Bundle size, start time, route load times and memory (report only) |
+| [CI](../.github/workflows/ci.yml) | Pull requests, `main`, nightly, release, by hand | Scoped quality, tests and Gitleaks on PRs and `main`. PRs also run other applicable security checks and compiled browser smoke and desktop-width accessibility checks when desktop or UI inputs change. Nightly, release and manual CI run full tests with coverage, build and package. |
+| [Nightly regression](../.github/workflows/nightly.yml) | Daily at 04:53 Tokyo, by hand | Full CI, Security, CodeQL, browser E2E and Windows/Node 22 compatibility on the same commit |
+| [Security](../.github/workflows/security.yml) | Called by CI, nightly and release, by hand | Gitleaks, Semgrep, Trivy, dependency review on relevant PRs, workflow lint |
+| [CodeQL](../.github/workflows/codeql.yml) | Nightly and release, by hand | JavaScript and TypeScript, and GitHub Actions |
+| [E2E](../.github/workflows/e2e.yml) | Nightly and release, by hand | Smoke, accessibility and keyboard checks |
+| [Compatibility](../.github/workflows/compatibility.yml) | Nightly and release, by hand | Windows build, tests and smoke test. Node.js 22 on Linux |
+| [Performance](../.github/workflows/performance.yml) | Weekly and release, by hand | Bundle size, start time, route load times and memory |
 | [Scorecard](../.github/workflows/scorecard.yml) | `main`, weekly, by hand | OpenSSF Scorecard |
-| [Release validation](../.github/workflows/release-validation.yml) | By hand, by the owner only | All of the above, packages for Windows and Linux, checksums, SBOMs, optional provenance |
-| [Claude Code](../.github/workflows/claude.yml) | `@claude` mentions | Assistant replies. Unchanged apart from pinned actions |
+| [Release validation](../.github/workflows/release-validation.yml) | By hand, by the owner only | Full validation on the selected ref, with enforced Semgrep and Trivy, Windows and Linux packages, checksums, SBOMs and optional provenance |
+| [Claude Code](../.github/workflows/claude.yml) | `@claude` mentions | Assistant replies |
 
-Pull requests from forks run every check except publishing results to code scanning. No workflow passes a repository secret to code from a pull request, and no workflow uses `pull_request_target`.
+Docs-only PRs run Gitleaks, plus registry validation for changes under `docs/feature-registry`. Code PRs run lint, types, and affected unit tests. Shared inputs, dependency changes and deletions fall back to the full unit suite without coverage. Migrations, desktop code, server and API changes run integration tests. Workflow changes run actionlint and zizmor. If Git cannot resolve the comparison base, CI selects all applicable checks.
 
-Workflows cancel an older run of the same pull request when you push again, have time limits, and cache npm downloads. Release validation uses no cache. Failure screenshots and traces of browser checks are kept as run artifacts for 7 days. They contain only fixture data.
+Fork PRs use GitHub-hosted runners with read-only tokens. Security reports are uploaded to code scanning by a separate job in nightly and release validation. PR runs cancel superseded heads and cache npm downloads. Release packages use a clean dependency install without an Actions cache. Browser failure artifacts contain fixture data and expire after seven days.
+
+For the pilot, compare **Fast PR checks** on the final PR head with the full nightly result on `main`. Track queue time and elapsed time to green separately. The target is 3–10 minutes for routine PRs. Use GitHub Actions failure notifications for Nightly regression and use the run link when tracking a recurring failure.
 
 ## Test coverage
 
@@ -71,7 +74,7 @@ It also finds import cycles. Problems that existed when the check was added are 
 
 ## End-to-end checks
 
-The smoke test opens the compiled app's main routes with fixture data and fails on page errors or failing API calls. The accessibility check runs [axe-core](https://github.com/dequelabs/axe-core) on the same routes at desktop and phone widths and checks that the keyboard moves focus through visible controls. Serious and critical axe results that existed when the check was added are recorded in [accessibility-baseline.json](../tests/desktop/accessibility-baseline.json). A new result, or more elements with a known one, fails the check. After fixing issues, run `npm run check:a11y -- --update-baseline` and commit the smaller baseline.
+The smoke test opens the compiled app's main routes with fixture data and fails on page errors or failing API calls. The PR accessibility pass covers desktop width and keyboard navigation. Nightly and release E2E cover both widths. The accessibility check runs [axe-core](https://github.com/dequelabs/axe-core) on the same routes at desktop and phone widths and checks that the keyboard moves focus through visible controls. Serious and critical axe results that existed when the check was added are recorded in [accessibility-baseline.json](../tests/desktop/accessibility-baseline.json). A new result, or more elements with a known one, fails the check. After fixing issues, run `npm run check:a11y -- --update-baseline` and commit the smaller baseline.
 
 These checks do not connect real mail accounts or test the Electron window itself.
 
@@ -85,17 +88,4 @@ The performance workflow reports the browser bundle size, how long the app serve
 
 ## Recommended required checks
 
-Make these required in branch protection for `main` once they have passed on a few pull requests. Each runs on every pull request, so a required check never waits forever:
-
-- `CI / Lint, format, types and structure`
-- `CI / Unit and integration tests`
-- `CI / Desktop build and smoke test`
-- `Security / Secrets (Gitleaks)`
-- `Security / Code patterns (Semgrep)`
-- `Security / Dependencies and configuration (Trivy)`
-- `Security / Dependency review`
-- `Security / Workflow lint (actionlint and zizmor)`
-- `CodeQL / Analyze (javascript-typescript)`
-- `CodeQL / Analyze (actions)`
-
-E2E, Compatibility and Performance run only when relevant files change, so they should not be required. Look at their results on pull requests that trigger them.
+During the pilot, keep the current branch settings. Review **Fast PR checks** on the final PR head. It fails if a selected job fails, is cancelled or is unexpectedly skipped. Validate docs-only, dependency, migration, workflow and fork PRs before proposing it as a required check. A workflow trigger filtered by path is unsuitable for a check that must report on every PR.
