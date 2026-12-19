@@ -37,11 +37,11 @@ export function globToRegExp(glob) {
 }
 export const matchesAny = (path, globs) => globs.some((g) => globToRegExp(g).test(path));
 
-// Manual runs (workflow_dispatch) pass `auto`, `claude`, `codex` or `both`.
+// Manual workflow runs either follow the labels or request Claude explicitly.
 export function parseCommand(value) {
   const who = String(value || '').trim().toLowerCase();
-  if (!['auto', 'claude', 'codex', 'both'].includes(who)) return null;
-  return { reviewers: who === 'both' ? ['claude', 'codex'] : who === 'auto' ? [] : [who] };
+  if (who !== 'auto' && who !== 'claude') return null;
+  return { reviewers: who === 'auto' ? [] : ['claude'] };
 }
 
 export function readMarkers(body) {
@@ -127,6 +127,15 @@ export function decide({ labels, files, config, done = [], headSha, command = nu
   return result(fresh, { status, risk, trivial });
 }
 
+export function decideClaude(input) {
+  const decision = decide(input);
+  return {
+    ...decision,
+    reviewers: decision.reviewers.filter((reviewer) => reviewer === 'claude'),
+    directCodexRequest: decision.reviewers.includes('codex'),
+  };
+}
+
 export function renderStatus({ headSha, decision, previous = [] }) {
   const names = { claude: 'Claude', codex: 'Codex' };
   const lines = [
@@ -137,6 +146,7 @@ export function renderStatus({ headSha, decision, previous = [] }) {
       ? `Requested: ${decision.reviewers.map((r) => names[r]).join(' and ')}.`
       : 'Requested: none.',
     '',
+    ...(decision.directCodexRequest ? ['- The author or a maintainer can request the Codex review directly.'] : []),
     ...decision.reasons.map((r) => `- ${r}`),
     ...decision.conflicts.map((r) => `- **Conflict:** ${r}`),
     ...decision.warnings.map((r) => `- Note: ${r}`),
@@ -181,7 +191,7 @@ export async function main(env = process.env) {
   const repo = env.REPO;
   const pr = Number(env.PR_NUMBER);
   const config = JSON.parse(readFileSync(env.AI_REVIEW_CONFIG || '.github/ai-review.json', 'utf8'));
-  const none = (why) => { console.log(`No action: ${why}`); output('claude', 'false'); output('codex', 'false'); output('pr_number', pr); };
+  const none = (why) => { console.log(`No action: ${why}`); output('claude', 'false'); output('pr_number', pr); };
 
   if (!env.GH_TOKEN) throw new Error('GH_TOKEN is required');
   const pull = await api(`/repos/${repo}/pulls/${pr}`);
@@ -204,11 +214,12 @@ export async function main(env = process.env) {
     pages(`/repos/${repo}/issues/${pr}/comments`),
   ]);
   const sticky = comments.find((c) => c.user?.login === 'github-actions[bot]' && c.body?.startsWith(STATUS_MARKER));
-  const decision = decide({
+  const done = readMarkers(sticky?.body).filter((marker) => marker.startsWith('claude:'));
+  const decision = decideClaude({
     labels: pull.labels.map((l) => l.name),
     files: files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)),
     config,
-    done: readMarkers(sticky?.body),
+    done,
     headSha,
     command,
   });
@@ -216,18 +227,13 @@ export async function main(env = process.env) {
 
   const quiet = decision.status === 'unlabeled' && (pull.user.type === 'Bot' || env.EVENT_ACTION === 'opened' && /\[bot\]$/.test(pull.user.login));
   if (env.AI_REVIEW_DRY_RUN !== '1') {
-    if (decision.reviewers.includes('codex')) {
-      // The Codex GitHub integration starts a review when it sees this comment.
-      await api(`/repos/${repo}/issues/${pr}/comments`, { method: 'POST', body: { body: '@codex review' } });
-    }
     if (!quiet && decision.status !== 'duplicate') {
-      const body = renderStatus({ headSha, decision, previous: readMarkers(sticky?.body) });
+      const body = renderStatus({ headSha, decision, previous: done });
       if (sticky) await api(`/repos/${repo}/issues/comments/${sticky.id}`, { method: 'PATCH', body: { body } });
       else await api(`/repos/${repo}/issues/${pr}/comments`, { method: 'POST', body: { body } });
     }
   }
   output('claude', String(decision.reviewers.includes('claude')));
-  output('codex', 'false'); // the Codex request is posted above; no job needed
   output('head_sha', headSha);
   output('pr_number', pr);
 }

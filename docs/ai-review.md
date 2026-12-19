@@ -24,19 +24,19 @@ First match wins.
 6. `author:codex`: Claude reviews. `author:claude`: Codex reviews.
 7. No label at all: nothing runs. A status comment asks for one (not for bot PRs such as Dependabot).
 
-## When it runs
+## When reviews start
 
-The workflow `.github/workflows/ai-review.yml` runs routing when a non-draft, same-repository PR is **opened**, **reopened**, marked **ready for review**, or when an `author:*`, `review:*` or `risk:high` label is **added**. Any other label is ignored by the gate before a runner starts.
+The workflow `.github/workflows/ai-review.yml` routes Claude when a non-draft, same-repository PR is **opened**, **reopened**, marked **ready for review**, or when an `author:*`, `review:*` or `risk:high` label is **added**. Any other label is ignored by the gate before a runner starts.
 
 - **Drafts are never reviewed.** Mark the PR ready, or add a label after that, to start routing.
 - **Pushes do not start reviews.** A push (or converting to draft) only cancels an in-progress Claude review of the older commit.
-- **No duplicate reviews of a commit.** The status comment records each `reviewer:commit` it requested. Adding `risk:high` later only starts the reviewer that has not yet run.
+- **Claude deduplication.** The status comment records the commit for each Claude request. Apply the same per-commit check before posting a direct Codex request.
 - **Forks are never reviewed**, and the review workflow never runs fork code.
 - Routing runs one at a time per PR, so several labels applied together produce one decision.
 
-## Follow-up reviews and manual override
+## Follow-up Claude reviews
 
-Anyone with write access can start a manual run for a non-draft, same-repository PR, from the Actions tab (**AI review**, **Run workflow**) or with the CLI:
+Anyone with write access can start a manual Claude run for a non-draft, same-repository PR, from the Actions tab (**AI review**, **Run workflow**) or with the CLI:
 
 ```sh
 gh workflow run ai-review.yml -f pr_number=123 -f reviewers=claude
@@ -44,26 +44,26 @@ gh workflow run ai-review.yml -f pr_number=123 -f reviewers=claude
 
 | `reviewers` | Effect |
 | --- | --- |
-| `auto` | Route again from the labels (ignores the documentation-only skip). |
-| `claude`, `codex`, `both` | Run exactly those reviewers on the current commit, whatever the labels say. |
+| `auto` | Route Claude again from the labels (ignores the documentation-only skip). |
+| `claude` | Run Claude on the current commit, whatever the labels say. |
 
 A manual run is an explicit request, so it is not de-duplicated. It is a `workflow_dispatch` run, not a comment command, so people without write access cannot start it and the workflow never reacts to comment text.
 
 Other overrides:
 
 - **Stop one PR:** add `review:skip`.
-- **Stop everything in this repository:** set the repository variable `AI_REVIEW_ENABLED` to `false` (Settings, Secrets and variables, Actions, Variables). Delete it or set another value to resume.
+- **Pause the Claude workflow in this repository:** set the repository variable `AI_REVIEW_ENABLED` to `false` (Settings, Secrets and variables, Actions, Variables). Delete it or set another value to resume.
 - **Review a fork PR or a draft:** not supported by design. Review it locally, or request a review yourself (`@codex review` in a comment, or `@claude` through `claude.yml` where it exists) after you have read the change.
-- **Reviewer stuck or failed:** start a manual run with `reviewers=claude` (or `codex`).
+- **Claude review stuck or failed:** start a manual run with `reviewers=claude`.
 
 ## How each reviewer is started
 
-Neither native integration can be triggered by a label, so the workflow bridges them without paid API use.
+Labels and paths select reviewers. When the policy selects Codex on a ready PR, the author or a maintainer can post `@codex review` using an authenticated GitHub user account. Check for an existing request or review on the current commit before posting. The workflow routes Claude when selected.
 
-| Reviewer | Native label trigger? | What the workflow does | Authentication |
+| Reviewer | Native label trigger? | How to request it | Authentication |
 | --- | --- | --- | --- |
 | Claude | No. The Claude GitHub app and `claude-code-action` react to comments, PR events and (Team/Enterprise) managed Code Review settings, not labels. | A `claude` job runs `anthropics/claude-code-action` (pinned) with a fixed review prompt on the repository's runner. | Repository secret `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, a Claude subscription, not an API key), the Claude GitHub app installed on the repository, and `id-token: write` for the action. |
-| Codex | No. The Codex GitHub integration reviews on `@codex review` comments or on its own "Automatic reviews" setting. | The routing step posts the comment `@codex review` on the PR. | The Codex GitHub integration installed for the repository on the owner's ChatGPT plan. The workflow holds no OpenAI credential. |
+| Codex | No. The Codex GitHub integration reviews on `@codex review` comments or on its own "Automatic reviews" setting. | The author or a maintainer posts `@codex review` as a top-level PR comment. | An authenticated GitHub user with access to the repository and the repository connected to Codex. |
 
 Sources: [Codex code review in GitHub](https://developers.openai.com/codex/integrations/github), [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions).
 
@@ -72,9 +72,7 @@ Sources: [Codex code review in GitHub](https://developers.openai.com/codex/integ
 1. Confirm the `CLAUDE_CODE_OAUTH_TOKEN` secret and the Claude GitHub app exist for this repository.
 2. In Codex settings, install the integration for this repository and **turn off "Automatic reviews"** for it. Otherwise Codex also reviews PRs that routing meant to skip, and spends allowance on its own authors' PRs. Also leave any managed Claude Code Review on manual.
 3. Create the labels (done by a maintainer; see the label list above).
-4. Open a first PR with `author:claude` after this change is on the default branch and check that Codex reacts to the comment.
-
-**Unverified:** Codex documents `@codex review` for comments written by people. The comment here is written by `github-actions[bot]`. If Codex ignores bot comments, Codex reviews never start from labels. Comment `@codex review` yourself, or post the comment by hand, until the integration is confirmed. The alternative that does work without a person, `openai/codex-action`, needs an OpenAI API key (paid per use), so it is deliberately not used. Do not add it without approval.
+4. On a ready PR where the policy selects Codex, post the direct request and verify the Codex reaction.
 
 ## Cost
 
@@ -85,7 +83,7 @@ Sources: [Codex code review in GitHub](https://developers.openai.com/codex/integ
 
 ## Safety
 
-- Permissions are minimal per job: routing has `contents: read` and `pull-requests: write` (status comment and the Codex request); Claude has the same plus `id-token: write` and `actions: read`; the cancel job has none.
+- Permissions are minimal per job: routing has `contents: read` and `pull-requests: write` (Claude routing status comment); Claude has the same plus `id-token: write` and `actions: read`; the cancel job has none.
 - Reviewers report. The Claude job may only read files, run `gh pr view|diff|comment` and post inline comments. It cannot approve, request changes, merge, push or edit. The Codex review is a standard comment review.
 - PR content is untrusted. The routing script and rules are read from the base branch, never from the PR. Claude runs in the base checkout (its `.claude/` settings and hooks come from there); the PR's files sit in `pr-head/`, are only read and never executed. The prompt tells Claude to treat all PR text as data. The status comment contains no PR text and no mention of `claude` or `codex` that could start another bot.
 - The OAuth token is only given to same-repository PRs: fork PRs are skipped before any runner starts, and the workflow never uses `pull_request_target`.
@@ -93,8 +91,8 @@ Sources: [Codex code review in GitHub](https://developers.openai.com/codex/integ
 
 ## Limitations
 
-- A first change to the workflow files cannot be tested by its own PR: the Claude action refuses a workflow that differs from the default branch, and routing reads the script from the base branch (until it is merged, the routing job ends with a notice and does nothing). Test on the next PR after merging.
-- De-duplication records a request, not a completed review. If a review fails, repeat it with a manual run.
+- A first change to the workflow files cannot be tested by its own PR: the Claude action refuses a workflow that differs from the default branch, and routing reads the script from the base branch (the original router is skipped until the Claude-only router is on the base branch). Test on the next PR after merging.
+- Claude deduplication records a request. Retry a failed Claude review with a manual run. A maintainer can explicitly request a Codex retry with a fresh comment.
 - The label gate cannot see a label that was removed and re-added to force a rerun. Use a manual run.
 - Path-based high-risk detection is a list of globs, so new sensitive directories need an entry in `.github/ai-review.json`.
 - Only one decision comment is kept (edited in place); earlier reasons are replaced.
