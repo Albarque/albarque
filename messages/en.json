@@ -3598,7 +3598,7 @@
       },
       "inbox-shortcuts": {
         "title": "Look up Inbox shortcuts",
-        "body": "Select the keyboard icon on the Inbox toolbar to see the available keys. If shortcuts are disabled, turn them on under Settings → Appearance."
+        "body": "Open the More menu (⋯) on the Inbox toolbar and choose Keyboard shortcuts to see the available keys. If shortcuts are disabled, turn them on under Settings → Appearance."
       },
       "extension-lock": {
         "title": "Set an extension PIN",

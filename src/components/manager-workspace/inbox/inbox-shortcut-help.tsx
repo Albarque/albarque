@@ -1,18 +1,11 @@
 "use client";
 import { useEffect, useId, useRef } from "react";
 import { useTranslations } from "next-intl";
-import { Keyboard, X } from "lucide-react";
+import { X } from "lucide-react";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
 import type { INBOX_SHORTCUTS } from "./inbox-shortcuts";
 import styles from "./inbox-shortcuts.module.css";
 type ShortcutRow = (typeof INBOX_SHORTCUTS)[number];
-/** The toolbar's keyboard icon. */
-export function InboxShortcutsButton({ onClick }: { onClick: () => void }) {
-  const t = useTranslations("inbox.shortcuts");
-  return <button type="button" className="om-button om-button-secondary om-inbox-quick-action om-inbox-shortcuts-button" title={t("open")} aria-label={t("open")} onClick={onClick}>
-    <Keyboard size={16} aria-hidden />
-  </button>;
-}
 function Keys({ keys }: { keys: readonly string[] }) {
   const t = useTranslations("inbox.shortcuts");
   return <>{keys.map((key, index) => <span key={key}>

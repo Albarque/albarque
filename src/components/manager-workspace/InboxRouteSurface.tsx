@@ -23,7 +23,6 @@ import { ApprovalInbox } from "./ApprovalInbox";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { usePathname, useSearchParams as useNextSearchParams } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
-import Link from "next/link";
 import { mailingListNavigation } from "@/lib/mailing-lists";
 import { createPortal } from "react-dom";
 import { SidebarMailboxes } from "@/components/chrome/SidebarMailboxes";
@@ -61,7 +60,8 @@ import { InboxMailboxPicker, inboxMailboxLabels, type InboxMailbox } from "./inb
 import { SnoozeDialog } from "@/components/primitives/SnoozePicker";
 import { adjacentConversationId, availableInboxShortcuts, inboxRowDomId, type InboxShortcutHandlers } from "./inbox/inbox-shortcuts";
 import { useInboxShortcuts } from "./inbox/use-inbox-shortcuts";
-import { InboxShortcutHelp, InboxShortcutsButton } from "./inbox/inbox-shortcut-help";
+import { ActionMenu } from "./inbox/action-menu";
+import { InboxShortcutHelp } from "./inbox/inbox-shortcut-help";
 import { useKeyboardShortcutsEnabled } from "@/lib/keyboard-shortcuts-preference";
 import { isSnoozed, snoozeReturnLabel } from "@/lib/snooze";
 import { needsActionReason } from "./inbox/needs-action-reason";
@@ -117,6 +117,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   const reconnectGmailLabel = lc("Reconnect Gmail", "重新连接 Gmail", "Gmail を再接続");
   const selectMessageLabel = lc("Select a message", "选择一封邮件", "メールを選択");
   const tSnooze = useTranslations("snooze");
+  const tShortcuts = useTranslations("inbox.shortcuts");
   const tMute = useTranslations("mute");
   const tMailboxViews = useTranslations("mailboxViews");
   const mailChinese = mailLocale === "zh-CN";
@@ -1941,12 +1942,27 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
           setParams({ accountId: ids });
         }}
       />
-      <Link className="om-button om-button-secondary om-inbox-mailing-lists" href={{pathname:"/inbox/mailing-lists",query:mailingListNavigation(searchParams,mailAccountFilter)}} onClick={(event) => {
-        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        navigateClient("/inbox/mailing-lists?" + new URLSearchParams(mailingListNavigation(searchParams, mailAccountFilter)));
-      }}>{mailingListLabel}</Link>
-      {shortcutsEnabled ? <InboxShortcutsButton onClick={() => setShortcutHelpOpen(true)} /> : null}
+      <ActionMenu
+        className="om-inbox-overflow"
+        icon={<MoreHorizontal size={16} aria-hidden="true" />}
+        iconOnly
+        label={localizedCopy(mailLocale, "More Inbox options", "更多收件箱选项", "受信トレイのその他のオプション")}
+        viewportAnchor="end"
+        items={[
+          {
+            key: "mailing-lists",
+            label: mailingListLabel,
+            className: "om-button om-button-secondary om-email-card-action",
+            onSelect: () => navigateClient("/inbox/mailing-lists?" + new URLSearchParams(mailingListNavigation(searchParams, mailAccountFilter))),
+          },
+          ...(shortcutsEnabled ? [{
+            key: "shortcuts",
+            label: tShortcuts("open"),
+            className: "om-button om-button-secondary om-email-card-action",
+            onSelect: () => setShortcutHelpOpen(true),
+          }] : []),
+        ]}
+      />
       {emailConnected ? <button
         type="button"
         className="om-button om-button-secondary om-inbox-quick-action om-inbox-refresh-button"
