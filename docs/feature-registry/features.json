@@ -1,11 +1,12 @@
 [
   {
     "id": "mail-accounts",
+    "coverage": ["Manage sync, older mail, notifications, the primary account and the sender name per mailbox"],
     "status": "active",
     "route": "/settings/email",
     "availability": "all",
-    "source": "src/components/email/AccountAutomaticAi.tsx",
-    "test": "tests/desktop/manual.mjs"
+    "source": "src/components/email/MailAccountsPanel.tsx",
+    "test": "src/components/email/MailAccountsPanel.test.tsx"
   },
   {
     "id": "saved-replies",

@@ -1,11 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import type { Outcome } from "@/lib/api/outcome";
 import type { MailAccount } from "@/lib/email-accounts";
 import { DEFAULT_RECENT_TRIAGE_DAYS, isRecentTriageInProgress, type RecentTriageDays, type RecentTriageStatus } from "@/lib/email-recent-triage";
 import { useProductTransport } from "@/lib/product-transport/context";
 import { startBackoffPolling } from "@/lib/visible-polling";
+import { AccountSwitch } from "./AccountPreference";
 import { MailboxHelp } from "./AccountHelp";
 import { RecentTriageChoice, RecentTriageProgress } from "./RecentTriageChoice";
 const POLL_MS = 15000;
@@ -25,6 +26,7 @@ export function AccountAutomaticAi({ account, busy, mutate }: {
   const [days, setDays] = useState<RecentTriageDays>(DEFAULT_RECENT_TRIAGE_DAYS);
   const [status, setStatus] = useState<RecentTriageStatus | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const toggle = useRef<HTMLInputElement>(null);
   const aiOn = account.aiEnabled !== false;
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -47,8 +49,12 @@ export function AccountAutomaticAi({ account, busy, mutate }: {
     return () => { controller.abort(); stop(); };
   }, [status?.status, load]);
 
+  function finishChoice() {
+    setChoosing(false);
+    requestAnimationFrame(() => toggle.current?.focus());
+  }
   async function turnOn() {
-    if (await mutate(() => mailApi.update(account.id, { aiEnabled: true, recentTriageDays: days }))) setChoosing(false);
+    if (await mutate(() => mailApi.update(account.id, { aiEnabled: true, recentTriageDays: days }))) finishChoice();
     await load().catch(() => undefined);
   }
   async function cancel() {
@@ -61,30 +67,31 @@ export function AccountAutomaticAi({ account, busy, mutate }: {
 
   return (
     <div className="om-account-automatic-ai">
-      <div className="om-account-switch">
-        <label className="om-mailbox-action-toggle">
-          <input
-            type="checkbox"
-            checked={aiOn || choosing}
-            disabled={busy}
-            onChange={event => {
-              if (event.target.checked) { setDays(DEFAULT_RECENT_TRIAGE_DAYS); setChoosing(true); return; }
-              if (choosing) { setChoosing(false); return; }
-              void mutate(() => mailApi.update(account.id, { aiEnabled: false })).then(() => load().catch(() => undefined));
-            }}
-          />
-          {text("Automatic AI assistance", "自动 AI 辅助", "AIによる自動支援")}
-        </label>
-        <MailboxHelp topic="automaticAi" />
-      </div>
+      <AccountSwitch
+        label={text("Automatic email analysis", "自动分析邮件", "メールの自動分析")}
+        hint={text(
+          "Alba uses your AI allowance to sort mail and suggest tasks and events.",
+          "Alba 会使用你的 AI 额度整理邮件，并建议任务和日程。",
+          "Alba は AI の利用枠を使ってメールを整理し、タスクや予定を提案します。",
+        )}
+        help={<MailboxHelp topic="automaticAi" />}
+        pending={choosing && !aiOn ? text("Pending", "待确认", "確認待ち") : undefined}
+        inputRef={toggle}
+        checked={aiOn}
+        disabled={busy}
+        onChange={enable => {
+          if (enable) { setDays(DEFAULT_RECENT_TRIAGE_DAYS); setChoosing(true); return; }
+          void mutate(() => mailApi.update(account.id, { aiEnabled: false })).then(() => load().catch(() => undefined));
+        }}
+      />
       {choosing && !aiOn ? (
         <div className="om-recent-triage-confirm">
-          <RecentTriageChoice value={days} onChange={setDays} disabled={busy} />
+          <RecentTriageChoice confirming value={days} onChange={setDays} disabled={busy} />
           <div className="om-recent-triage-actions">
             <button type="button" className="om-button om-button-primary" disabled={busy} onClick={() => void turnOn()}>
               {text("Turn on", "开启", "オンにする")}
             </button>
-            <button type="button" className="om-button om-button-quiet" disabled={busy} onClick={() => setChoosing(false)}>
+            <button type="button" className="om-button om-button-secondary" disabled={busy} onClick={finishChoice}>
               {text("Cancel", "取消", "キャンセル")}
             </button>
           </div>

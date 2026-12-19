@@ -7,13 +7,14 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import "./mail-accounts.css";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleCheck, Inbox, Mail, RefreshCw, Send, Sparkles } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { MailProvider } from "@/lib/email-accounts";
 import { mailProviderSetup, mailAvailabilityMessage } from "@/lib/email-provider-setup";
 import { AccountActionsMenu } from "./AccountActionsMenu";
 import { OutgoingMailSettingsPanel } from "./OutgoingMailSettingsPanel";
 import { MailboxHelp } from "./AccountHelp";
+import { AccountDisplayName, AccountSwitch } from "./AccountPreference";
 import { AccountAutomaticAi } from "./AccountAutomaticAi";
 import { MailOAuthAddressForm } from "./MailOAuthAddressForm";
 import { MailAccountConnectDialog } from "./MailAccountConnectDialog";
@@ -170,216 +171,252 @@ export function MailAccountsPanel({
           }}
         />
       ) : null}
-      {accounts.map((account) => (
-        <article className="om-mail-account-row" key={account.id}>
-          <details className="om-account-details">
-            <summary className="om-account-summary">
-              <span className="om-account-summary-content">
-                <strong>{account.email}</strong>
-                <span className="om-badge">{mailProviderSetup(account.provider, locale).name}</span>
-                {primaryAccountId === account.id && <span className="om-badge">{text("Primary", "主邮箱", "既定")}</span>}
-                {account.enabled !== false && account.aiEnabled === false && <span className="om-account-state">{text("Automatic AI off", "自动 AI 已关闭", "AI自動支援はオフ")}</span>}
-                <span className="om-account-sync-status" role="status">{syncingId === account.id ? text("Syncing mail…", "正在同步邮件…", "メールを同期中…") : mailAccountHealthLabel(mailAccountHealth(account), healthLanguage)}</span>
-                {syncingId !== account.id && mailAccountFailureReason(account) ? <span className="om-account-sync-reason">{mailSyncFailureReasonText(mailAccountFailureReason(account)!, healthLanguage)}</span> : null}
-              </span>
-              <span className="om-account-summary-affordance">
-                {text("Details", "详情", "詳細")}
-                <ChevronDown size={16} aria-hidden="true" />
-              </span>
-            </summary>
-            <div className="om-account-expanded">
-              <div className="om-account-health">
-                <h4>{text("Sync and import", "同步与导入", "同期と取り込み")}</h4>
-                <dl>
-                  <div><dt>{text("Last successful sync", "最近成功同步", "前回の同期成功")}</dt><dd>{mailStatusDate(account.last_sync_at, healthLanguage)}</dd></div>
-                  <div><dt>{text("Import from", "邮件导入起点", "取り込み開始日")}</dt><dd>{mailStatusDate(account.import_since, healthLanguage)}</dd></div>
-                  {mailAccountHealth(account) === "retry_wait" ? <div><dt>{text("Retry after", "可重试时间", "再試行可能な時刻")}</dt><dd>{mailStatusDate(account.retry_at, healthLanguage)}</dd></div> : null}
-                </dl>
-              </div>
-              <details className="om-account-history">
-                <summary className="om-account-history-summary">{text("Import older history", "导入历史邮件", "過去のメールを取り込む")}</summary>
-                <p className="om-hint">{text("Sync runs in batches. The import start date is a requested range, not proof that all historical mail has been imported.", "邮件分批同步，导入起点表示请求的范围，不代表该范围内的历史邮件已全部导入。", "メールは数回に分けて同期します。取り込み開始日は指定した範囲を示します。その範囲のメールがすべて取り込まれたかどうかは、同期の状態をご確認ください。")}</p>
-                <label>
-                  {text("Import older mail from", "导入更早邮件，开始日期", "取り込みの開始日")}
-                  <input
-                    className="om-input"
-                    type="date"
-                    value={historyDates[account.id] ?? ""}
-                    max={account.import_since.slice(0, 10)}
-                    onChange={(event) =>
-                      setHistoryDates((current) => ({
-                        ...current,
-                        [account.id]: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
-                <button
-                  className="om-button om-button-secondary"
-                  disabled={busy || account.enabled === false || !historyDates[account.id]}
-                  onClick={() =>
-                    void mutate(() => mailApi.update(account.id, {
-                      importSince: historyDates[account.id] + "T00:00:00Z",
-                    }))
-                  }
-                >
-                  {text("Import older history", "导入历史邮件", "過去のメールを取り込む")}
-                </button>
-              </details>
-              <div className="om-account-preferences">
-                <h4>{text("Account preferences", "邮箱偏好设置", "アカウント設定")}</h4>
-                {account.capabilities?.send === false ? <p className="om-hint">{tPanel("readOnly")}</p> : null}
-                <p className="om-hint">{text("When viewing several accounts, new mail uses the primary account by default. Replies use the receiving account.", "查看多个邮箱时，新邮件默认使用主邮箱发送。回复使用原收件邮箱。", "複数のアカウントを表示中は、新規メールの送信元に既定のアカウントを使います。返信は受信したアカウントから送信します。")}</p>
-                <button type="button" className="om-button om-button-secondary" disabled={busy || primaryAccountId === account.id || account.status !== "connected" || account.enabled === false}
-                  aria-label={text(`Make ${account.email} primary`, `设 ${account.email} 为主邮箱`, `${account.email} を既定にする`)}
-                  onClick={() => void mutate(() => mailApi.setPrimary(account.id))}>
-                  {primaryAccountId === account.id ? text("Primary account", "主邮箱", "既定のアカウント") : text("Make primary", "设为主邮箱", "既定にする")}
-                </button>
-                <div className="om-account-switch"><label className="om-mailbox-action-toggle"><input type="checkbox" checked={account.enabled !== false} disabled={busy || account.status !== "connected"} onChange={event => void mutate(() => mailApi.update(account.id, { enabled: event.target.checked }))} />{text("Account enabled", "启用邮箱", "アカウントを有効にする")}</label><MailboxHelp topic="availability" /></div>
-                <AccountAutomaticAi account={account} busy={busy} mutate={run => mutate(run)} />
-                {account.transport !== "legacy_smtp" && <div>
-                  <label className="om-mailbox-action-toggle">
-                    <input type="checkbox" checked={account.chatSearchEnabled === true}
-                      disabled={busy || (!account.chatSearchEnabled && (account.enabled === false || account.status !== "connected"))}
-                      aria-describedby={`chat-search-${account.id}`}
-                      onChange={event => {
-                        const chatSearchEnabled = event.target.checked;
-                        void mutate(() => mailApi.update(account.id, { chatSearchEnabled }));
-                      }} />
-                    {text("Let Alba search this mailbox in chat", "允许 Alba 在聊天中搜索此邮箱", "チャットで Alba にこのメールボックスの検索を許可")}
-                  </label>
-                  <p className="om-hint" id={`chat-search-${account.id}`}>{text(
-                    "Alba can send words from your question to this mail provider and share matching excerpts with your selected model. Search does not import messages.",
-                    "Alba 可将问题中的关键词发送给此邮箱服务商，并将匹配的邮件摘录提供给所选模型。搜索不会导入邮件。",
-                    "質問中の語句をメール事業者に送り、一致したメールの抜粋を選択中のモデルと共有できます。検索でメールは取り込まれません。"
-                  )}</p>
-                </div>}
-                <div className="om-account-switch"><label className="om-mailbox-action-toggle">
-                  <input
-                    type="checkbox"
-                    checked={pendingActions[account.id] ?? account.sync_actions}
-                    disabled={busy || account.status !== "connected"}
-                    onChange={(event) => {
-                      const enabled = event.target.checked;
-                      setPendingActions((current) => ({
-                        ...current,
-                        [account.id]: enabled,
-                      }));
-                      void mutate(() => mailApi.update(account.id, {
-                        syncActions: enabled,
-                      })).finally(() =>
-                        setPendingActions((current) => {
-                          const next = { ...current };
-                          delete next[account.id];
-                          return next;
-                        }),
-                      );
-                    }}
-                  />
-                  {account.transport === "graph" ? tPanel("outlookSyncActions") : text(
-                    "Sync read/unread, archive and trash actions to this mailbox",
-                    "将已读、未读、归档及移至垃圾箱操作同步到此邮箱", "既読・未読、アーカイブ、ゴミ箱の操作をこのメールボックスに同期する",
-                  )}
-                </label><MailboxHelp topic="sync" /></div>
-                <div className="om-account-switch"><label className="om-mailbox-action-toggle">
-                  <input type="checkbox" checked={account.notifyNewMail !== false} disabled={busy || account.status !== "connected"}
-                    onChange={event => void mutate(() => mailApi.update(account.id, { notifyNewMail: event.target.checked }))} />
-                  {text("Notify me about new mail", "有新邮件时通知我", "新着メールを通知する")}
-                </label></div>
-                <form className="om-account-display-name" onSubmit={event => {
-                  event.preventDefault();
-                  const value = String(new FormData(event.currentTarget).get("displayName") ?? "").trim();
-                  if (value === (account.displayName ?? "")) return;
-                  void mutate(() => mailApi.update(account.id, { displayName: value || null }));
-                }}>
-                  <label>
-                    <span>{text("Name on sent mail", "发件人名称", "送信者名")}</span>
-                    <input name="displayName" type="text" maxLength={120} defaultValue={account.displayName ?? ""} key={account.displayName ?? ""}
-                      placeholder={text("Your name", "你的名字", "あなたの名前")} disabled={busy} />
-                  </label>
-                  <button type="submit" className="om-button om-button-secondary" disabled={busy}>{text("Save", "保存", "保存")}</button>
-                </form>
-                <Link href={`/settings/email/drafting?account=${account.id}` as Route}>{text("Learning and drafting settings", "学习及草稿设置", "学習と下書きの設定")}</Link>
-              </div>
-            </div>
-          </details>
-          {account.provider === "gmail" && account.status === "disconnected" ? <p className="om-hint"><a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">{text("Review access in your Google Account", "在 Google 账号中检查授权", "Google アカウントの接続を確認")}</a></p> : null}
-          {account.provider === "outlook" && account.status === "disconnected" ? <p className="om-hint">{tPanel("outlookConsent")}</p> : null}
-          <div className="om-account-quick-action">
-            {account.enabled === false ? <button type="button" className="om-button om-button-secondary" disabled={busy} onClick={() => void mutate(() => mailApi.update(account.id, { enabled: true }))}>{text("Resume account", "恢复邮箱", "アカウントを再開")}</button>
-              : account.status !== "connected" || account.transport === "legacy_smtp" ? (
-                account.provider === "gmail" || account.provider === "outlook" ? (
-                  providers[account.provider]?.available ? <a className="om-button om-button-secondary" href={`/api/email/accounts/oauth/authorize?provider=${account.provider}&accountId=${account.id}`}>{text("Reconnect account", "重新连接邮箱", "アカウントを再接続")}</a>
-                    : <p className="om-hint">{mailAvailabilityMessage(providers[account.provider], zh)}</p>
-                ) : <button type="button" className="om-button om-button-secondary" disabled={busy} onClick={() => { setReconnecting(account); setAdding(true); }}>{text("Reconnect account", "重新连接邮箱", "アカウントを再接続")}</button>
-              ) : <button type="button" className="om-button om-button-secondary" disabled={busy || mailAccountHealth(account) === "retry_wait"} onClick={() => void syncAccount(account.id)}>{syncingId === account.id ? text("Syncing…", "同步中…", "同期中…") : text("Sync this account", "同步此邮箱", "このアカウントを同期")}</button>}
-          </div>
-          <AccountActionsMenu label={text(`Actions for ${account.email}`, `${account.email} 的操作`, `${account.email}の操作`)}>
-            <button
-              role="menuitem" className="om-button om-button-secondary"
-              disabled={
-                busy ||
-                account.status !== "connected" ||
-                account.enabled === false ||
-                mailAccountHealth(account) === "retry_wait" ||
-                account.transport === "legacy_smtp"
-              }
-              onClick={() =>
-                void syncAccount(account.id)
-              }
-            >
-              {text("Sync now / Retry", "立即同步 / 重试", "今すぐ同期・再試行")}
-            </button>
-            {account.provider === "gmail" || account.provider === "outlook" ? (
-              providers[account.provider]?.available ? (
-                <a
-                  role="menuitem" className="om-button om-button-secondary"
-                  href={`/api/email/accounts/oauth/authorize?provider=${account.provider}&accountId=${account.id}`}
-                >
-                  {text("Reconnect", "重新连接", "再接続")}
-                </a>
-              ) : (
-                <span>
-                  <button role="menuitem" className="om-button om-button-secondary" disabled>
-                    {text("Reconnect", "重新连接", "再接続")}
-                  </button>
-                  <span className="om-hint">
-                    {mailAvailabilityMessage(providers[account.provider], zh)}
+      {accounts.map(account => {
+        const provider = mailProviderSetup(account.provider, locale).name;
+        const health = mailAccountHealth(account);
+        const syncing = syncingId === account.id;
+        const reason = mailAccountFailureReason(account);
+        const primary = primaryAccountId === account.id;
+        const lastSync = mailStatusDate(account.last_sync_at, healthLanguage);
+        const synced = account.last_sync_at && new Date(account.last_sync_at);
+        const today = synced && synced.toDateString() === new Date().toDateString();
+        const time = today ? synced.toLocaleTimeString(locale, { timeStyle: "short" }) : lastSync;
+        return (
+          <article className="om-mail-account-row" key={account.id}>
+            <details className="om-account-details">
+              <summary className="om-account-summary">
+                <span className="om-account-summary-content">
+                  <span className="om-account-mark"><Mail size={25} aria-hidden="true" /></span>
+                  <span className="om-account-identity">
+                    <strong>{account.email}</strong>
+                    <span className="om-account-meta">
+                      <span className="om-account-provider">{provider}</span>
+                      <span className="om-account-sync-status" role="status" data-synced={!syncing && health === "synced"}>
+                        {syncing ? text("Syncing mail…", "正在同步邮件…", "メールを同期中…") : health === "synced" ? (
+                          <><CircleCheck size={14} aria-hidden="true" />
+                            {today ? text(`Synced today at ${time}`, `今天 ${time} 已同步`, `今日 ${time} に同期済み`)
+                              : text(`Synced ${time}`, `已同步于 ${time}`, `${time} に同期済み`)}
+                          </>
+                        ) : mailAccountHealthLabel(health, healthLanguage)}
+                      </span>
+                      {primary && <span className="om-badge">{text("Primary", "主邮箱", "既定")}</span>}
+                      {account.enabled !== false && account.aiEnabled === false && <span>{text("Automatic AI off", "自动 AI 已关闭", "AI自動支援はオフ")}</span>}
+                      {!syncing && reason && <span className="om-account-sync-reason">{mailSyncFailureReasonText(reason, healthLanguage)}</span>}
+                    </span>
                   </span>
                 </span>
-              )
-            ) : (
+                <span className="om-account-summary-affordance">
+                  <ChevronDown size={18} aria-hidden="true" />
+                </span>
+              </summary>
+              <div className="om-account-expanded">
+                <section className="om-account-group">
+                  <h4><Sparkles aria-hidden="true" size={20} />Alba</h4>
+                  <div className="om-account-options">
+                    <AccountAutomaticAi account={account} busy={busy} mutate={mutate} />
+                    {account.transport !== "legacy_smtp" && (
+                      <AccountSwitch
+                        label={text("Live mailbox search in chat", "在聊天中实时搜索邮箱", "チャットでメールを検索")}
+                        hint={text(
+                          `${provider} receives search terms from your question. Your selected AI model can see matching excerpts. Search doesn’t import messages.`,
+                          `${provider} 会收到你问题中的搜索词。所选 AI 模型可以查看匹配的邮件摘录。搜索不会导入邮件。`,
+                          `質問中の検索語が ${provider} に送られ、一致したメールの抜粋が選択中の AI モデルに共有されます。検索でメールは取り込まれません。`,
+                        )}
+                        checked={account.chatSearchEnabled === true}
+                        disabled={busy || (!account.chatSearchEnabled && (account.enabled === false || account.status !== "connected"))}
+                        onChange={chatSearchEnabled => void mutate(() => mailApi.update(account.id, { chatSearchEnabled }))}
+                      />
+                    )}
+                    <Link className="om-account-link" href={`/settings/email/drafting?account=${account.id}` as Route}>
+                      {text("Learning and drafting settings", "学习及草稿设置", "学習と下書きの設定")}
+                      <ChevronRight aria-hidden="true" size={15} />
+                    </Link>
+                  </div>
+                </section>
+                <section className="om-account-group">
+                  <h4><Inbox aria-hidden="true" size={20} />{text("Mailbox", "邮箱", "メールボックス")}</h4>
+                  <div className="om-account-options">
+                    {account.last_sync_at && health !== "synced" && <p className="om-account-hint">{text(`Last successful sync on ${lastSync}`, `上次成功同步于 ${lastSync}`, `前回の同期成功日時は ${lastSync} です`)}</p>}
+                    {health === "retry_wait" && <p className="om-account-hint"><span>{text("Retry after", "可重试时间", "再試行可能な時刻")}</span> {mailStatusDate(account.retry_at, healthLanguage)}</p>}
+                    <AccountSwitch
+                      label={text("Account enabled", "启用邮箱", "アカウントを有効にする")}
+                      help={<MailboxHelp topic="availability" />}
+                      checked={account.enabled !== false}
+                      disabled={busy || account.status !== "connected"}
+                      onChange={enabled => void mutate(() => mailApi.update(account.id, { enabled }))}
+                    />
+                    <AccountSwitch
+                      label={text(`Sync actions to ${provider}`, `将操作同步到 ${provider}`, `操作を ${provider} に同期`)}
+                      help={<MailboxHelp topic="sync" />}
+                      hint={account.transport === "graph" ? tPanel("outlookSyncActions") : text(
+                        `Mark messages as read or unread, archive them or move them to trash in ${provider}.`,
+                        `在 ${provider} 中将邮件标为已读或未读、归档或移至垃圾箱。`,
+                        `${provider} で既読・未読の変更、アーカイブ、ゴミ箱への移動を反映します。`,
+                      )}
+                      checked={pendingActions[account.id] ?? account.sync_actions}
+                      disabled={busy || account.status !== "connected"}
+                      onChange={syncActions => {
+                        setPendingActions(current => ({ ...current, [account.id]: syncActions }));
+                        void mutate(() => mailApi.update(account.id, { syncActions })).finally(() =>
+                          setPendingActions(current => {
+                            const next = { ...current };
+                            delete next[account.id];
+                            return next;
+                          }),
+                        );
+                      }}
+                    />
+                    <AccountSwitch
+                      label={text("New mail notifications", "新邮件通知", "新着メールを通知")}
+                      checked={account.notifyNewMail !== false}
+                      disabled={busy || account.status !== "connected"}
+                      onChange={notifyNewMail => void mutate(() => mailApi.update(account.id, { notifyNewMail }))}
+                    />
+                    <details className="om-account-history">
+                      <summary className="om-account-history-summary">
+                        <span><span>{text("Import from", "邮件导入起点", "取り込み開始日")}</span> {Number.isFinite(Date.parse(account.import_since))
+                          ? new Date(account.import_since).toLocaleDateString(locale, { dateStyle: "medium", timeZone: "UTC" })
+                          : mailStatusDate(account.import_since, healthLanguage)}</span>
+                        <span className="om-account-link">
+                          {text("Import older mail", "导入更早邮件", "過去のメールを取り込む")}
+                          <ChevronRight aria-hidden="true" size={15} />
+                        </span>
+                      </summary>
+                      <p className="om-hint">{text("Sync runs in batches. The import start date is a requested range, not proof that all historical mail has been imported.", "邮件分批同步，导入起点表示请求的范围，不代表该范围内的历史邮件已全部导入。", "メールは数回に分けて同期します。取り込み開始日は指定した範囲を示します。その範囲のメールがすべて取り込まれたかどうかは、同期の状態をご確認ください。")}</p>
+                      <label>
+                        {text("Import older mail from", "导入更早邮件，开始日期", "取り込みの開始日")}
+                        <input
+                          className="om-input"
+                          type="date"
+                          value={historyDates[account.id] ?? ""}
+                          max={account.import_since.slice(0, 10)}
+                          onChange={event => {
+                            const date = event.target.value;
+                            setHistoryDates((current) => ({
+                              ...current,
+                              [account.id]: date,
+                            }));
+                          }}
+                        />
+                      </label>
+                      <button
+                        className="om-button om-button-secondary"
+                        disabled={busy || account.enabled === false || !historyDates[account.id]}
+                        onClick={() =>
+                          void mutate(() => mailApi.update(account.id, {
+                            importSince: historyDates[account.id] + "T00:00:00Z",
+                          }))
+                        }
+                      >
+                        {text("Start import", "开始导入", "取り込みを開始")}
+                      </button>
+                    </details>
+                  </div>
+                </section>
+                <section className="om-account-group">
+                  <h4><Send aria-hidden="true" size={19} />{text("Sending", "发件", "送信")}</h4>
+                  <div className="om-account-options">
+                    {account.capabilities?.send === false && <p className="om-account-hint">{tPanel("readOnly")}</p>}
+                    <div className="om-account-primary">
+                      <div>
+                        <span className="om-account-setting-title">{text("Primary account", "主邮箱", "既定のアカウント")}</span>
+                        <p className="om-account-hint">{text(
+                          "New messages use the primary account. Replies use the receiving account.",
+                          "新邮件默认使用主邮箱发送。回复使用原收件邮箱。",
+                          "新規メールには既定のアカウントを使います。返信は受信したアカウントから送信します。",
+                        )}</p>
+                      </div>
+                      <button type="button" className="om-button om-button-secondary" disabled={busy || primary || account.status !== "connected" || account.enabled === false}
+                        aria-label={text(`Make ${account.email} primary`, `设 ${account.email} 为主邮箱`, `${account.email} を既定にする`)}
+                        onClick={() => void mutate(() => mailApi.setPrimary(account.id))}>
+                        {primary ? <><CircleCheck size={16} aria-hidden="true" />{text("Current", "使用中", "設定済み")}</>
+                          : text("Make primary", "设为主邮箱", "既定にする")}
+                      </button>
+                    </div>
+                    <AccountDisplayName key={account.displayName ?? ""} saved={account.displayName ?? ""} busy={busy}
+                      onSave={displayName => void mutate(() => mailApi.update(account.id, { displayName }))} />
+                  </div>
+                </section>
+              </div>
+            </details>
+            {account.provider === "gmail" && account.status === "disconnected" ? <p className="om-hint"><a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">{text("Review access in your Google Account", "在 Google 账号中检查授权", "Google アカウントの接続を確認")}</a></p> : null}
+            {account.provider === "outlook" && account.status === "disconnected" ? <p className="om-hint">{tPanel("outlookConsent")}</p> : null}
+            <div className="om-account-quick-action">
+              {account.enabled === false ? <button type="button" className="om-button om-button-secondary" disabled={busy} onClick={() => void mutate(() => mailApi.update(account.id, { enabled: true }))}>{text("Resume account", "恢复邮箱", "アカウントを再開")}</button>
+                : account.status !== "connected" || account.transport === "legacy_smtp" ? (
+                  account.provider === "gmail" || account.provider === "outlook" ? (
+                    providers[account.provider]?.available ? <a className="om-button om-button-secondary" href={`/api/email/accounts/oauth/authorize?provider=${account.provider}&accountId=${account.id}`}>{text("Reconnect account", "重新连接邮箱", "アカウントを再接続")}</a>
+                      : <p className="om-hint">{mailAvailabilityMessage(providers[account.provider], zh)}</p>
+                  ) : <button type="button" className="om-button om-button-secondary" disabled={busy} onClick={() => { setReconnecting(account); setAdding(true); }}>{text("Reconnect account", "重新连接邮箱", "アカウントを再接続")}</button>
+                ) : <button type="button" className="om-button om-button-secondary" disabled={busy || mailAccountHealth(account) === "retry_wait"} onClick={() => void syncAccount(account.id)}><RefreshCw size={15} aria-hidden="true" />{syncingId === account.id ? text("Syncing…", "同步中…", "同期中…") : text("Sync now", "立即同步", "今すぐ同期")}</button>}
+            </div>
+            <AccountActionsMenu label={text(`Actions for ${account.email}`, `${account.email} 的操作`, `${account.email}の操作`)}>
               <button
                 role="menuitem" className="om-button om-button-secondary"
-                onClick={() => {
-                  setReconnecting(account);
-                  setAdding(true);
-                }}
+                disabled={
+                  busy ||
+                  account.status !== "connected" ||
+                  account.enabled === false ||
+                  mailAccountHealth(account) === "retry_wait" ||
+                  account.transport === "legacy_smtp"
+                }
+                onClick={() =>
+                  void syncAccount(account.id)
+                }
               >
-                {text("Reconnect", "重新连接", "再接続")}
+                {text("Sync now / Retry", "立即同步 / 重试", "今すぐ同期・再試行")}
               </button>
-            )}
-            <button
-              role="menuitem" className="om-button om-button-secondary"
-              disabled={busy || account.status === "disconnected"}
-              onClick={() =>
-                window.confirm(text("Disconnect this account? Saved mail stays, but reconnecting will require provider sign-in.", "断开此邮箱？已存邮件将保留，重新连接需要服务商登录。", "このアカウントの接続を解除しますか？保存済みメールは残ります。再接続にはメールサービスへのログインが必要です。") + outlookConsentNote(account.provider)) && void mutate(() => mailApi.disconnect(account.id))
-              }
-            >
-              {text("Disconnect", "断开连接", "接続を解除")}
-            </button>
-            <button
-              role="menuitem" className="om-button om-button-secondary"
-              disabled={busy}
-              onClick={() =>
-                window.confirm(text("Disconnect this account and permanently delete all emails and drafts imported from it? Other accounts and your workspace notes stay intact.", "断开此邮箱并永久删除从该邮箱导入的所有邮件和草稿？其他邮箱与工作区笔记将保留。", "このアカウントの接続を解除し、取り込んだメールと下書きをすべて完全削除しますか？他のアカウントやワークスペースのノートは保持されます。") + outlookConsentNote(account.provider)) && void mutate(() => mailApi.disconnect(account.id, { purge: true }))
-              }
-            >
-              {text("Disconnect & delete imported data", "断开并删除导入数据", "接続解除して取り込みデータを削除")}
-            </button>
-          </AccountActionsMenu>
-        </article>
-      ))}
+              {account.provider === "gmail" || account.provider === "outlook" ? (
+                providers[account.provider]?.available ? (
+                  <a
+                    role="menuitem" className="om-button om-button-secondary"
+                    href={`/api/email/accounts/oauth/authorize?provider=${account.provider}&accountId=${account.id}`}
+                  >
+                    {text("Reconnect", "重新连接", "再接続")}
+                  </a>
+                ) : (
+                  <span>
+                    <button role="menuitem" className="om-button om-button-secondary" disabled>
+                      {text("Reconnect", "重新连接", "再接続")}
+                    </button>
+                    <span className="om-hint">
+                      {mailAvailabilityMessage(providers[account.provider], zh)}
+                    </span>
+                  </span>
+                )
+              ) : (
+                <button
+                  role="menuitem" className="om-button om-button-secondary"
+                  onClick={() => {
+                    setReconnecting(account);
+                    setAdding(true);
+                  }}
+                >
+                  {text("Reconnect", "重新连接", "再接続")}
+                </button>
+              )}
+              <button
+                role="menuitem" className="om-button om-button-secondary"
+                disabled={busy || account.status === "disconnected"}
+                onClick={() =>
+                  window.confirm(text("Disconnect this account? Saved mail stays, but reconnecting will require provider sign-in.", "断开此邮箱？已存邮件将保留，重新连接需要服务商登录。", "このアカウントの接続を解除しますか？保存済みメールは残ります。再接続にはメールサービスへのログインが必要です。") + outlookConsentNote(account.provider)) && void mutate(() => mailApi.disconnect(account.id))
+                }
+              >
+                {text("Disconnect", "断开连接", "接続を解除")}
+              </button>
+              <button
+                role="menuitem" className="om-button om-button-secondary"
+                disabled={busy}
+                onClick={() =>
+                  window.confirm(text("Disconnect this account and permanently delete all emails and drafts imported from it? Other accounts and your workspace notes stay intact.", "断开此邮箱并永久删除从该邮箱导入的所有邮件和草稿？其他邮箱与工作区笔记将保留。", "このアカウントの接続を解除し、取り込んだメールと下書きをすべて完全削除しますか？他のアカウントやワークスペースのノートは保持されます。") + outlookConsentNote(account.provider)) && void mutate(() => mailApi.disconnect(account.id, { purge: true }))
+                }
+              >
+                {text("Disconnect & delete imported data", "断开并删除导入数据", "接続解除して取り込みデータを削除")}
+              </button>
+            </AccountActionsMenu>
+          </article>
+        );
+      })}
       {adding && addressState === "none" ? (
         <WithAiCapabilities>{ai => <ConnectionForm
           key={reconnecting?.id ?? "new"}

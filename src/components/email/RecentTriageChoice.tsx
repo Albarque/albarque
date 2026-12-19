@@ -6,9 +6,13 @@ function useText() {
   return (en: string, cn: string, ja: string) => locale === "ja" ? ja : locale === "zh-CN" ? cn : en;
 }
 /** Asked once whenever Automatic AI is turned on: how much mail from before that moment to sort. */
-export function RecentTriageChoice({ value, onChange, disabled }: { value: RecentTriageDays; onChange: (days: RecentTriageDays) => void; disabled?: boolean }) {
+export function RecentTriageChoice({ value, onChange, disabled, confirming = false }: { confirming?: boolean; value: RecentTriageDays; onChange: (days: RecentTriageDays) => void; disabled?: boolean }) {
   const text = useText();
-  const labels: Record<RecentTriageDays, string> = {
+  const labels: Record<RecentTriageDays, string> = confirming ? {
+    0: text("New mail only", "仅新邮件", "新着メールのみ"),
+    3: text("Last 3 days and new mail", "最近 3 天和新邮件", "過去 3 日間と新着メール"),
+    7: text("Last 7 days and new mail", "最近 7 天和新邮件", "過去 7 日間と新着メール"),
+  } : {
     0: text("Don't sort older mail", "不整理之前的邮件", "以前のメールは整理しない"),
     3: text("Last 3 days", "最近 3 天", "過去 3 日間"),
     7: text("Last 7 days", "最近 7 天", "過去 7 日間"),
@@ -16,8 +20,10 @@ export function RecentTriageChoice({ value, onChange, disabled }: { value: Recen
   return (
     <div className="om-recent-triage-choice">
       <label>
-        {text("Also sort recent mail", "同时整理近期邮件", "最近のメールも整理する")}
+        {confirming ? <span className="om-account-question">{text("Which emails should Alba sort?", "Alba 应整理哪些邮件？", "Alba が整理するメール")}</span>
+          : text("Also sort recent mail", "同时整理近期邮件", "最近のメールも整理する")}
         <select
+          autoFocus={confirming}
           name="recentTriageDays"
           value={value}
           disabled={disabled}
@@ -27,7 +33,7 @@ export function RecentTriageChoice({ value, onChange, disabled }: { value: Recen
         </select>
       </label>
       <p className="om-hint">
-        {text(
+        {confirming && !value ? text("Alba will only sort new mail.", "Alba 只会整理新邮件。", "新着メールだけを整理します。") : text(
           "Up to 200 messages are sorted in the background after new mail. Older mail stays searchable.",
           "最多 200 封，在新邮件之后于后台整理。更早的邮件仍可搜索。",
           "最大 200 件を、新着メールの後にバックグラウンドで整理します。それより前のメールも検索できます。",
