@@ -33,6 +33,13 @@ jobs:
   security:
     name: Security
     uses: ./.github/workflows/security.yml
+    with:
+      enforce: true
+
+  publish-security:
+    needs: security
+    if: always() && !cancelled()
+    uses: ./.github/workflows/publish-security.yml
     permissions:
       contents: read
       security-events: write
@@ -136,7 +143,7 @@ jobs:
 
   summary:
     name: Release validation result
-    needs: [ci, security, codeql, e2e, compatibility, performance, package]
+    needs: [ci, security, publish-security, codeql, e2e, compatibility, performance, package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,27 +1,10 @@
 # Platforms and runtimes Albarque supports beyond the main Linux CI job:
 # the Windows desktop build (desktop/manual-builder.cjs builds Windows and
 # Linux, not macOS) and the oldest supported Node.js (22, see README).
-# Runs on main, weekly, by hand, and on pull requests that change the
-# desktop shell, the build or dependencies. See docs/ci.md#platforms.
+# Runs in nightly and release validation. See docs/ci.md#platforms.
 name: Compatibility
 
 on:
-  pull_request:
-    paths:
-      - "desktop/**"
-      - "scripts/**"
-      - "db/migrations/**"
-      - "src/lib/server/local-db/**"
-      - "package.json"
-      - "package-lock.json"
-      - "next.config.mjs"
-      - "tests/desktop/**"
-      - ".github/workflows/compatibility.yml"
-  push:
-    branches: [main]
-  schedule:
-    # Weekly, Thursday 05:13 in Tokyo.
-    - cron: "13 20 * * 3"
   workflow_dispatch:
   workflow_call:
 
@@ -29,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: compatibility-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: compatibility-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"

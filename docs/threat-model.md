@@ -17,8 +17,8 @@ The desktop shell, embedded server and local workspace run under one operating s
 
 ## Build and supply chain
 
-- Pull requests, including those from forks, run CI without repository secrets and with read-only tokens. No workflow uses `pull_request_target` or runs pull request code with write access. Only a job that never checks out code may write to code scanning. See [CI](ci.md).
-- Actions are pinned to commit SHAs and scanner images to digests. Gitleaks, Semgrep, Trivy, CodeQL, dependency review and workflow linting run on pull requests and on `main`. Dependency review blocks new dependencies with high or critical vulnerabilities or licenses incompatible with AGPL-3.0-only. See [security scanning](security-scanning.md).
+- Pull requests, including those from forks, run CI without repository secrets and with read-only tokens. No workflow uses `pull_request_target` or runs pull request code with write access. Code-scanning write permissions are limited to nightly and release jobs. The Semgrep and Trivy report uploader does not check out code. See [CI](ci.md).
+- Actions are pinned to commit SHAs and scanner images to digests. Gitleaks runs on every pull request. The other pull request scans run on applicable changes. Full scans, including CodeQL, run nightly and at release. Dependency review blocks new dependencies with high or critical vulnerabilities or licenses incompatible with AGPL-3.0-only. See [security scanning](security-scanning.md).
 - The Claude Code workflow runs on comments from people with write access and keeps read-only checkout credentials. It is the one workflow that reads a repository secret.
 - Release validation runs only when the owner starts it, publishes nothing and uses no build cache. It produces checksums and SBOMs, and records build provenance only when the owner asks. The source preview still has no signed distribution channel.
 - Migrations are append-only. CI rejects changes to applied migrations and unmarked destructive steps, and tests upgrades from each release checkpoint.

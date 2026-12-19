@@ -16,6 +16,8 @@ const require = createRequire(import.meta.url);
 const axeSource = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
 const baselinePath = path.join(appDir, "tests/desktop/accessibility-baseline.json");
 const update = process.argv.includes("--update-baseline");
+const desktopOnly = process.argv.includes("--desktop-only");
+if (update && desktopOnly) throw new Error("Updating the baseline requires all viewports.");
 const VIEWPORTS = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } };
 const IMPACTS = new Set(["serious", "critical"]);
 
@@ -25,6 +27,7 @@ const found = {};
 await withApp("accessibility", async ({ page, origin, errors }) => {
   await openWorkspace(page, origin, expect);
   for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
+    if (desktopOnly && viewportName !== "desktop") continue;
     await page.setViewportSize(viewport);
     for (const route of ROUTES) {
       await page.goto(origin + "/" + route);
@@ -92,7 +95,9 @@ if (process.exitCode) {
     if (!known) lines.push(`NEW  ${key}: ${v.help} (${v.nodes} elements, e.g. ${v.sample})`);
     else if (v.nodes > known.nodes) lines.push(`MORE ${key}: ${v.help} (${known.nodes} -> ${v.nodes} elements, e.g. ${v.sample})`);
   }
-  const fixed = Object.keys(baseline).filter(key => !found[key] || found[key].nodes < baseline[key].nodes);
+  const fixed = Object.keys(baseline).filter(key =>
+    (!desktopOnly || key.startsWith("desktop ")) && (!found[key] || found[key].nodes < baseline[key].nodes)
+  );
   console.log(`Accessibility: ${Object.keys(found).length} known-impact results, ${lines.length} regressions, ${fixed.length} improvements.`);
   for (const key of fixed) console.log(`Improved ${key}; lower the baseline with npm run check:a11y -- --update-baseline`);
   if (lines.length) {

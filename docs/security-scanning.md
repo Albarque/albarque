@@ -12,16 +12,16 @@ Report vulnerabilities privately as described in the [security policy](../SECURI
 | [Semgrep](https://semgrep.dev) | Unsafe code patterns, with community rules and the Albarque rules in [.semgrep/](../.semgrep/albarque.yaml) | Once enforcement is on, on error-level findings |
 | [Trivy](https://trivy.dev) | Known vulnerabilities in npm dependencies, and misconfiguration | Once enforcement is on, on high or critical findings with a fix |
 | [Dependency review](https://github.com/actions/dependency-review-action) | Dependencies a pull request adds or changes | A high or critical vulnerability, or a license not on the allow list |
-| [CodeQL](https://codeql.github.com) | Data-flow security issues in TypeScript and in the workflows | Results appear in code scanning and on pull requests |
+| [CodeQL](https://codeql.github.com) | Data-flow security issues in TypeScript and in the workflows | Results appear in code scanning |
 | [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh) | Mistakes and security problems in the workflows | Any finding |
 | [OpenSSF Scorecard](https://scorecard.dev) | Repository supply-chain practices | Results appear in code scanning |
 | [Dependabot](../.github/dependabot.yml) | Outdated and vulnerable dependencies and actions | Opens pull requests |
 
-On pull requests, Gitleaks scans only the pull request's commits and Semgrep reports only findings the changes introduce. On `main` and on the daily run, everything is scanned and the Semgrep, Trivy, CodeQL and Scorecard results go to the repository's code scanning alerts. Each run's job summary lists its findings.
+Gitleaks scans new commits on pull requests and on pushes to `main`. On pull requests, Semgrep reports findings introduced by applicable changes. Trivy runs on dependency, infrastructure and workflow inputs. Dependency review runs on dependency inputs and its own policy file. Workflow lint runs when workflow or scanner inputs change. Nightly and release validation run full scans and upload their results to code scanning. Scorecard keeps its own schedule.
 
 ## Turning on enforcement
 
-Semgrep and Trivy start in report-only mode, so existing findings can be reviewed before they block anyone. To make them block, set the repository variable `SECURITY_SCANS_ENFORCE` to `true` in Settings > Secrets and variables > Actions > Variables. Locally, add `--enforce`, for example `node scripts/security-scan.mjs trivy --enforce`.
+Semgrep and Trivy start in report-only mode, so existing findings can be reviewed before they block anyone. To make them block, set the repository variable `SECURITY_SCANS_ENFORCE` to `true` in Settings > Secrets and variables > Actions > Variables. Release validation enforces both scanners regardless of the repository variable. Locally, add `--enforce`, for example `node scripts/security-scan.mjs trivy --enforce`.
 
 Gitleaks, dependency review, workflow lint and the license check block from the start, because their baselines are clean.
 

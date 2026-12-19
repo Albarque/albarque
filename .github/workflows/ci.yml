@@ -1,16 +1,11 @@
-# Quality checks, tests and the desktop build for every pull request and
-# every push to main. See docs/ci.md for what each job does and how to run
-# the same checks locally.
+# Scoped validation on pull requests and main, full regression on demand.
 name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
-  schedule:
-    # Weekly, Monday 05:17 in Tokyo: catches breakage from the toolchain or
-    # the runner image when nothing has been pushed.
-    - cron: "17 20 * * 0"
   workflow_dispatch:
   workflow_call:
 
@@ -28,8 +23,44 @@ env:
   NODE_OPTIONS: --max-old-space-size=5120
 
 jobs:
+  scope:
+    name: Classify changes
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.scope.outputs.base }}
+      product: ${{ steps.scope.outputs.product }}
+      registry: ${{ steps.scope.outputs.registry }}
+      allUnit: ${{ steps.scope.outputs.allUnit }}
+      integration: ${{ steps.scope.outputs.integration }}
+      desktop: ${{ steps.scope.outputs.desktop }}
+      semgrep: ${{ steps.scope.outputs.semgrep }}
+      trivy: ${{ steps.scope.outputs.trivy }}
+      dependencies: ${{ steps.scope.outputs.dependencies }}
+      workflows: ${{ steps.scope.outputs.workflows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/classify-ci.mjs
+      - name: Check tracked file formatting
+        run: node scripts/check-format.mjs
+      - name: Test CI scope classification
+        if: steps.scope.outputs.workflows == 'true'
+        run: node --test scripts/test-ci-scope.mjs
+
   quality:
     name: Lint, format, types and structure
+    needs: scope
+    if: >-
+      !cancelled() &&
+      ((github.event_name != 'pull_request' && github.event_name != 'push') ||
+      (needs.scope.result == 'success' && (needs.scope.outputs.registry == 'true')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -44,41 +75,68 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run check:feature-registry
-      - run: npm run lint
-      - run: npm run check:format
-      - run: npm run check:types
-      - run: npm run check:architecture
-      - run: npm run check:licenses
+      - if: ${{ needs.scope.result == 'skipped' || needs.scope.outputs.product == 'true' }}
+        run: npm run lint
+      - if: needs.scope.result == 'skipped'
+        run: npm run check:format
+      - if: ${{ needs.scope.result == 'skipped' || needs.scope.outputs.product == 'true' }}
+        run: npm run check:types
+      - if: ${{ needs.scope.result == 'skipped' || needs.scope.outputs.product == 'true' }}
+        run: npm run check:architecture
+      - if: needs.scope.result == 'skipped' || needs.scope.outputs.dependencies == 'true'
+        run: npm run check:licenses
       - name: Check migrations
+        if: ${{ needs.scope.result == 'skipped' || needs.scope.outputs.product == 'true' }}
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ needs.scope.outputs.base }}
         run: |
-          if [ -n "$BASE_REF" ]; then
-            npm run check:migrations -- --base "origin/$BASE_REF"
+          if [ -n "$BASE_SHA" ]; then
+            npm run check:migrations -- --base "$BASE_SHA"
           else
             npm run check:migrations
           fi
       - name: Report unused files, exports and dependencies (report only)
+        if: github.event_name != 'pull_request' && github.event_name != 'push'
         run: npm run check:unused -- --reporter compact
 
   test:
     name: Unit and integration tests
+    needs: scope
+    if: >-
+      !cancelled() &&
+      ((github.event_name != 'pull_request' && github.event_name != 'push') ||
+      (needs.scope.result == 'success' && (needs.scope.outputs.product == 'true')))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
-      # Runs unit and integration tests together and fails if coverage
-      # drops below the floor in vitest.config.ts.
-      - run: npm run check:coverage -- --maxWorkers=2
+      - name: Run affected unit tests
+        if: needs.scope.result == 'success'
+        env:
+          BASE_SHA: ${{ needs.scope.outputs.base }}
+          ALL_UNIT: ${{ needs.scope.outputs.allUnit }}
+        run: |
+          if [ "$ALL_UNIT" = "true" ]; then
+            npm run check:test -- --maxWorkers=2
+          else
+            npm run check:test -- --changed "$BASE_SHA" --passWithNoTests --maxWorkers=2
+          fi
+      - name: Run integration tests
+        if: needs.scope.outputs.integration == 'true'
+        run: npm run check:integration -- --maxWorkers=2
+      - name: Run the full suite with the coverage floor
+        if: github.event_name != 'pull_request' && github.event_name != 'push'
+        run: npm run check:coverage -- --maxWorkers=2
       - name: Add the coverage summary to the job summary
-        if: always()
+        if: always() && github.event_name != 'pull_request' && github.event_name != 'push'
         run: |
           if [ -f coverage/coverage-summary.json ]; then
             # shellcheck disable=SC2016 # JavaScript template strings, not shell
@@ -91,6 +149,11 @@ jobs:
 
   desktop:
     name: Desktop build and smoke test
+    needs: scope
+    if: >-
+      !cancelled() &&
+      ((github.event_name != 'pull_request' && github.event_name != 'push') ||
+      (needs.scope.result == 'success' && (github.event_name == 'pull_request' && needs.scope.outputs.desktop == 'true')))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -114,8 +177,14 @@ jobs:
       - name: Smoke test the compiled app
         run: |
           PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(command -v google-chrome) npm run check:smoke
-      - run: npm run desktop:package
+      - name: Desktop-width accessibility and keyboard checks
+        if: github.event_name == 'pull_request'
+        run: |
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(command -v google-chrome) npm run check:a11y -- --desktop-only
+      - if: github.event_name != 'pull_request' && github.event_name != 'push'
+        run: npm run desktop:package
       - name: Check the portable application
+        if: github.event_name != 'pull_request' && github.event_name != 'push'
         run: |
           test -x dist-desktop/linux-unpacked/albarque-open
           test ! -e dist-desktop/linux-unpacked/resources/app-update.yml
@@ -127,3 +196,42 @@ jobs:
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  scoped-security:
+    name: Scoped security
+    needs: scope
+    if: >-
+      !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push')
+    uses: ./.github/workflows/security.yml
+    with:
+      scoped: true
+      base: ${{ needs.scope.outputs.base }}
+      semgrep: ${{ github.event_name == 'pull_request' && needs.scope.outputs.semgrep == 'true' }}
+      trivy: ${{ github.event_name == 'pull_request' && needs.scope.outputs.trivy == 'true' }}
+      dependencies: ${{ github.event_name == 'pull_request' && needs.scope.outputs.dependencies == 'true' }}
+      workflows: ${{ github.event_name == 'pull_request' && needs.scope.outputs.workflows == 'true' }}
+    permissions:
+      contents: read
+
+  fast:
+    name: Fast PR checks
+    needs: [scope, quality, test, desktop, scoped-security]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify applicable checks ran successfully
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          PR: ${{ github.event_name == 'pull_request' }}
+        run: |
+          jq -e --arg pr "$PR" '
+            def passed($job; $selected):
+              .[$job].result == (if $selected then "success" else "skipped" end);
+            .scope.outputs as $scope |
+            passed("scope"; true) and
+            passed("quality"; $scope.registry == "true") and
+            passed("test"; $scope.product == "true") and
+            passed("desktop"; $pr == "true" and $scope.desktop == "true") and
+            passed("scoped-security"; true)
+          ' <<< "$RESULTS"
