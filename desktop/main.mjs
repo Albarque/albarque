@@ -27,6 +27,7 @@ import { keyProtection, loadMasterKey } from "./keys.mjs";
 import { deleteDesktopData, hasInterruptedDataDeletion, RESET_DATA_ARG, scheduleDataDeletion, UNINSTALL_DATA_ARG } from "./data-deletion.mjs";
 import { fitToWorkArea, minimumSize, openingBounds } from "./window-bounds.mjs";
 import { createUpdater, releaseChannel, updateUnsupportedReason, verifyAppImageUpdate } from "./updates.mjs";
+import { distributionMethod, loginItemSupported } from "./distribution.mjs";
 import { isNewerVersion, STATUS_WINDOW_SIZE, statusLocale, statusWindowHtml } from "./status-window.mjs";
 import {
   chooseAppPort,
@@ -57,9 +58,11 @@ const WINDOW_MENUS = new Set(["file", "edit", "view", "window"]);
 // A test build of a branch (docs/maintenance/releases.md) runs from wherever
 // it was unpacked, next to the installed app and on the same data.
 const TEST_BUILD = /^[^-+]+-test\./.test(app.getVersion());
+// A Microsoft Store install, or a direct download (desktop/distribution.mjs).
+const DISTRIBUTION = distributionMethod({ platform: process.platform, windowsStore: process.windowsStore });
 // The OS keeps "open at login" for Windows and macOS; Linux has no API for it.
 // A test build leaves it alone: it would point login at the unpacked copy.
-const LOGIN_ITEM_SUPPORTED = (process.platform === "win32" || MAC) && !TEST_BUILD;
+const LOGIN_ITEM_SUPPORTED = (process.platform === "win32" || MAC) && !TEST_BUILD && loginItemSupported(DISTRIBUTION);
 // Notifications take a PNG on every platform.
 const ICON = path.join(ICONS_DIR, "albarque-256.png");
 
@@ -252,8 +255,10 @@ async function startUpdater() {
       env: process.env,
       profile,
       hasUpdateConfig: app.isPackaged && existsSync(path.join(process.resourcesPath, "app-update.yml")),
-      version: app.getVersion()
+      version: app.getVersion(),
+      distribution: DISTRIBUTION
     }),
+    distribution: DISTRIBUTION,
     // Until the user chooses, a copy follows the channel it came from.
     channel: preferences.updateChannel ?? releaseChannel(app.getVersion()),
     notify: (message) => showNotification({ ...message, url: "/settings/app" }),

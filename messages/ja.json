@@ -4491,6 +4491,7 @@
       "unavailable": "このAlbarqueは自動で更新されません。",
       "development": "ソースから実行中はアップデートは無効です。",
       "packageManager": "システムのパッケージマネージャーでAlbarqueを更新してください。",
+      "store": "このAlbarqueはMicrosoft Storeが最新の状態に保ちます。今すぐ更新を確認するには、Storeのライブラリを開いてください。",
       "checkError": "アップデートを確認できませんでした。",
       "installError": "アップデートをインストールできませんでした。",
       "notice": {
