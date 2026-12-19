@@ -45,7 +45,7 @@ The browser checks use Playwright Chromium. Run `npx playwright install chromium
 | [Release validation](../.github/workflows/release-validation.yml) | By hand, by the owner only | Full validation on the selected ref, with enforced Semgrep and Trivy, Windows and Linux packages, checksums, SBOMs and optional provenance |
 | [Claude Code](../.github/workflows/claude.yml) | `@claude` mentions | Assistant replies |
 
-Docs-only PRs run Gitleaks, plus registry validation for changes under `docs/feature-registry`. Code PRs run lint, types, and affected unit tests. Shared inputs, dependency changes and deletions fall back to the full unit suite without coverage. Migrations, desktop code, server and API changes run integration tests. Workflow changes run actionlint and zizmor. If Git cannot resolve the comparison base, CI selects all applicable checks.
+Docs-only PRs run formatting and Gitleaks, plus registry validation for changes under `docs/feature-registry`. Code PRs run lint, types, and affected unit tests. Shared inputs, dependency changes and deletions fall back to the full unit suite without coverage. Migrations, desktop code, server and API changes run integration tests. Workflow changes run actionlint and zizmor. If Git cannot resolve the comparison base, CI selects all applicable checks.
 
 Fork PRs use GitHub-hosted runners with read-only tokens. Security reports are uploaded to code scanning by a separate job in nightly and release validation. PR runs cancel superseded heads and cache npm downloads. Release packages use a clean dependency install without an Actions cache. Browser failure artifacts contain fixture data and expire after seven days.
 

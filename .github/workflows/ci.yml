@@ -48,6 +48,8 @@ jobs:
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/classify-ci.mjs
+      - name: Check tracked file formatting
+        run: node scripts/check-format.mjs
       - name: Test CI scope classification
         if: steps.scope.outputs.workflows == 'true'
         run: node --test scripts/test-ci-scope.mjs
@@ -75,7 +77,8 @@ jobs:
       - run: npm run check:feature-registry
       - if: ${{ needs.scope.result == 'skipped' || needs.scope.outputs.product == 'true' }}
         run: npm run lint
-      - run: npm run check:format
+      - if: needs.scope.result == 'skipped'
+        run: npm run check:format
       - if: ${{ needs.scope.result == 'skipped' || needs.scope.outputs.product == 'true' }}
         run: npm run check:types
       - if: ${{ needs.scope.result == 'skipped' || needs.scope.outputs.product == 'true' }}
