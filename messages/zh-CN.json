@@ -4491,6 +4491,7 @@
       "unavailable": "这份 Albarque 不会自动更新。",
       "development": "从源代码运行时不检查更新。",
       "packageManager": "请用系统的软件包管理器更新 Albarque。",
+      "store": "此 Albarque 由 Microsoft Store 保持最新。要立即检查更新，请打开 Microsoft Store 的“库”。",
       "checkError": "无法检查更新。",
       "installError": "无法安装更新。",
       "notice": {

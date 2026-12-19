@@ -12,6 +12,8 @@ export type UpdateState = {
   status: UpdateStatus; currentVersion: string; availableVersion: string | null; progress: number | null; checkedAt: string | null; reason: string | null;
   /** The channel this version belongs to, and the one it updates from. Older desktop builds leave these out. */
   channel?: ReleaseChannel; updateChannel?: ReleaseChannel;
+  /** "store" for a Microsoft Store install, which the Store updates (desktop/distribution.mjs). Older desktop builds leave it out. */
+  distribution?: "store" | "direct";
 };
 /** locale: the app's language, so the desktop's own windows (starting, updating) match it. */
 type SettingsPatch = { closeToTray?: boolean; openAtLogin?: boolean; updateChannel?: ReleaseChannel; locale?: string };
@@ -191,6 +193,7 @@ function updateMessage(update: UpdateState | null, t: ReturnType<typeof useTrans
   if (!update) return t("updates.unavailable");
   switch (update.status) {
     case "unsupported":
+      if (update.reason === "store") return t("updates.store");
       if (update.reason === "package-manager") return t("updates.packageManager");
       if (update.reason === "development") return t("updates.development");
       if (update.reason === "test-build" || update.reason === "dev-build") return t("updates.testBuild");

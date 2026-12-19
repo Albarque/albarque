@@ -12,6 +12,10 @@
  * newest preview or stable version, and dev takes development builds. Test
  * builds of a branch (0.2.1-test.7) are portable and never update themselves.
  *
+ * A copy installed from the Microsoft Store (desktop/distribution.mjs) never
+ * runs this updater: the Store installs its updates, and two updaters would
+ * fight over the same files.
+ *
  * Kept free of Electron imports: electron-updater's `autoUpdater` and the
  * notification function are passed in, so the logic can be tested.
  */
@@ -40,7 +44,8 @@ export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 /**
  * @typedef {"unsupported" | "idle" | "checking" | "downloading" | "ready" | "current" | "error"} UpdateStatus
  * @typedef {"stable" | "preview" | "dev"} ReleaseChannel
- * @typedef {{ status: UpdateStatus, currentVersion: string, availableVersion: string | null, progress: number | null, checkedAt: string | null, reason: string | null, channel: ReleaseChannel, updateChannel: ReleaseChannel }} UpdateState
+ * @typedef {import("./distribution.mjs").DistributionMethod} DistributionMethod
+ * @typedef {{ status: UpdateStatus, currentVersion: string, availableVersion: string | null, progress: number | null, checkedAt: string | null, reason: string | null, channel: ReleaseChannel, updateChannel: ReleaseChannel, distribution: DistributionMethod }} UpdateState
  * @typedef {{
  *   autoDownload: boolean,
  *   allowPrerelease: boolean,
@@ -98,11 +103,14 @@ const UPDATER_CHANNEL = { stable: "latest", preview: "beta", dev: "dev" };
 
 /**
  * Whether this copy of the app can update itself.
- * @param {{ isPackaged: boolean, platform: NodeJS.Platform, env: NodeJS.ProcessEnv, profile: string | null, hasUpdateConfig: boolean, version?: string }} context
+ * @param {{ isPackaged: boolean, platform: NodeJS.Platform, env: NodeJS.ProcessEnv, profile: string | null, hasUpdateConfig: boolean, version?: string, distribution?: DistributionMethod }} context
  * @returns {string | null} why not, or null when it can
  */
-export function updateUnsupportedReason({ isPackaged, platform, env, profile, hasUpdateConfig, version = "" }) {
+export function updateUnsupportedReason({ isPackaged, platform, env, profile, hasUpdateConfig, version = "", distribution = "direct" }) {
   if (!isPackaged) return "development";
+  // The Microsoft Store updates its packages itself, whatever channel the
+  // copy came from; a package can't replace its own files anyway.
+  if (distribution === "store") return "store";
   // A portable test build runs from wherever it was unpacked; replacing it
   // with a release would quietly end the test.
   if (prereleaseId(version) === "test") return "test-build";
@@ -119,6 +127,7 @@ export function updateUnsupportedReason({ isPackaged, platform, env, profile, ha
  *   currentVersion: string,
  *   unsupportedReason: string | null,
  *   channel?: ReleaseChannel,
+ *   distribution?: DistributionMethod,
  *   verifyDownloaded?: (info: any) => Promise<void>,
  *   notify: (message: { title: string, body: string }) => void,
  *   onChange?: (state: UpdateState) => void,
@@ -133,6 +142,7 @@ export function createUpdater({
   currentVersion,
   unsupportedReason,
   channel = "stable",
+  distribution = "direct",
   verifyDownloaded,
   notify,
   onChange = () => {},
@@ -150,7 +160,8 @@ export function createUpdater({
     checkedAt: null,
     reason: unsupportedReason,
     channel: releaseChannel(currentVersion),
-    updateChannel: channel
+    updateChannel: channel,
+    distribution
   };
   let downloadGeneration = 0;
   let notifiedVersion = /** @type {string | null} */ (null);

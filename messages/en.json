@@ -4491,6 +4491,7 @@
       "unavailable": "This copy of Albarque doesn't update itself.",
       "development": "Updates are off while running from source.",
       "packageManager": "Update Albarque with your system's package manager.",
+      "store": "The Microsoft Store keeps this copy of Albarque up to date. To check for an update now, open the Store's Library.",
       "checkError": "Could not check for updates.",
       "installError": "Could not install the update.",
       "notice": {
