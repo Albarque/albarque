@@ -58,6 +58,19 @@ test("CI scope follows the tested Git tree and falls back when the base is missi
   );
   base = head;
 
+  for (const path of [
+    "src/i18n/request.ts",
+    "src/i18n/routing.ts",
+    "src/middleware.ts",
+    "src/lib/host-routing.ts",
+    "src/lib/preferences.ts",
+  ]) {
+    write(path);
+    head = commit();
+    assert.equal(scope(base).desktop, "true", path);
+    base = head;
+  }
+
   write("package-lock.json");
   head = commit();
   assert.deepEqual(

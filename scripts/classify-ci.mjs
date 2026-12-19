@@ -30,7 +30,9 @@ const scope = {
   registry: Boolean(product || any(/^docs\/feature-registry\//)),
   allUnit: Boolean(shared || changes?.some((status, index) => index % 2 === 0 && status === "D")),
   integration: shared || any(/^(src\/(app\/api\/|lib\/(server\/|product-transport\/))|db\/|desktop\/)|\.integration\.test\.[cm]?[jt]sx?$/),
-  desktop: shared || any(/^(src\/(app\/(?!api\/)|components\/|styles\/)|desktop\/|db\/|messages\/|public\/|tests\/desktop\/)/),
+  desktop: shared
+    || any(/^(src\/(app\/(?!api\/)|components\/|i18n\/|styles\/|lib\/(client|hooks)\/)|desktop\/|db\/|messages\/|public\/|tests\/desktop\/)/)
+    || any(/^src\/(middleware|proxy|lib\/(host-routing|maintenance|preferences))\.[cm]?[jt]s$/),
   semgrep: !docsOnly,
   trivy: dependencies || any(/(^|\/)(Dockerfile[^/]*|[^/]*\.tf|compose[^/]*\.ya?ml|\.trivyignore[^/]*)$|^(infra\/|\.github\/workflows\/)|^scripts\/security-scan\.mjs$/),
   dependencies,
