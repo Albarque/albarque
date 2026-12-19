@@ -120,11 +120,7 @@ export function NavigationSections({
     <>
       <div className="om-sidebar-kicker">{t("workspace")}</div>
       <nav className="om-sidebar-section" aria-label={tWorkbench("navLabel")}>
-        {NAV.map(navItem)}
-      </nav>
-      <div className="om-sidebar-kicker">{t("mailSection")}</div>
-      <nav className="om-sidebar-section om-sidebar-mail" aria-label={t("mailSection")}>
-        {navItem(INBOX)}
+        {[INBOX, ...NAV].map(navItem)}
       </nav>
       <div className="om-sidebar-kicker">{t("settingsSection")}</div>
       <div className="om-sidebar-section">
