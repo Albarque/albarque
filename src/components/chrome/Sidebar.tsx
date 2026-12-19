@@ -120,11 +120,7 @@ export function NavigationSections({
     <>
       <div className="om-sidebar-kicker">{t("workspace")}</div>
       <nav className="om-sidebar-section" aria-label={tWorkbench("navLabel")}>
-        {NAV.map(navItem)}
-      </nav>
-      <div className="om-sidebar-kicker">{t("mailSection")}</div>
-      <nav className="om-sidebar-section om-sidebar-mail" aria-label={t("mailSection")}>
-        {navItem(INBOX)}
+        {[INBOX, ...NAV].map(navItem)}
       </nav>
       <div className="om-sidebar-kicker">{t("settingsSection")}</div>
       <div className="om-sidebar-section">
@@ -146,8 +142,8 @@ export function NavigationSections({
   );
 }
 /**
- * Desktop: the pages run along the top bar, so the sidebar is all mail. Inbox heads it and its
- * mail status, categories and folders fill the rest, scrolling as one list.
+ * Desktop: the pages, Inbox included, run along the top bar. The sidebar is all mail and the shell
+ * shows it on the Inbox page only: its mail status, categories and folders scroll as one list.
  */
 export function Sidebar(props: NavigationSectionsProps) {
   const t = useTranslations("nav");
@@ -157,12 +153,13 @@ export function Sidebar(props: NavigationSectionsProps) {
     </aside>
   );
 }
-/** The pages, plus Feedback and Settings at the end, as a row in the desktop top bar. */
+/** Inbox and the pages, plus Extensions and Settings at the end, as a row in the desktop top bar. */
 export function TopNavigation({ active, counts, onPrefetch, onSelect, pins = [] }: Pick<NavigationSectionsProps, "active" | "counts" | "onPrefetch" | "onSelect" | "pins">) {
   const t = useTranslations("nav");
   const tWorkbench = useTranslations("workbench");
   const locale = useLocale();
   const pages = [
+    { id: "inbox", label: t("inbox"), icon: <Mail size={16} /> },
     { id: "today", label: t("today"), icon: <Sun size={16} /> },
 
     { id: "projects", label: t("projects"), icon: <FolderKanban size={16} /> },
@@ -182,6 +179,11 @@ export function TopNavigation({ active, counts, onPrefetch, onSelect, pins = [] 
       badge === 1 ? "1 unread item" : `${badge} unread items`,
       `${badge} 项未读`,
       `未読 ${badge} 件`,
+    ) : entry.id === "inbox" && badge ? localizedCopy(
+      locale,
+      `${badge} unread in Needs action and For review`,
+      `待处理和待查看中有 ${badge} 封未读`,
+      `要対応と確認待ちに未読 ${badge} 件`,
     ) : undefined;
     return (
       <button
