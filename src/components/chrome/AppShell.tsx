@@ -279,6 +279,9 @@ export function AppShell({ children }: AppShellProps) {
     && (manager.effectiveOnboardingTodos?.length ?? 0) > 0
     && !manager.checklistCollapsed;
 
+  // The mail folder sidebar belongs to the Inbox page; every other page gets the full width.
+  const showSidebar = active === "inbox";
+
   const handleMenuClick = () => {
     const isDesktop = typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches;
     if (isDesktop) {
@@ -290,7 +293,7 @@ export function AppShell({ children }: AppShellProps) {
   };
 
   return (
-    <div className={sidebarCollapsed ? "om-app-shell om-app-shell-sidebar-collapsed" : "om-app-shell"} data-button-density={active === "inbox" ? "inbox" : "compact"}>
+    <div className={sidebarCollapsed && showSidebar ? "om-app-shell om-app-shell-sidebar-collapsed" : "om-app-shell"} data-sidebar={showSidebar ? "mail" : "none"} data-button-density={active === "inbox" ? "inbox" : "compact"}>
       <a href="#om-main-content" className="om-skip-link">{tCommon("skipToMain")}</a>
       <TopBar plan={plan}
         menuLabel={tCommon("openMenu")}
@@ -302,10 +305,12 @@ export function AppShell({ children }: AppShellProps) {
         } : undefined}
         navigation={<TopNavigation active={active} counts={counts} onPrefetch={prefetchNavTarget} onSelect={onSelect} pins={pins} />}
       />
-      <Sidebar active={active} collapsed={sidebarCollapsed} counts={counts} onPrefetch={prefetchNavTarget} onSelect={onSelect}
-        inboxSections={managerUserId ? <SidebarInboxSections userId={managerUserId}
-          counts={inboxActions?.owner === managerUserId ? inboxActions.counts : null}
-          unreadCounts={inboxActions?.owner === managerUserId ? inboxActions.unreadCounts : null} /> : null} />
+      {showSidebar ? (
+        <Sidebar active={active} collapsed={sidebarCollapsed} counts={counts} onPrefetch={prefetchNavTarget} onSelect={onSelect}
+          inboxSections={managerUserId ? <SidebarInboxSections userId={managerUserId}
+            counts={inboxActions?.owner === managerUserId ? inboxActions.counts : null}
+            unreadCounts={inboxActions?.owner === managerUserId ? inboxActions.unreadCounts : null} /> : null} />
+      ) : null}
       <main className="om-main" id="om-main-content" tabIndex={-1}>
         {staging && <p className="om-web-update-banner">{localizedCopy(locale, "Staging environment", "预发布环境", "ステージング環境")}</p>}
         <WebUpdateBanner />

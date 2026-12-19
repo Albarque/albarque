@@ -5122,6 +5122,13 @@ h3 {
   .om-app-shell-sidebar-collapsed {
     grid-template-columns: 0 minmax(0, 1fr);
   }
+
+  /* Only the Inbox page has the mail sidebar; other pages use the full width and need no menu toggle. */
+  .om-app-shell[data-sidebar="none"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .om-app-shell[data-sidebar="none"] .om-main { grid-column: 1; }
+  .om-app-shell[data-sidebar="none"] .om-brand-header > [data-guide-menu] { display: none; }
 }
 
 /* Brand header (top bar) */
