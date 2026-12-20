@@ -1,8 +1,8 @@
 "use client";
-import { Mail, Users, Sun, CalendarDays, FolderKanban, BookOpen, MessageSquareText, Puzzle, Settings as SettingsIcon } from "lucide-react";
+import { Mail, Users, Sun, CalendarDays, FolderKanban, BookOpen, MessageSquareText, Puzzle, ChevronDown, Settings as SettingsIcon } from "lucide-react";
 import { ExtensionIcon } from "@/components/extensions/ExtensionIcon";
 import { AlbatrossIcon } from "@/components/primitives/AlbatrossIcon";
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { localizedCopy } from "@/lib/preferences";
 import { requestInboxMailbox, requestInboxSelection, setInboxOnlyView, setSidebarInboxSlot, useSidebarInboxClaimed, useSidebarMailbox } from "./sidebar-inbox-slot";
@@ -158,6 +158,47 @@ export function TopNavigation({ active, counts, onPrefetch, onSelect, pins = [] 
   const t = useTranslations("nav");
   const tWorkbench = useTranslations("workbench");
   const locale = useLocale();
+  const pinSlot = useRef<HTMLDivElement>(null);
+  const pinRail = useRef<HTMLDivElement>(null);
+  const extensionControl = useRef<HTMLDivElement>(null);
+  const extensionTrigger = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const [pinsFit, setPinsFit] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const hasPins = pins.length > 0;
+  const overflow = hasPins && !pinsFit;
+  const showMenu = overflow && menuOpen;
+
+  useEffect(() => {
+    const slot = pinSlot.current;
+    const rail = pinRail.current;
+    if (!slot || !rail || typeof ResizeObserver === "undefined") return;
+
+    // The hidden rail keeps its intrinsic width so its visibility cannot change the fit.
+    const observer = new ResizeObserver(() => {
+      const available = slot.getBoundingClientRect().width;
+      const desktopVisible = slot.getClientRects().length > 0;
+      const fits = hasPins && desktopVisible && rail.getBoundingClientRect().width <= available;
+      if (!fits && rail.contains(document.activeElement)) extensionTrigger.current?.focus();
+      if (fits || !hasPins || !desktopVisible) {
+        if (extensionControl.current?.contains(document.activeElement)) extensionTrigger.current?.focus();
+        setMenuOpen(false);
+      }
+      setPinsFit(fits);
+    });
+    observer.observe(slot);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [hasPins]);
+
+  useEffect(() => {
+    if (!showMenu) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !extensionControl.current?.contains(event.target)) setMenuOpen(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [showMenu]);
   const pages = [
     { id: "inbox", label: t("inbox"), icon: <Mail size={16} /> },
     { id: "today", label: t("today"), icon: <Sun size={16} /> },
@@ -194,6 +235,7 @@ export function TopNavigation({ active, counts, onPrefetch, onSelect, pins = [] 
         title={utility || pin ? entry.label : undefined}
         aria-label={unread ? `${entry.label} · ${unread}` : utility || pin ? entry.label : undefined}
         aria-current={current ? "page" : undefined}
+        data-utility={utility ? entry.id : undefined}
         onFocus={() => onPrefetch?.(entry.id)}
         onPointerEnter={() => onPrefetch?.(entry.id)}
         onClick={() => onSelect(entry.id)}
@@ -204,19 +246,68 @@ export function TopNavigation({ active, counts, onPrefetch, onSelect, pins = [] 
       </button>
     );
   };
+  function selectExtension(id: string) {
+    extensionTrigger.current?.focus();
+    setMenuOpen(false);
+    onSelect(id);
+  }
+
   return (
     <>
-      <nav className="om-top-nav" aria-label={tWorkbench("navLabel")}>
+      <nav className="om-top-nav om-top-nav-pages" aria-label={tWorkbench("navLabel")}>
         {pages.map(page => item(page, active === page.id))}
-        {pins.length ? (
-          <span className="om-top-nav-pins">
-            {pins.map(pin => item({ id: `ext:${pin.id}`, label: pin.label, icon: <ExtensionIcon name={pin.icon} size={16} /> }, active === `ext:${pin.id}`, false, true))}
-          </span>
-        ) : null}
       </nav>
+      <div className="om-top-nav-pin-slot" ref={pinSlot}>
+        <div className="om-top-nav-pins" ref={pinRail} data-overflow={!pinsFit} aria-hidden={!pinsFit}>
+          {pins.map(pin => item({ id: `ext:${pin.id}`, label: pin.label, icon: <ExtensionIcon name={pin.icon} size={16} /> }, active === `ext:${pin.id}`, false, true))}
+        </div>
+      </div>
       <div className="om-brand-spacer" />
       <nav className="om-top-nav om-top-nav-utilities" aria-label={t("settingsSection")}>
-        {utilities.map(entry => item(entry, entry.current, true))}
+        {utilities.map(entry => entry.id !== "extensions" ? item(entry, entry.current, true) : (
+          <div key={entry.id} className="om-top-nav-extension-control" ref={extensionControl}
+            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false); }}
+            onKeyDown={event => {
+              if (!showMenu || event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              extensionTrigger.current?.focus();
+              setMenuOpen(false);
+            }}>
+            <button type="button" ref={extensionTrigger}
+              className="om-top-nav-item om-top-nav-utility om-top-nav-extension-trigger"
+              aria-current={!overflow && entry.current ? "page" : undefined}
+              aria-expanded={overflow ? showMenu : undefined}
+              aria-controls={showMenu ? panelId : undefined}
+              data-active={(entry.current || (overflow && pins.some(pin => active === `ext:${pin.id}`))) || undefined}
+              onFocus={() => onPrefetch?.(entry.id)}
+              onPointerEnter={() => onPrefetch?.(entry.id)}
+              onClick={() => { if (overflow) setMenuOpen(!showMenu); else onSelect(entry.id); }}>
+              <span className="om-top-nav-icon" aria-hidden="true">{entry.icon}</span>
+              <span>{entry.label}</span>
+              {hasPins ? <ChevronDown className="om-top-nav-extension-chevron" size={14} aria-hidden="true" /> : null}
+            </button>
+            {showMenu ? (
+              <div className="om-top-nav-extension-panel" id={panelId}>
+                {pins.map(pin => {
+                  const id = `ext:${pin.id}`;
+                  return (
+                    <button key={pin.id} type="button" className="om-top-nav-item" aria-current={active === id ? "page" : undefined}
+                      onFocus={() => onPrefetch?.(id)} onPointerEnter={() => onPrefetch?.(id)} onClick={() => selectExtension(id)}>
+                      <span className="om-top-nav-icon"><ExtensionIcon name={pin.icon} size={16} /></span>
+                      <span>{pin.label}</span>
+                    </button>
+                  );
+                })}
+                <button type="button" className="om-top-nav-item om-top-nav-extension-catalog"
+                  aria-current={entry.current ? "page" : undefined} onClick={() => selectExtension(entry.id)}>
+                  <span className="om-top-nav-icon" aria-hidden="true">{entry.icon}</span>
+                  <span>{t("allExtensions")}</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ))}
       </nav>
     </>
   );
