@@ -5207,18 +5207,29 @@ h3 {
   .om-brand-header .om-icon-button { width: 32px; height: 32px; }
 }
 
-/* Pages along the top bar (desktop). Below 1280px Feedback and Settings show as icons only. */
-.om-top-nav { display: none; }
+/* Desktop pages and utilities reserve space before the pinned shortcuts. */
+.om-top-nav, .om-top-nav-pin-slot { display: none; }
 @media (min-width: 1024px) {
   .om-top-nav { display: flex; align-items: center; gap: 2px; min-width: 0; }
-  .om-brand-header > .om-top-nav:first-of-type { margin-left: var(--space-4); }
+  .om-top-nav-pages {
+    margin-inline-start: var(--space-1);
+    gap: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .om-top-nav-pages > .om-top-nav-item { flex: none; padding-inline: 5px; }
+  .om-top-nav-utilities,
+  .om-brand-header > .om-icon-button,
+  .om-brand-header > .om-brand-account,
+  .om-brand-header > .om-brand-actions { flex-shrink: 0; }
+  .om-top-nav-pin-slot + .om-brand-spacer { display: none; }
   .om-top-nav-item {
     position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     min-height: 32px;
-    padding: 4px 10px;
+    padding: 4px 7px;
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -5245,21 +5256,71 @@ h3 {
   }
   .om-top-nav-utility .om-top-nav-label { display: none; }
   .om-top-nav-utility { padding-inline: 8px; }
-}
-@media (min-width: 1024px) {
-  /* Pinned extensions follow the pages after a thin rule; icons only until there is room. */
-  .om-top-nav-pins { display: contents; }
-  .om-top-nav-pins::before { content: ""; inline-size: 1px; block-size: 18px; margin-inline: 4px; background: var(--line); }
+  .om-top-nav-utility[data-utility="feedback"] .om-top-nav-label { display: inline; }
+
+  .om-top-nav-pin-slot {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-inline-size: 0;
+    justify-content: flex-end;
+    align-items: center;
+  }
+  .om-top-nav-pins {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    inline-size: max-content;
+  }
+  .om-top-nav-pins[data-overflow="true"] {
+    position: absolute;
+    inset-inline-end: 0;
+    visibility: hidden;
+  }
+  .om-top-nav-pins:not(:empty)::before {
+    content: "";
+    inline-size: 1px;
+    block-size: 18px;
+    margin-inline: 4px;
+    background: var(--line);
+  }
   .om-top-nav-pin .om-top-nav-label { display: none; }
-  .om-top-nav-pin { padding-inline: 8px; }
-}
-@media (min-width: 1280px) {
-  .om-top-nav-utility .om-top-nav-label { display: inline; }
-  .om-top-nav-utility { padding-inline: 10px; }
-}
-@media (min-width: 1440px) {
-  .om-top-nav-pin .om-top-nav-label { display: inline; }
-  .om-top-nav-pin { padding-inline: 10px; }
+  .om-top-nav-pin { min-inline-size: 36px; justify-content: center; padding-inline: 8px; }
+
+  .om-top-nav-extension-control { position: relative; }
+  .om-top-nav-extension-trigger[data-active="true"] { background: var(--green-soft); color: var(--green); }
+  .om-top-nav-extension-trigger[aria-expanded="true"]:not([data-active="true"]) { background: var(--panel-soft); color: var(--ink); }
+  .om-top-nav-extension-chevron { flex: none; }
+  .om-top-nav-extension-trigger:not([aria-expanded]) .om-top-nav-extension-chevron { visibility: hidden; }
+  .om-top-nav-extension-panel {
+    position: absolute;
+    z-index: 20;
+    inset-block-start: calc(100% + 8px);
+    inset-inline-end: 0;
+    display: grid;
+    gap: 2px;
+    inline-size: 224px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--panel);
+    box-shadow: 0 8px 20px rgb(0 0 0 / 10%);
+  }
+  .om-top-nav-extension-panel .om-top-nav-item {
+    min-inline-size: 0;
+    gap: 8px;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .om-top-nav-extension-catalog { margin-block-start: 4px; }
+  .om-top-nav-extension-catalog::before {
+    position: absolute;
+    inset: -4px 4px auto;
+    border-block-start: 1px solid var(--line);
+    content: "";
+  }
 }
 
 /* Sidebar — desktop only */

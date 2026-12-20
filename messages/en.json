@@ -396,6 +396,7 @@
     "relationships": "Relationships",
     "knowledge": "Knowledge",
     "extensions": "Extensions",
+    "allExtensions": "All extensions",
     "feedback": "Feedback",
     "settings": "Settings",
     "releaseNotes": {
@@ -3554,7 +3555,7 @@
       },
       "extensions-store": {
         "title": "Install and manage extensions",
-        "body": "Choose an extension and open it to manage its records on this device."
+        "body": "Choose an extension and open it to manage its records on this device. On narrow desktop windows, open Extensions to find pinned shortcuts or choose All extensions to open the store."
       },
       "expense-book": {
         "title": "Record expenses and recurring bills",

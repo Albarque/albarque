@@ -396,6 +396,7 @@
     "relationships": "关系",
     "knowledge": "知识",
     "extensions": "扩展",
+    "allExtensions": "所有扩展",
     "feedback": "反馈",
     "settings": "设置",
     "releaseNotes": {
@@ -3554,7 +3555,7 @@
       },
       "extensions-store": {
         "title": "安装和管理扩展",
-        "body": "选择并打开扩展，在本机管理记录。"
+        "body": "选择并打开扩展，在本机管理记录。桌面窗口较窄时，打开“扩展”即可找到已固定的快捷方式，也可以选择“所有扩展”打开扩展商店。"
       },
       "expense-book": {
         "title": "记录支出和周期账单",
