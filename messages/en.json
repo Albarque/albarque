@@ -3610,7 +3610,7 @@
       },
       "mail-accounts": {
         "title": "Connect a mailbox",
-        "body": "Open Email in Settings to add a mailbox or change its sync window. Mail arrives for manual review."
+        "body": "In Settings → Mail accounts, choose Add account and follow the prompts. Select Sync now beside an account to check for new mail. Expand the account. Under Mailbox, open Import older mail, choose an earlier start date and select Start import. Under Sending, choose the primary account or edit Name on sent mail and select Save name. Review imported mail in Inbox."
       },
       "saved-replies": {
         "title": "Create a saved reply",

@@ -29,3 +29,7 @@ The desktop shell, embedded server and local workspace run under one operating s
 A compromised host, malicious dependency or lost backup can expose the workspace. The source preview has no signed distribution channel. Review dependencies and use synthetic accounts and a fresh profile for evaluation. Browser tests exercise a subset of local workflows and do not verify remote providers or a packaged desktop installation.
 
 The unpacked manual build has its own application identity. Its builder disables publishing and excludes local OAuth registrations and generated provider configuration. CI checks that the packaged application does not include an update feed. Only use trusted checkouts and dependencies when packaging the app.
+
+## Local follow-up storage
+
+The optional desktop assistant uses alba_information_policy, alba_follow_ups and alba_activity. These tables are owner-scoped, have row-level security enabled and grant no direct access to signed-in or anonymous clients. No permission or schedule is seeded. Follow-ups contain timing, state and opaque identifiers. Policy can contain user-supplied checklist items. Treat database backups as private. Restoring an older backup can restore older permissions, so review access before resuming background work.

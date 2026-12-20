@@ -52,6 +52,9 @@ await withApp("accessibility", async ({ page, origin, errors }) => {
 async function keyboardChecks(page, origin) {
   await page.goto(origin + "/today");
   await expect(page.locator("main").first()).toBeVisible();
+  // The navigation shell mounts before Today. Start the Tab sequence when
+  // there are controls beyond the theme switch and the initial load is done.
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   const seen = new Set();
   for (let step = 0; step < 15; step++) {
     await page.keyboard.press("Tab");
