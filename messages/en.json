@@ -3598,7 +3598,7 @@
       },
       "inbox-shortcuts": {
         "title": "Look up Inbox shortcuts",
-        "body": "Select the keyboard icon on the Inbox toolbar to see the available keys. If shortcuts are disabled, turn them on under Settings → Appearance."
+        "body": "Open the More menu (⋯) on the Inbox toolbar and choose Keyboard shortcuts to see the available keys. If shortcuts are disabled, turn them on under Settings → Appearance."
       },
       "extension-lock": {
         "title": "Set an extension PIN",
@@ -4491,6 +4491,7 @@
       "unavailable": "This copy of Albarque doesn't update itself.",
       "development": "Updates are off while running from source.",
       "packageManager": "Update Albarque with your system's package manager.",
+      "store": "The Microsoft Store keeps this copy of Albarque up to date. To check for an update now, open the Store's Library.",
       "checkError": "Could not check for updates.",
       "installError": "Could not install the update.",
       "notice": {
@@ -5221,7 +5222,7 @@
     "steps": {
       "0": {
         "title": "Start with Today",
-        "text": "Click Today in the sidebar. This is your daily briefing: important changes, your schedule, what to move forward, and decisions waiting for you. New accounts open here. After you connect your mailbox, Today and Alba list what you owe from the last 30 days, with the reason and one action each. Choose Sort my last 7 days when you connect to have the past week sorted first. Nothing is sent until you act."
+        "text": "Click Today in the top bar. This is your daily briefing: important changes, your schedule, what to move forward, and decisions waiting for you. New accounts open here. After you connect your mailbox, Today and Alba list what you owe from the last 30 days, with the reason and one action each. Choose Sort my last 7 days when you connect to have the past week sorted first. Nothing is sent until you act."
       },
       "1": {
         "title": "From Alba",

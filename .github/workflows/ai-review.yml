@@ -1,13 +1,7 @@
 name: AI review
 
-# Label-routed review: Codex-authored PRs get a Claude review, Claude-authored PRs
-# get a Codex review, high-risk PRs get both. Runs once when a PR is ready or a
-# routing label changes, never on every push. Policy and overrides: docs/ai-review.md.
-#
-# Claude runs here with the existing CLAUDE_CODE_OAUTH_TOKEN (subscription, no API
-# billing). Codex is asked through its GitHub integration with an `@codex review`
-# comment (ChatGPT plan allowance), so it needs no secret here. Fork PRs are never
-# reviewed. Reviewers only comment: they cannot push, approve or merge.
+# Routes Claude reviews at PR readiness or when a review label is added.
+# Authors and maintainers request Codex separately. See docs/ai-review.md.
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, labeled, synchronize, converted_to_draft]
@@ -20,10 +14,10 @@ on:
         required: true
         type: string
       reviewers:
-        description: Which reviewers to run on the current commit
+        description: How to route Claude on the current commit
         type: choice
         default: auto
-        options: [auto, claude, codex, both]
+        options: [auto, claude]
 
 permissions: {}
 
@@ -44,7 +38,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: write # status comment and the Codex request
+      pull-requests: write # status comment
     # One routing decision at a time per PR, so label bursts cannot start duplicates.
     concurrency:
       group: ai-review-route-${{ github.event.pull_request.number || inputs.pr_number }}
@@ -58,9 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
-          sparse-checkout: |
-            .github/scripts
-            .github/ai-review.json
+          sparse-checkout: .github
           persist-credentials: false
       - id: route
         env:
@@ -74,6 +66,10 @@ jobs:
         run: |
           if [ ! -f .github/scripts/ai-review-route.mjs ] || [ ! -f .github/ai-review.json ]; then
             echo "::notice::The routing script is not on the base branch yet, so nothing was routed. This is expected on the pull request that adds it."
+            exit 0
+          fi
+          if ! grep -q '^export function decideClaude(' .github/scripts/ai-review-route.mjs; then
+            echo "::notice::The base branch still has the previous review router. Routing resumes after the Claude-only router lands."
             exit 0
           fi
           node .github/scripts/ai-review-route.mjs
