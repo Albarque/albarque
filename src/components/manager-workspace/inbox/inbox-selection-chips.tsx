@@ -4,7 +4,7 @@ import { ChevronDown, RotateCcw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { EmailLabelWithCounts, InboxViewCounts, MailStatus } from "@/lib/types";
 import { MAX_INBOX_CATEGORIES, visibleMailStatuses } from "@/lib/inbox-query";
-import { cycleInboxChip } from "./inbox-filter-params";
+import { cycleInboxChip } from "@/lib/inbox-view-selection";
 import styles from "./inbox-controls.module.css";
 export function InboxSelectionChips({ statuses, categories, labels, counts, openCounts, onStatus, onCategory, onClearStatus, onClearCategories, onIntent, onManage, onPin, pendingPinIds }: {
   statuses: string[];

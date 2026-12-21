@@ -1,128 +1,41 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { importLegacyInboxExclusions, inboxAccountScope, readInboxQueryParams, splitLegacyStatusTokens, regularMailStatuses, resolveInboxCategorySelection, resolveInboxStatusSelection, visibleInboxSelection, visibleMailStatuses, type InboxQuery } from "@/lib/inbox-query";
+import { importLegacyInboxExclusions, readInboxQueryParams, regularMailStatuses, visibleMailStatuses, type InboxQuery } from "@/lib/inbox-query";
 import { folderSearchQuery } from "@/lib/mail-folders-client";
 import type { MailStatus } from "@/lib/types";
-import { attentionWorkflows } from "@/components/manager-workspace/inbox/mail-navigation";
-import { categoryPicksAsSlugs, cycleInboxChip, inboxQueryForChipSelections, withInboxLeaveOuts } from "@/components/manager-workspace/inbox/inbox-filter-params";
-import { hasInboxFilterParams, inboxChipStorageKey, readInboxChipSelections, saveInboxChipSelections } from "@/components/manager-workspace/inbox/inbox-startup";
 import { useInboxMailboxState } from "@/components/manager-workspace/inbox/use-inbox-mailbox-state";
-import { inboxSelectionHref } from "@/components/chrome/SidebarInboxSections";
-import { getInboxOnlyView, onInboxMailboxRequest, onInboxSelectionRequest, recentPicksBeforeClick, requestInboxMailbox, requestInboxSelection, resetSortingPreferencesForTests, setCategoryHidden, setInboxOnlyView, setLeftOutOfInbox, setPicksBeforeClick, setSidebarMailbox, setSortingHidden, sortingKey, useHiddenSorting, useInboxLeftOut, useInboxOnlyView, useSidebarMailbox } from "@/components/chrome/sidebar-inbox-slot";
+import {
+  accountInboxPicks, backFromOnlyInboxCategory, canonicalInboxHref, categoryPicksAsSlugs, cycleInboxChip, getInboxOnlyView, hasInboxFilterParams,
+  inboxChipStorageKey, inboxEffectivePicks, inboxMailboxParams, inboxMailboxView, inboxMailStatuses, inboxOnlyViewScope, inboxQueryForChipSelections,
+  inboxSearchHref, inboxSearchToolsQuery, inboxSelectionHref, inboxSelectionParams, inboxSelectionTarget, inboxViewQuery, initialInboxPicks,
+  legacyInboxMailbox, migratedInboxPicks, onInboxMailboxRequest, onInboxSelectionRequest, readInboxChipSelections, recentPicksBeforeClick,
+  requestInboxMailbox, requestInboxSelection, resetInboxViewSelectionForTests, saveInboxChipSelections, setCategoryHidden, setLeftOutOfInbox,
+  setPicksBeforeClick, setSidebarMailbox, setSortingHidden, showOnlyInboxCategory, sortingKey, startupInboxPicks, withInboxLeaveOuts,
+  type InboxAddressState, type InboxSelectionStorage,
+} from "./inbox-view-selection";
+import { useHiddenSorting, useInboxLeftOut, useInboxOnlyView, useSidebarMailbox } from "./use-inbox-view-selection";
 /**
- * Characterization of the Inbox view selection as of main 39b95ec: the addresses, saved picks,
- * device lists and queries the Inbox and the sidebar produce today. The refactor keeps them.
+ * The Inbox view selection through its interface. The address, saved-pick, device-list and query
+ * expectations were pinned against main 39b95ec before the selection moved here, and still hold.
  */
 
-// --- Copied from InboxRouteSurface.tsx (39b95ec) so its outputs can be pinned before they move. ---
-type Updates = Record<string, string | string[] | null>;
-function routeSetParamsHref(pathname: string, search: string, updates: Updates) {
-  const next = new URLSearchParams(search);
-  for (const [key, value] of Object.entries(updates)) {
-    if (Array.isArray(value)) {
-      const existing = next.getAll(key);
-      const desired = Array.from(new Set(value.filter((entry) => Boolean(entry))));
-      const same = existing.length === desired.length && existing.every((entry, index) => entry === desired[index]);
-      if (!same) {
-        next.delete(key);
-        for (const entry of desired) next.append(key, entry);
-      }
-    } else if (value === null || value === "all" || value === "") {
-      next.delete(key);
-    } else {
-      next.set(key, value);
-    }
-  }
-  const ordered = new URLSearchParams();
-  const canonicalKeys = ["workflow", "excludeWorkflow", "mailView", "category", "priority", "flag", "flagged", "unread", "q", "sort", "refine", "categoryPicker"];
-  for (const key of canonicalKeys) {
-    for (const value of next.getAll(key)) ordered.append(key, value);
-  }
-  next.forEach((value, key) => {
-    if (!canonicalKeys.includes(key)) ordered.append(key, value);
-  });
-  const query = ordered.toString();
-  return query ? `${pathname}?${query}` : pathname;
-}
-type RouteSelection = {
-  legacyMailbox?: string; requestedMailbox: string | null; statusSelection: string[]; categoryFilter: string[];
-  priorityFilter: string; flagFilter: string; flaggedOnly: boolean; unreadOnly: boolean; searchQuery: string; sortOrder: string;
-};
-function routeSyncUpdates(s: RouteSelection): Updates {
-  return {
-    workflow: s.legacyMailbox && !s.requestedMailbox ? [s.legacyMailbox] : s.statusSelection.filter(value => !value.startsWith("!")),
-    excludeWorkflow: s.statusSelection.filter(value => value.startsWith("!")).map(value => value.slice(1)),
-    mailView: null,
-    view: null,
-    action: null,
-    priority: s.priorityFilter,
-    flag: s.flagFilter,
-    flagged: s.flaggedOnly ? "true" : null,
-    unread: s.unreadOnly ? "true" : null,
-    category: s.categoryFilter,
-    q: s.searchQuery,
-    sort: s.sortOrder === "newest" ? null : s.sortOrder,
-    label: null,
-  };
-}
-function routeMailboxUpdates(view: string, legacyMailbox: string | undefined, statusSelection: string[]): Updates {
-  return {
-    mailbox: view === "inbox" ? null : view,
-    ...(legacyMailbox ? { workflow: statusSelection.filter(value => !value.startsWith("!") && value !== "spam" && value !== "trash") } : {}),
-    message: null,
-    refine: null,
-  };
-}
-type Chips = ReturnType<typeof readInboxChipSelections>;
-function routeInitialPicks(searchParams: URLSearchParams, initialChips: Chips | undefined) {
-  const urlInboxQuery = readInboxQueryParams(searchParams);
-  return {
-    statuses: visibleInboxSelection(initialChips?.categoryDefaultsMigrated ? initialChips.statuses : [
-      ...(searchParams.get("mailView") === "following" ? ["fyi"] :
-        searchParams.get("mailView") === "inbox" && !urlInboxQuery.workflows.length ? attentionWorkflows :
-        urlInboxQuery.workflows.filter(value => value !== "spam" && value !== "trash")),
-      ...searchParams.getAll("excludeWorkflow").filter(value => visibleMailStatuses.some(status => status === value)).map(value => "!" + value),
-    ]),
-    categories: initialChips?.categoryDefaultsMigrated ? initialChips.categories : urlInboxQuery.category,
-  };
-}
 type RouteView = {
-  accountIds: string[]; statuses: string[]; categories: string[]; leftOut: ReadonlySet<string>; specialWorkflow: "spam" | "trash" | null;
+  accountIds: string[]; statuses: string[]; categories: string[]; leftOut: ReadonlySet<string>; specialWorkflow: MailStatus | null;
   snoozed: boolean; muted: boolean; flag: InboxQuery["flag"]; flagged: boolean; unread: boolean; priority: InboxQuery["priority"]; q: string; sort: InboxQuery["sort"];
 };
+/** The queries the Inbox page derives, the way it chains them. */
 function routeQueries(v: RouteView) {
-  const effectiveSelection = withInboxLeaveOuts(v.statuses, v.categories, v.leftOut, v.q.trim().length > 0);
-  const mailStatusFilter: MailStatus[] = v.specialWorkflow ? [v.specialWorkflow] : resolveInboxStatusSelection(effectiveSelection.statuses);
-  const queryCategories = resolveInboxCategorySelection(mailStatusFilter, effectiveSelection.categories);
-  const activeInboxQuery: InboxQuery = {
-    ...inboxAccountScope(v.accountIds),
-    workflows: v.snoozed || v.muted ? regularMailStatuses : mailStatusFilter,
-    includeOutgoing: true,
-    conversations: true,
-    category: v.snoozed || v.muted ? [] : queryCategories,
-    ...(v.snoozed ? { snoozed: true } : {}),
-    ...(v.muted ? { muted: true } : {}),
-    flag: v.flag,
-    flagged: v.flagged,
-    unread: v.unread,
-    priority: v.priority,
-    q: v.q,
-    sort: v.sort,
-  };
-  const picked = new Set(v.categories);
-  const generated = new Set(effectiveSelection.categories.filter(value => !picked.has(value)));
-  const searchToolsQuery = generated.size ? { ...activeInboxQuery, category: activeInboxQuery.category.filter(value => !generated.has(value)) } : activeInboxQuery;
+  const effectiveSelection = inboxEffectivePicks({ statuses: v.statuses, categories: v.categories }, v.leftOut, v.q);
+  const mailStatusFilter = inboxMailStatuses(v.specialWorkflow, effectiveSelection);
+  const activeInboxQuery = inboxViewQuery(mailStatusFilter, effectiveSelection, v);
+  const searchToolsQuery = inboxSearchToolsQuery(activeInboxQuery, v.categories, effectiveSelection);
   return { effectiveSelection, mailStatusFilter, activeInboxQuery, searchToolsQuery };
 }
-function routeStartupPicks(saved: Chips, current: { statuses: string[]; categories: string[] }, filters: string[] | null | undefined,
-  migratedCategories: string[] | undefined, labels: Parameters<typeof importLegacyInboxExclusions>[1] | null) {
-  const persisted = splitLegacyStatusTokens(filters ?? []);
-  const statuses = saved?.statuses ?? (current.statuses.length ? current.statuses : persisted.statuses);
-  const existingCategories = saved?.categories ?? (current.categories.length ? current.categories : persisted.categories);
-  const categories = migratedCategories ?? (labels ? importLegacyInboxExclusions(existingCategories, labels) : existingCategories);
-  return { statuses, categories, save: Boolean(migratedCategories || labels) };
-}
-// --- End of copies. ---
+const href = (search: string, updates: Parameters<typeof canonicalInboxHref>[2]) => canonicalInboxHref("/inbox", search, updates);
+const plainAddress: InboxAddressState = {
+  picks: { statuses: [], categories: [] }, legacyMailbox: undefined, requestedMailbox: null,
+  priority: "all", flag: "all", flagged: false, unread: false, q: "", sort: "newest",
+};
 
 const base: RouteView = {
   accountIds: [], statuses: [], categories: [], leftOut: new Set(), specialWorkflow: null, snoozed: false, muted: false,
@@ -133,7 +46,7 @@ const accountB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 beforeEach(() => {
   window.localStorage.clear();
-  resetSortingPreferencesForTests();
+  resetInboxViewSelectionForTests();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -141,53 +54,49 @@ afterEach(() => {
 
 describe("Inbox address written by the Inbox (setParams)", () => {
   it("writes the picks and filters in canonical order, after which other parameters keep theirs", () => {
-    const updates = routeSyncUpdates({
-      requestedMailbox: null, statusSelection: ["important", "!fyi", "suggestions"], categoryFilter: ["work", "!news"],
-      priorityFilter: "high", flagFilter: "all", flaggedOnly: true, unreadOnly: false, searchQuery: "from:a b", sortOrder: "priority",
+    const updates = inboxSelectionParams({
+      ...plainAddress, picks: { statuses: ["important", "!fyi", "suggestions"], categories: ["work", "!news"] },
+      priority: "high", flagged: true, q: "from:a b", sort: "priority",
     });
     expect(updates).toEqual({
       workflow: ["important", "suggestions"], excludeWorkflow: ["fyi"], mailView: null, view: null, action: null, priority: "high",
       flag: "all", flagged: "true", unread: null, category: ["work", "!news"], q: "from:a b", sort: "priority", label: null,
     });
-    expect(routeSetParamsHref("/inbox", "?message=m1&mailView=inbox&accountId=" + accountA + "&label=x&view=fyi", updates))
+    expect(href("?message=m1&mailView=inbox&accountId=" + accountA + "&label=x&view=fyi", updates))
       .toBe("/inbox?workflow=important&workflow=suggestions&excludeWorkflow=fyi&category=work&category=%21news&priority=high&flagged=true&q=from%3Aa+b&sort=priority&message=m1&accountId=" + accountA);
   });
 
   it("writes nothing for the plain Inbox and keeps the message", () => {
-    const updates = routeSyncUpdates({
-      requestedMailbox: null, statusSelection: [], categoryFilter: [], priorityFilter: "all", flagFilter: "all",
-      flaggedOnly: false, unreadOnly: false, searchQuery: "", sortOrder: "newest",
-    });
-    expect(routeSetParamsHref("/inbox", "", updates)).toBe("/inbox");
-    expect(routeSetParamsHref("/inbox", "?workflow=fyi&message=m1&q=old", updates)).toBe("/inbox?message=m1");
+    const updates = inboxSelectionParams(plainAddress);
+    expect(href("", updates)).toBe("/inbox");
+    expect(href("?workflow=fyi&message=m1&q=old", updates)).toBe("/inbox?message=m1");
   });
 
   it("keeps a legacy spam or trash address until a mailbox is asked for", () => {
-    const selection = {
-      statusSelection: ["fyi"], categoryFilter: [], priorityFilter: "all", flagFilter: "risk",
-      flaggedOnly: false, unreadOnly: true, searchQuery: "", sortOrder: "newest",
-    };
-    const legacy = routeSyncUpdates({ ...selection, legacyMailbox: "trash", requestedMailbox: null });
-    expect(routeSetParamsHref("/inbox", "?workflow=trash", legacy)).toBe("/inbox?workflow=trash&flag=risk&unread=true");
-    const requested = routeSyncUpdates({ ...selection, legacyMailbox: "trash", requestedMailbox: "sent" });
-    expect(routeSetParamsHref("/inbox", "?workflow=trash&mailbox=sent", requested)).toBe("/inbox?workflow=fyi&flag=risk&unread=true&mailbox=sent");
+    const selection: InboxAddressState = { ...plainAddress, picks: { statuses: ["fyi"], categories: [] }, flag: "risk", unread: true };
+    const legacy = inboxSelectionParams({ ...selection, legacyMailbox: "trash", requestedMailbox: null });
+    expect(href("?workflow=trash", legacy)).toBe("/inbox?workflow=trash&flag=risk&unread=true");
+    const requested = inboxSelectionParams({ ...selection, legacyMailbox: "trash", requestedMailbox: "sent" });
+    expect(href("?workflow=trash&mailbox=sent", requested)).toBe("/inbox?workflow=fyi&flag=risk&unread=true&mailbox=sent");
+    expect(legacyInboxMailbox(new URLSearchParams("workflow=fyi&workflow=trash&workflow=spam"))).toBe("trash");
+    expect(legacyInboxMailbox(new URLSearchParams("workflow=fyi"))).toBeUndefined();
   });
 
   it("dedupes and drops empty list entries, leaves an unchanged list as it is, and moves canonical keys first", () => {
-    expect(routeSetParamsHref("/inbox", "", { workflow: ["fyi", "", "fyi", "done"] })).toBe("/inbox?workflow=fyi&workflow=done");
-    expect(routeSetParamsHref("/inbox", "?zeta=1&category=b&category=a&refine=filters&categoryPicker=1&workflow=x", { category: ["b", "a"] }))
+    expect(href("", { workflow: ["fyi", "", "fyi", "done"] })).toBe("/inbox?workflow=fyi&workflow=done");
+    expect(href("?zeta=1&category=b&category=a&refine=filters&categoryPicker=1&workflow=x", { category: ["b", "a"] }))
       .toBe("/inbox?workflow=x&category=b&category=a&refine=filters&categoryPicker=1&zeta=1");
-    expect(routeSetParamsHref("/inbox", "?priority=high&flag=vip&sort=priority", { priority: "all", flag: "", sort: null }))
+    expect(href("?priority=high&flag=vip&sort=priority", { priority: "all", flag: "", sort: null }))
       .toBe("/inbox");
-    expect(routeSetParamsHref("/inbox", "?b=2&a=1", { message: "m 2" })).toBe("/inbox?b=2&a=1&message=m+2");
-    expect(routeSetParamsHref("/inbox", "", { accountId: [accountB, accountA] }))
+    expect(href("?b=2&a=1", { message: "m 2" })).toBe("/inbox?b=2&a=1&message=m+2");
+    expect(href("", { accountId: [accountB, accountA] }))
       .toBe("/inbox?accountId=" + accountB + "&accountId=" + accountA);
   });
 
   it("writes the mailbox on a mailbox switch and rewrites a legacy folder address as the picks", () => {
-    expect(routeMailboxUpdates("sent", undefined, ["fyi"])).toEqual({ mailbox: "sent", message: null, refine: null });
-    expect(routeMailboxUpdates("inbox", "spam", ["fyi", "!done", "spam"])).toEqual({ mailbox: null, workflow: ["fyi"], message: null, refine: null });
-    expect(routeSetParamsHref("/inbox", "?workflow=spam&message=m1&refine=filters", routeMailboxUpdates("inbox", "spam", ["fyi"])))
+    expect(inboxMailboxParams("sent", undefined, ["fyi"])).toEqual({ mailbox: "sent", message: null, refine: null });
+    expect(inboxMailboxParams("inbox", "spam", ["fyi", "!done", "spam"])).toEqual({ mailbox: null, workflow: ["fyi"], message: null, refine: null });
+    expect(href("?workflow=spam&message=m1&refine=filters", inboxMailboxParams("inbox", "spam", ["fyi"])))
       .toBe("/inbox?workflow=fyi");
   });
 });
@@ -202,12 +111,22 @@ describe("Inbox address written by the sidebar (inboxSelectionHref)", () => {
   });
 
   it("opens a mailbox folder as a search, encoded with encodeURIComponent rather than as form data", () => {
-    // Copied from SidebarInboxSections.tsx (39b95ec): openFolder's address.
-    const sidebarFolderHref = (q: string) => `/inbox?q=${encodeURIComponent(q)}`;
-    expect(sidebarFolderHref("a b!(c)")).toBe("/inbox?q=a%20b!(c)");
-    expect(routeSetParamsHref("/inbox", "", { q: "a b!(c)" })).toBe("/inbox?q=a+b%21%28c%29");
+    expect(inboxSearchHref("a b!(c)")).toBe("/inbox?q=a%20b!(c)");
+    expect(href("", { q: "a b!(c)" })).toBe("/inbox?q=a+b%21%28c%29");
     const q = folderSearchQuery(accountA);
-    expect(sidebarFolderHref(q)).toBe("/inbox?q=" + encodeURIComponent(q));
+    expect(inboxSearchHref(q)).toBe("/inbox?q=" + encodeURIComponent(q));
+  });
+
+  it("hands picks to a loaded Inbox, and otherwise or from another mailbox opens them by address", () => {
+    expect(inboxSelectionTarget({ statuses: ["fyi"], categories: ["work"] }, false)).toBe("/inbox?workflow=fyi&category=work");
+    const taken: unknown[] = [];
+    const stop = onInboxSelectionRequest(request => taken.push(request));
+    expect(inboxSelectionTarget({ statuses: ["fyi"], categories: ["work"] }, false)).toBe("/inbox");
+    expect(inboxSelectionTarget({ statuses: [], categories: [], q: "a b" }, false)).toBe("/inbox");
+    expect(inboxSelectionTarget({ statuses: [], categories: [], q: "a b" }, true)).toBe("/inbox?q=a%20b");
+    expect(inboxSelectionTarget({ statuses: ["!fyi"], categories: [] }, true)).toBe("/inbox?excludeWorkflow=fyi");
+    stop();
+    expect(taken).toEqual([{ statuses: ["fyi"], categories: ["work"] }, { statuses: [], categories: [], q: "a b" }]);
   });
 });
 
@@ -238,6 +157,7 @@ describe("Inbox address read by the Inbox", () => {
 
   it("starts the picks from the address, or from saved picks once migrated", () => {
     const params = (search: string) => new URLSearchParams(search);
+    const routeInitialPicks = (p: URLSearchParams, saved: Parameters<typeof initialInboxPicks>[2]) => initialInboxPicks(p, readInboxQueryParams(p), saved);
     expect(routeInitialPicks(params(""), undefined)).toEqual({ statuses: [], categories: [] });
     expect(routeInitialPicks(params("workflow=important&workflow=waiting&workflow=spam&excludeWorkflow=done&excludeWorkflow=waiting&category=work"), undefined))
       .toEqual({ statuses: ["important", "fyi", "!done"], categories: ["work"] });
@@ -247,6 +167,9 @@ describe("Inbox address read by the Inbox", () => {
     const saved = { categoryDefaultsMigrated: true, statuses: ["waiting", "!done"], categories: ["!news"] };
     expect(routeInitialPicks(params("workflow=important"), saved)).toEqual({ statuses: ["fyi", "!done"], categories: ["!news"] });
     expect(routeInitialPicks(params("workflow=important"), { ...saved, categoryDefaultsMigrated: false })).toEqual({ statuses: ["important"], categories: [] });
+    expect(migratedInboxPicks(saved)).toEqual({ statuses: ["fyi", "!done"], categories: ["!news"] });
+    expect(migratedInboxPicks({ ...saved, categoryDefaultsMigrated: false })).toBeNull();
+    expect(migratedInboxPicks(null)).toBeNull();
   });
 });
 
@@ -265,6 +188,7 @@ describe("Inbox mailbox from the address", () => {
     expect(mailbox("muted")).toMatchObject({ mailboxView: "muted", snoozedView: false, mutedView: true });
     expect(mailbox("compose")).toMatchObject({ mailboxView: "inbox", composeOpen: true, mailboxChanged: false });
     expect(mailbox("bogus", "spam")).toMatchObject({ mailboxView: "spam", specialWorkflow: "spam" });
+    expect(inboxMailboxView("trash", "spam")).toEqual({ mailboxView: "trash", outboundView: null, specialWorkflow: "trash", snoozedView: false, mutedView: false });
   });
 });
 
@@ -285,6 +209,16 @@ describe("Saved picks in localStorage", () => {
     expect(readInboxChipSelections("u1", "")).toBeNull();
     window.localStorage.setItem("om-inbox-chips:u1:", "not json");
     expect(readInboxChipSelections("u1", "")).toBeNull();
+  });
+
+  it("reads and writes through the storage it is given", () => {
+    const entries = new Map<string, string>();
+    const storage = (): InboxSelectionStorage => ({ getItem: key => entries.get(key) ?? null, setItem: (key, value) => { entries.set(key, value); } });
+    saveInboxChipSelections("u2", "", ["spam", "important"], [], storage);
+    expect([...entries]).toEqual([["om-inbox-chips:u2:", '{"statuses":["important"],"categories":[],"categoryDefaultsMigrated":true}']]);
+    expect(readInboxChipSelections("u2", "", storage)).toEqual({ categoryDefaultsMigrated: true, statuses: ["important"], categories: [] });
+    expect(window.localStorage.length).toBe(0);
+    expect(readInboxChipSelections("u2", "", () => { throw new Error("no storage"); })).toBeNull();
   });
 
   it("carries on when storage is unavailable", () => {
@@ -380,30 +314,32 @@ describe("The query the Inbox runs", () => {
 
   it("restores startup picks from saved picks, the current picks or the stored filters", () => {
     const labels = [{ id: "l1", slug: "quiet", kind: "custom", status: "active", showInUnfilteredInbox: false }] as Parameters<typeof importLegacyInboxExclusions>[1];
-    expect(routeStartupPicks(null, { statuses: [], categories: [] }, ["q:fyi", "work"], undefined, null))
+    const empty = { statuses: [], categories: [] };
+    expect(startupInboxPicks({ saved: null, current: empty, filters: ["q:fyi", "work"], migratedCategories: undefined, labels: null }))
       .toEqual({ statuses: ["fyi"], categories: ["work"], save: false });
-    expect(routeStartupPicks(null, { statuses: ["done"], categories: ["a"] }, ["q:fyi", "work"], undefined, labels))
+    expect(startupInboxPicks({ saved: null, current: { statuses: ["done"], categories: ["a"] }, filters: ["q:fyi", "work"], migratedCategories: undefined, labels }))
       .toEqual({ statuses: ["done"], categories: ["a", "!quiet"], save: true });
-    expect(routeStartupPicks({ categoryDefaultsMigrated: false, statuses: ["important"], categories: [] }, { statuses: ["done"], categories: ["a"] }, null, ["!x"], null))
+    expect(startupInboxPicks({ saved: { categoryDefaultsMigrated: false, statuses: ["important"], categories: [] }, current: { statuses: ["done"], categories: ["a"] }, filters: null, migratedCategories: ["!x"], labels: null }))
       .toEqual({ statuses: ["important"], categories: ["!x"], save: true });
+  });
+
+  it("restores another account scope's saved picks, migrating them when labels are given", () => {
+    const labels = [{ id: "l1", slug: "quiet", kind: "custom", status: "active", showInUnfilteredInbox: false }] as Parameters<typeof importLegacyInboxExclusions>[1];
+    expect(accountInboxPicks(null, null)).toEqual({ statuses: [], categories: [], save: false });
+    expect(accountInboxPicks({ categoryDefaultsMigrated: true, statuses: ["waiting"], categories: ["a"] }, null))
+      .toEqual({ statuses: ["waiting"], categories: ["a"], save: false });
+    expect(accountInboxPicks({ categoryDefaultsMigrated: false, statuses: ["fyi"], categories: ["a"] }, labels))
+      .toEqual({ statuses: ["fyi"], categories: ["a", "!quiet"], save: true });
   });
 });
 
 describe("Only this, Back and the picks before a click", () => {
-  // The Inbox page's "only this" and Back, as InboxRouteSurface runs them against the session store.
-  function showOnly(scope: string, category: string, before: { statuses: string[]; categories: string[] }) {
-    const current = getInboxOnlyView();
-    const kept = current?.accountKey === scope ? current.before : null;
-    setInboxOnlyView({ category, before: kept ?? before, accountKey: scope });
-  }
-  function back(scope: string) {
-    const view = getInboxOnlyView();
-    if (!view) return null;
-    setInboxOnlyView(null);
-    return view.accountKey === scope ? view.before : null;
-  }
+  const showOnly = showOnlyInboxCategory;
+  const back = backFromOnlyInboxCategory;
 
   it("keeps the picks from before the first only-this in the same scope", () => {
+    expect(inboxOnlyViewScope("u1", "")).toBe("u1|");
+    expect(inboxOnlyViewScope("u1", accountA)).toBe("u1|" + accountA);
     const { result } = renderHook(() => useInboxOnlyView());
     act(() => showOnly("u1|", "work", { statuses: ["fyi"], categories: [] }));
     act(() => showOnly("u1|", "news", { statuses: [], categories: ["work"] }));
