@@ -39,7 +39,7 @@ vi.mock("./email-inbound-routing", () => ({ routeInboundEmail: vi.fn() }));
 vi.mock("./email-search-import", () => ({ syncImportPlacement: vi.fn(() => "inbox") }));
 
 import { syncMailAccount } from "./mail-sync";
-import { mirrorAccountMessageAction } from "./mail-actions";
+import { mirrorMessageCommand } from "./mailbox-mirror";
 
 /** A Supabase stand-in: every query on a table answers with that table's rows. */
 function fakeDb(rows: Record<string, unknown[]>) {
@@ -148,7 +148,7 @@ describe("syncMailAccount through a fake mailbox", () => {
   });
 });
 
-describe("mirrorAccountMessageAction through a fake mailbox", () => {
+describe("mirrorMessageCommand through a fake mailbox", () => {
   const sourceHash = "a".repeat(64);
   const rows = {
     email_messages: [{ account_id: "account-1", message_id: "<moved@example.test>", resend_email_id: `account:account-1:${sourceHash}` }],
@@ -163,7 +163,7 @@ describe("mirrorAccountMessageAction through a fake mailbox", () => {
     mocks.db = fakeDb(rows);
     const { adapter, factory } = fakeAdapter("imap_smtp", [], { items: [], cursor: {} });
 
-    await expect(mirrorAccountMessageAction("owner", "message-1", "restore", undefined, factory)).resolves.toEqual({ localOnly: false });
+    await expect(mirrorMessageCommand("owner", { id: "message-1", account_id: "account-1" }, "restore", { createAdapter: factory })).resolves.toBe("mirrored");
 
     expect(mocks.createMailAdapter).not.toHaveBeenCalled();
     expect(adapter.action).toHaveBeenCalledWith(
@@ -181,7 +181,7 @@ describe("mirrorAccountMessageAction through a fake mailbox", () => {
     mocks.db = fakeDb(rows);
     const { adapter, factory } = fakeAdapter("gmail_api", [], { items: [], cursor: {} });
 
-    await mirrorAccountMessageAction("owner", "message-1", "restore", undefined, factory);
+    await mirrorMessageCommand("owner", { id: "message-1", account_id: "account-1" }, "restore", { createAdapter: factory });
 
     expect(adapter.action).toHaveBeenCalledWith({ id: "Archive", name: "Archive", role: "archive" }, "42", "restore", { removed: false });
   });
@@ -192,7 +192,7 @@ describe("mirrorAccountMessageAction through a fake mailbox", () => {
     mocks.db = fakeDb(rows);
     const { factory } = fakeAdapter("imap_smtp", [], { items: [], cursor: {} });
 
-    await expect(mirrorAccountMessageAction("owner", "message-1", "archive", undefined, factory)).resolves.toEqual({ localOnly: true });
+    await expect(mirrorMessageCommand("owner", { id: "message-1", account_id: "account-1" }, "archive", { createAdapter: factory })).resolves.toBe("local-only");
     expect(factory).not.toHaveBeenCalled();
     expect(mocks.claimMailAccount).not.toHaveBeenCalled();
   });

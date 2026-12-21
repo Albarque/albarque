@@ -2,6 +2,7 @@ import { createSupabaseAdmin } from "./supabase-admin";
 import { claimMailAccount, loadMailAccount, MailAccountError, releaseMailAccount, requireMailAccounts } from "./mail-accounts";
 import { createMailAdapter, type MailAdapter, type MailAdapterFactory } from "./mail-adapters";
 import { imapImportSourceHash, transientMailboxFailure } from "./mail-actions";
+import { accountMailboxMirroringEnabled } from "./mailbox-mirror";
 import { mailCapabilities, mirrorsMailboxActions } from "@/lib/email-accounts";
 type Db = ReturnType<typeof createSupabaseAdmin>;
 /** Only mail already in Trash or Spam can be deleted for good. */
@@ -127,7 +128,7 @@ export async function deleteMailForever(
     if (!targets.length) { if (input.emptyTrash) break; continue; }
     const byAccount = new Map<string, Target[]>();
     for (const target of targets) if (target.account_id) byAccount.set(target.account_id, [...(byAccount.get(target.account_id) ?? []), target]);
-    if (process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL === "true") {
+    if (accountMailboxMirroringEnabled()) {
       for (const [accountId, accountTargets] of byAccount) {
         try {
           await deleteFromMailbox(db, userId, accountId, accountTargets, createAdapter);

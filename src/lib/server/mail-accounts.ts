@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import { createSupabaseAdmin } from "./supabase-admin";
 import { decryptSecret, encryptSecret } from "./secret-crypto";
 import { credentialsReadOnly, mailAccountReadOnly } from "./mail-account-access";
+import { MailAccountError } from "./mail-account-error";
+import { requireUnambiguousLegacyAccount } from "./legacy-mail-account-policy";
 import { mailCapabilities, MAIL_PROVIDERS, type MailProviderAvailability, MAIL_ACCOUNT_FIELDS, isMailProvider, type MailAccount, type MailProvider } from "@/lib/email-accounts";
 import type { RecentTriageDays } from "@/lib/email-recent-triage";
 import type { MailSyncFailureReason } from "@/lib/mail-account-health";
-import { requestRecentMailTriageAfterConnect } from "./email-recent-triage";
+import { parseRecentTriageDays, requestRecentMailTriage, requestRecentMailTriageAfterConnect } from "./email-recent-triage";
+import { normalizeAccountDraftingOverrides } from "@/lib/email-account-preferences";
 import { recordProductEvent } from "./product-activity";
 import { mailOAuthClient, mailOAuthClientFields } from "./mail-oauth-client";
 export type MailAccountConnectPreferences = { enabled?: boolean; aiEnabled?: boolean; importDays?: 7 | 14 | 30; recentTriageDays?: RecentTriageDays };
@@ -34,18 +37,7 @@ export type StoredMailAccount = MailAccount & {
   display_name?: string | null;
   notify_new_mail?: boolean | null;
 };
-export class MailAccountError extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-    readonly retryAfterMs = 120000,
-    readonly code?: string,
-    /** The provider's own HTTP status, when the error came from a provider response. */
-    readonly providerStatus?: number,
-  ) {
-    super(message);
-  }
-}
+export { MailAccountError, requireUnambiguousLegacyAccount };
 export function mailAccountError(error: unknown) {
   return error instanceof MailAccountError
     ? {
@@ -177,7 +169,7 @@ export async function saveMailAccount(
       "Reconnect must authorize the same mailbox.",
       409,
     );
-  if (existing?.lease_until && Date.parse(existing.lease_until) > Date.now())
+  if (existing && mailAccountLeased(existing))
     throw new MailAccountError("This account is busy. Try again shortly.", 409);
   const row = {
     ...(!existing ? {
@@ -213,13 +205,14 @@ export async function saveMailAccount(
     updated_at: new Date().toISOString(),
   };
   const write = existing
-    ? db
-        .from("email_accounts")
-        .update(row)
-        .eq("id", existing.id)
-        .eq("user_id", userId)
-        .eq("generation", existing.generation)
-        .or(`lease_until.is.null,lease_until.lte.${new Date().toISOString()}`)
+    ? whileIdleAtGeneration(
+        db
+          .from("email_accounts")
+          .update(row)
+          .eq("id", existing.id)
+          .eq("user_id", userId),
+        existing.generation,
+      )
     : db.from("email_accounts").insert(row);
   const { data: written, error } = await write.select("id");
   // A failed write is a database problem, not a busy account.
@@ -288,17 +281,17 @@ export async function disconnectMailAccount(
   let googleRevocationUnconfirmed = account.transport === "gmail_api";
   if (account.status !== "disconnected") {
     const leaseId = randomUUID();
-    const { data: reserved, error: reserveError } = await db
-      .from("email_accounts")
-      .update({
-        lease_id: leaseId,
-        lease_until: new Date(Date.now() + 90000).toISOString(),
-      })
-      .eq("user_id", userId)
-      .eq("id", id)
-      .eq("generation", account.generation)
-      .or(`lease_until.is.null,lease_until.lte.${new Date().toISOString()}`)
-      .select("id");
+    const { data: reserved, error: reserveError } = await whileIdleAtGeneration(
+      db
+        .from("email_accounts")
+        .update({
+          lease_id: leaseId,
+          lease_until: new Date(Date.now() + 90000).toISOString(),
+        })
+        .eq("user_id", userId)
+        .eq("id", id),
+      account.generation,
+    ).select("id");
     if (reserveError || !reserved?.length)
       throw new MailAccountError(
         "Account is busy. Retry disconnect shortly.",
@@ -354,6 +347,115 @@ export async function disconnectMailAccount(
     await purgeMailAccountData(db, userId, id);
   }
   return { googleRevocationUnconfirmed };
+}
+/** Whether a sync or another change holds the account's lease right now. */
+function mailAccountLeased(account: { lease_until: string | null }) {
+  return Boolean(account.lease_until && Date.parse(account.lease_until) > Date.now());
+}
+/**
+ * Guards a write to an account row: it lands only while no lease is live and the row is still at
+ * the generation it was read at, so it never races a sync or another change. A write that lands
+ * advances the generation itself where workers must notice it.
+ */
+function whileIdleAtGeneration<Q extends { eq(column: "generation", value: number): Q; or(filters: string): Q }>(query: Q, generation: number): Q {
+  return query
+    .eq("generation", generation)
+    .or(`lease_until.is.null,lease_until.lte.${new Date().toISOString()}`);
+}
+/** What changing an account's settings answers: the route returns it as is. */
+export type MailAccountSettingsResult = { ok: true; recentTriage?: Awaited<ReturnType<typeof requestRecentMailTriage>> | "unavailable" };
+/**
+ * Changes one account's settings from the settings panel's request body: extends the imported
+ * history, withdraws chat search at once, or writes switches and names while the account is idle,
+ * at the next generation. The account is found before the body is read.
+ */
+export async function updateMailAccountSettings(
+  userId: string,
+  id: string,
+  readBody: () => Promise<Record<string, unknown>>,
+): Promise<MailAccountSettingsResult> {
+  const account = await loadMailAccount(userId, id);
+  const body = await readBody();
+  if (typeof body.importSince === "string") {
+    if (account.enabled === false) throw new MailAccountError("Enable this account before importing history.", 409);
+    if (!Number.isFinite(Date.parse(body.importSince)))
+      throw new MailAccountError("Invalid import date.");
+    const { error } = await createSupabaseAdmin().rpc(
+      "om_extend_mail_history",
+      { p_user_id: userId, p_account_id: id, p_since: body.importSince },
+    );
+    if (error)
+      throw new MailAccountError(
+        "Choose an earlier date and retry when the account is idle.",
+        409,
+      );
+    return { ok: true };
+  }
+  // A withdrawal must work even during an active provider request. Leave the
+  // worker generation intact so its lease can still be released. Re-enabling
+  // requires an idle account and advances the generation below.
+  if (body.chatSearchEnabled === false && Object.keys(body).length === 1) {
+    const { data, error } = await createSupabaseAdmin().from("email_accounts")
+      .update({ chat_search_enabled: false, updated_at: new Date().toISOString() })
+      .eq("user_id", userId).eq("id", id).select("id");
+    if (error || !data?.length) throw new MailAccountError("Could not disable chat search.", 409);
+    return { ok: true };
+  }
+  const update: Record<string, unknown> = {};
+  if ("chatSearchEnabled" in body) {
+    if (body.chatSearchEnabled !== true || Object.keys(body).length !== 1)
+      throw new MailAccountError("Change chat search separately.");
+    if (!account.enabled || account.status !== "connected" || account.transport === "legacy_smtp")
+      throw new MailAccountError("Connect and enable a searchable mailbox first.", 409);
+    update.chat_search_enabled = true;
+  }
+  if (body.enabled === false) update.chat_search_enabled = false;
+  if ("displayName" in body) {
+    if (body.displayName !== null && typeof body.displayName !== "string") throw new MailAccountError("The name must be text.");
+    update.display_name = cleanDisplayName(body.displayName);
+  }
+  for (const [input, column] of Object.entries({ syncActions: "sync_actions", enabled: "enabled", aiEnabled: "ai_enabled", learningSourceEnabled: "learning_source_enabled", notifyNewMail: "notify_new_mail" })) {
+    if (!(input in body)) continue;
+    if (typeof body[input] !== "boolean") throw new MailAccountError("Account switches must be true or false.");
+    update[column] = body[input];
+  }
+  if ("draftingOverrides" in body) {
+    try {
+      const overrides = normalizeAccountDraftingOverrides(body.draftingOverrides);
+      update.drafting_overrides = overrides === null ? null : { ...account.draftingOverrides, ...overrides };
+    }
+    catch { throw new MailAccountError("Invalid account drafting settings."); }
+  }
+  const recentTriageDays = "recentTriageDays" in body ? parseRecentTriageDays(body.recentTriageDays) : undefined;
+  if ("recentTriageDays" in body && (recentTriageDays === undefined || body.aiEnabled !== true))
+    throw new MailAccountError("Choose how much recent mail to sort when turning on Automatic AI.");
+  if (!Object.keys(update).length) throw new MailAccountError("Choose an account setting to update.");
+  if (body.enabled === true && account.status !== "connected") throw new MailAccountError("Reconnect this account before enabling it.", 409);
+  if (mailAccountLeased(account))
+    throw new MailAccountError("Account is busy. Retry shortly.", 409);
+  const { data, error } = await whileIdleAtGeneration(
+    createSupabaseAdmin()
+      .from("email_accounts")
+      .update({
+        ...update,
+        generation: account.generation + 1,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("user_id", userId)
+      .eq("id", id),
+    account.generation,
+  ).select("id");
+  if (error || !data?.length)
+    throw new MailAccountError("Account changed. Reload and retry.", 409);
+  // Runs after the update so the request pins the new automation revision.
+  if (recentTriageDays) {
+    try {
+      return { ok: true, recentTriage: await requestRecentMailTriage(userId, id, recentTriageDays) };
+    } catch {
+      return { ok: true, recentTriage: "unavailable" };
+    }
+  }
+  return { ok: true };
 }
 export async function claimMailAccount(userId: string, id: string) {
   const current = await loadMailAccount(userId, id);
@@ -543,26 +645,6 @@ export async function connectorForAccount(userId: string, id: string) {
     updated_at: new Date().toISOString(),
     account_id: account.id,
   };
-}
-export async function requireUnambiguousLegacyAccount(
-  userId: string,
-  provider?: string,
-) {
-  if (process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL !== "true") return;
-  let query = createSupabaseAdmin()
-    .from("email_accounts")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("status", "connected").eq("enabled", true);
-  if (provider) query = query.eq("provider", provider);
-  const { data, error } = await query.limit(2);
-  if (error)
-    throw new MailAccountError("Unable to resolve sending account.", 503);
-  if ((data?.length ?? 0) > 1)
-    throw new MailAccountError(
-      "Select an email account before continuing.",
-      409,
-    );
 }
 export async function backfillLegacyMailAccounts(userId: string) {
   requireMailAccounts();

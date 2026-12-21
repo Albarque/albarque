@@ -1,18 +1,14 @@
 import { emailCommandForBulkAction, patchForEmailMessageCommand, patchForEmailMessageCommandOn } from "@/lib/email-command-status";
-import { flushQueuedMailboxActions, mirrorAccountMessageAction, mirrorBulkAccountReadState, queueMailboxActions } from "./mail-actions";
-import { loadMailAccount } from "./mail-accounts";
-import type { MailAction } from "./mail-adapters";
+import { accountMailboxMirroringEnabled, mirrorConversationCommand, mirrorMessageCommand, mirrorReadState } from "./mailbox-mirror";
 import type { BulkEmailMessageAction, BulkEmailMessageQuerySelection, BulkEmailMessageResult, EmailMessageCommand, EmailTriagePatch, InboxMessageListItem, RoutedEmailMessage } from "@/lib/types";
 import { createSupabaseAdmin } from "./supabase-admin";
-import { applyGmailLabelMutation, isGmailActionSyncEnabled, type GmailActionType } from "./gmail-actions";
 import { hydrateEmailLabelsForMessages } from "./email-triage-label-store";
 import { normalizeEmailTriagePatch, writeEmailTriage, runUserDraftFreshnessSync } from "./email-triage-settlement";
 import { disableSpamRulesForMessage, recordEmailSenderSignal } from "./email-triage-rules";
-import { EmailServiceConflictError, EmailServiceNotFoundError, GmailMirrorFailedError } from "./email-service-types";
+import { EmailServiceConflictError, EmailServiceNotFoundError } from "./email-service-types";
 import type { EmailMessageRow } from "./email-service-types";
 import { inboxScopedMessagesQuery, mapEmailMessageRow, mapInboxMessageRows, resolveAttachmentSearchMessageIds } from "./email-inbox-projection";
 import { inboxQueryFilters, type InboxQueryFilters } from "@/lib/inbox-query";
-import { mirrorsMailboxActions } from "@/lib/email-accounts";
 export async function applyEmailMessageCommand(
   userId: string,
   messageId: string,
@@ -64,7 +60,7 @@ export async function applyEmailMessageCommand(
   const lifecycleCommand = returningToInbox && command !== "not_spam"
     ? current.triage_disposition === "spam" ? "not_spam" : "restore"
     : command;
-  await mirrorEmailMessageCommandToGmail(userId, current, lifecycleCommand);
+  await mirrorMessageCommand(userId, current, lifecycleCommand);
   if (head) await mirrorConversationCommand(userId, head, lifecycleCommand);
 
   let updated: EmailMessageRow;
@@ -194,7 +190,8 @@ async function applyEmailMessageMarkerCommand(
 
   const current = data as EmailMessageRow;
   const patch = buildEmailMessageMarkerPatch(current, command);
-  await mirrorEmailMessageMarkerCommandToGmail(userId, current, command);
+  // Flags reach the mailbox as Outlook flags, Gmail stars and IMAP \\Flagged; pins stay in Albarque.
+  await mirrorMessageCommand(userId, current, command);
   let updated = current;
   if (patch) {
     const result = await supabase
@@ -291,15 +288,12 @@ export async function applyBulkEmailMessageAction(
   if (input.action === "mark_read" || input.action === "mark_unread") {
     const changed = Array.from(owned.values())
       .filter((row) => input.action === "mark_read" ? !row.opened_at : Boolean(row.opened_at));
-    let changedIds = changed.map((row) => row.id);
-    if (process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL === "true" && changed.length > 0) {
-      const successful = await mirrorBulkAccountReadState(userId, changed, input.action === "mark_read" ? "read" : "unread");
-      changedIds = changedIds.filter((id) => {
-        if (successful.has(id)) return true;
-        errors.push({ messageId: id, error: "Mailbox action failed; local read state was preserved." });
-        return false;
-      });
-    }
+    const outcomes = await mirrorReadState(userId, changed, input.action);
+    const changedIds = changed.map((row) => row.id).filter((id) => {
+      if (outcomes.get(id) !== "failed") return true;
+      errors.push({ messageId: id, error: "Mailbox action failed; local read state was preserved." });
+      return false;
+    });
     if (changedIds.length > 0) {
       let updateQuery = supabase
         .from("email_messages")
@@ -376,7 +370,7 @@ async function applyBulkEmailReadStateToQuery(
     searchMessageIds,
     supabase
   )).filter((messageId) => !excludedSet.has(messageId));
-  if (process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL === "true" && scopedMessageIds.length) {
+  if (accountMailboxMirroringEnabled() && scopedMessageIds.length) {
     const result: BulkEmailMessageResult = { updatedCount: 0, updated: [], skipped: [], errors: [] };
     for (let offset = 0; offset < scopedMessageIds.length; offset += 100) {
       const batch = await applyBulkEmailMessageAction(userId, { messageIds: scopedMessageIds.slice(offset, offset + 100), action });
@@ -460,7 +454,7 @@ export async function updateEmailMessageTriage(
     if (head?.error || !current || current.id !== input.expectedConversationHeadId || current.triage_updated_at !== input.expectedUpdatedAt) throw new EmailServiceConflictError("Conversation changed. Review the latest status.");
     if (input.disposition && input.disposition !== current.triage_disposition) {
       const reverse: EmailMessageCommand = input.disposition === "archived" ? "archive" : input.disposition === "spam" ? "mark_spam" : input.disposition === "trash" ? "mark_trash" : current.triage_disposition === "spam" ? "not_spam" : "restore";
-      await mirrorEmailMessageCommandToGmail(userId, current, reverse);
+      await mirrorMessageCommand(userId, current, reverse);
     }
     // The restore RPC expects normalized fields, built only from the user-editable copy above.
     const normalized = await normalizeEmailTriagePatch(userId, patch as EmailTriagePatch, supabase);
@@ -476,135 +470,3 @@ export async function updateEmailMessageTriage(
 }
 export async function reclassifyRoutedEmailMessage(userId: string, messageId: string): Promise<RoutedEmailMessage> { throw new Error("ASSISTANT_UNAVAILABLE"); }
 export { patchForEmailMessageCommand };
-/**
- * A conversation action reaches every incoming message of the conversation in the mailbox, not only
- * its newest, so the thread leaves the provider's Inbox as a whole. The head has already been
- * mirrored by the caller, which surfaces its failure; the others are best effort.
- */
-export async function mirrorConversationCommand(
-  userId: string,
-  head: Pick<EmailMessageRow, "id">,
-  command: EmailMessageCommand,
-  db = createSupabaseAdmin(),
-): Promise<{ mirrored: number; failed: number }> {
-  if (process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL !== "true") return { mirrored: 0, failed: 0 };
-  const action = CONVERSATION_MAILBOX_ACTIONS[command];
-  if (!action) return { mirrored: 0, failed: 0 };
-  const membership = await db.from("email_conversation_members").select("conversation_id")
-    .eq("user_id", userId).eq("message_id", head.id).maybeSingle();
-  if (membership.error || !membership.data) return { mirrored: 0, failed: 0 };
-  const members = await db.from("email_conversation_members").select("message_id")
-    .eq("user_id", userId).eq("conversation_id", (membership.data as { conversation_id: string }).conversation_id).limit(500);
-  if (members.error) return { mirrored: 0, failed: 0 };
-  const ids = ((members.data ?? []) as Array<{ message_id: string }>).map(row => row.message_id).filter(id => id !== head.id);
-  if (!ids.length) return { mirrored: 0, failed: 0 };
-  const rows = await db.from("email_messages").select("id,account_id")
-    .eq("user_id", userId).in("id", ids).eq("direction", "incoming").not("account_id", "is", null);
-  if (rows.error) return { mirrored: 0, failed: 0 };
-  // One queue entry per message, then one lease and one mailbox connection per account for all of
-  // them, instead of a sign-in per message. A busy account sends them with its next sync.
-  const incoming = (rows.data ?? []) as Array<{ id: string; account_id: string }>;
-  const accounts = new Map<string, boolean>();
-  for (const accountId of new Set(incoming.map(row => row.account_id))) {
-    try {
-      const account = await loadMailAccount(userId, accountId);
-      accounts.set(accountId, mirrorsMailboxActions(account));
-    } catch {
-      accounts.set(accountId, false);
-    }
-  }
-  const queued = incoming.filter(row => accounts.get(row.account_id));
-  if (!queued.length) return { mirrored: 0, failed: 0 };
-  try {
-    await queueMailboxActions(userId, queued.map(row => ({ accountId: row.account_id, messageId: row.id, action })), db);
-  } catch {
-    console.warn("[email-commands] conversation mailbox changes were not queued", { count: queued.length });
-    return { mirrored: 0, failed: queued.length };
-  }
-  let mirrored = 0, failed = 0;
-  for (const accountId of new Set(queued.map(row => row.account_id))) {
-    const result = await flushQueuedMailboxActions(userId, accountId);
-    mirrored += result.sent;
-    failed += result.failed;
-  }
-  if (failed) console.warn("[email-commands] some conversation messages will reach the mailbox later", { failed });
-  return { mirrored, failed };
-}
-const CONVERSATION_MAILBOX_ACTIONS: Partial<Record<EmailMessageCommand, MailAction>> = {
-  archive: "archive",
-  mark_trash: "trash",
-  mark_spam: "spam",
-  not_spam: "not_spam",
-  restore: "restore",
-};
-export async function mirrorEmailMessageCommandToGmail(
-  userId: string,
-  current: EmailMessageRow,
-  command: EmailMessageCommand
-): Promise<void> {
-  if(current.account_id && process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL === "true") {
-    const accountActions: Partial<Record<EmailMessageCommand, MailAction>> = {
-      archive: "archive",
-      mark_trash: "trash",
-      mark_spam: "spam",
-      not_spam: "not_spam",
-      restore: "restore",
-    };
-    const accountAction = accountActions[command];
-    if(accountAction) await mirrorAccountMessageAction(userId,current.id,accountAction);
-    return;
-  }
-  if (!current.gmail_message_id) return;
-  if (current.provider !== "gmail") return;
-  const mapping: Partial<Record<EmailMessageCommand, Exclude<GmailActionType, "permanent_delete">>> = {
-    mark_trash: "trash",
-    mark_spam: "spam",
-    not_spam: "unspam",
-    restore: "restore",
-    archive: "archive"
-  };
-  const action = mapping[command];
-  if (!action) return;
-  if (!await isGmailActionSyncEnabled(userId)) return;
-  const target = {
-    emailMessageId: current.id,
-    gmailMessageId: current.gmail_message_id
-  };
-  await runGmailMirrorMutation(applyGmailLabelMutation(userId, action, [target]));
-}
-async function mirrorEmailMessageMarkerCommandToGmail(
-  userId: string,
-  current: EmailMessageRow,
-  command: EmailMessageMarkerCommand
-): Promise<void> {
-  if(current.account_id && process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL === "true") {
-    // Flags reach the mailbox as Outlook flags, Gmail stars and IMAP \\Flagged; pins stay in Albarque.
-    if (command === "flag" || command === "unflag") await mirrorAccountMessageAction(userId, current.id, command);
-    return;
-  }
-  if (!current.gmail_message_id) return;
-  if (current.provider !== "gmail") return;
-  const mapping: Partial<Record<EmailMessageMarkerCommand, Exclude<GmailActionType, "permanent_delete">>> = {
-    flag: "star",
-    unflag: "unstar"
-  };
-  const action = mapping[command];
-  if (!action) return;
-  if (!await isGmailActionSyncEnabled(userId)) return;
-  const target = {
-    emailMessageId: current.id,
-    gmailMessageId: current.gmail_message_id
-  };
-  await runGmailMirrorMutation(applyGmailLabelMutation(userId, action, [target]));
-}
-async function runGmailMirrorMutation(result: ReturnType<typeof applyGmailLabelMutation>) {
-  try {
-    const mutation = await result;
-    if (mutation.failed.length > 0) {
-      throw new GmailMirrorFailedError(mutation.failed[0]?.error);
-    }
-  } catch (error) {
-    if (error instanceof GmailMirrorFailedError) throw error;
-    throw new GmailMirrorFailedError(error instanceof Error ? error.message : undefined);
-  }
-}
