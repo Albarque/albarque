@@ -146,19 +146,25 @@ export function toggleTodayRowPin(state: TodayState, members: Array<{ key: strin
 }
 
 export const todayProposalKey = (id: string) => `proposal:${id}`;
+/** What a Proposal's outcome records: approved is a Done record, rejected a Dismissed one. Other statuses record nothing. */
+export function todayProposalRecord(outcome: TodayProposalOutcome):
+  | { list: "done"; record: DoneTodayItem }
+  | { list: "dismissed"; record: DismissedTodayItem }
+  | null {
+  const item: TodayItem = { key: todayProposalKey(outcome.id), card: "mail", title: outcome.title };
+  if (outcome.status === "approved") return { list: "done", record: { ...item, completedAt: outcome.updatedAt } };
+  if (outcome.status === "rejected") return { list: "dismissed", record: { ...item, dismissedAt: outcome.updatedAt } };
+  return null;
+}
 /** Record a Proposal's outcome: approved is Done, rejected is Dismissed. Other statuses change nothing. */
 export function resolveTodayProposal(state: TodayState, outcome: TodayProposalOutcome): TodayTransition {
-  const key = todayProposalKey(outcome.id);
-  const item: TodayItem = { key, card: "mail", title: outcome.title };
-  if (outcome.status === "approved") {
-    const record: DoneTodayItem = { ...item, completedAt: outcome.updatedAt };
-    return sameRecord(state.done[key], record) ? unchanged(state) : { state: { ...state, done: { ...state.done, [key]: record } }, inbox: null };
+  const entry = todayProposalRecord(outcome);
+  if (!entry) return unchanged(state);
+  const { key } = entry.record;
+  if (entry.list === "done") {
+    return sameRecord(state.done[key], entry.record) ? unchanged(state) : { state: { ...state, done: { ...state.done, [key]: entry.record } }, inbox: null };
   }
-  if (outcome.status === "rejected") {
-    const record: DismissedTodayItem = { ...item, dismissedAt: outcome.updatedAt };
-    return sameRecord(state.dismissed[key], record) ? unchanged(state) : { state: { ...state, dismissed: { ...state.dismissed, [key]: record } }, inbox: null };
-  }
-  return unchanged(state);
+  return sameRecord(state.dismissed[key], entry.record) ? unchanged(state) : { state: { ...state, dismissed: { ...state.dismissed, [key]: entry.record } }, inbox: null };
 }
 
 /**

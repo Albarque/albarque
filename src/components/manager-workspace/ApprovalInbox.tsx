@@ -4,7 +4,7 @@ import { knowledgeReviewRevisions } from "@/lib/memory-reconciliation";
 import type { ProposalEdit } from "./TodayEventProposal";
 import { startBackoffPolling } from "@/lib/visible-polling";
 import { notifyContextualReviewChanged, contextualReviewChangedEvent } from "@/lib/contextual-review-events";
-import { recordTodayProposalOutcome } from "../today/today-state";
+import { decideProposal } from "../today/proposal-decisions";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
 import { SnoozePicker } from "@/components/primitives/SnoozePicker";
 import { snoozeChoiceTime, type SnoozeChoice } from "@/lib/snooze";
@@ -442,59 +442,59 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
           return;
         }
       }
-      const result = await approvalsApi.actOnProposal(opened.id, {
+      await decideProposal(proposals, {
         action,
+        target: { id: opened.id, updatedAt: detail.proposal.updatedAt },
         selectedMutationIds: selectedMutationIds ?? detail.proposal.selectedMutationIds,
-        ...item,
-        ...extra,
-        expectedUpdatedAt: detail.proposal.updatedAt,
+        fields: { ...item, ...extra },
         mutationOnly: detail.proposal.mutations.length > 0,
         ...(action === "approve_selected" && !detail.proposal.mutations.length
           ? { expectedKnowledgeRevisions: knowledgeReviewRevisions(detail.proposal.knowledgeSuggestions) }
           : {}),
         ...(proposalId ? {} : { destination }),
-      });
-      if (action === "update_item") setEditingId(null);
-      if (["pending", "partially_approved"].includes(result.proposal.status))
-        setDetail({ ...detail, proposal: (proposalId ? result.proposal : projectReviewPacket(result.proposal, destination)) });
-      else close();
-      if (["approved","rejected"].includes(result.proposal.status)) {
-        recordTodayProposalOutcome({ownerId:manager.userId,id:result.proposal.id,title:result.proposal.title,status:result.proposal.status,updatedAt:result.proposal.updatedAt});
-      }
-      setOpened((current) =>
-        current
-          ? {
+      }, {
+        onDecided: ([result]) => {
+          if (action === "update_item") setEditingId(null);
+          if (["pending", "partially_approved"].includes(result.proposal.status))
+            setDetail({ ...detail, proposal: (proposalId ? result.proposal : projectReviewPacket(result.proposal, destination)) });
+          else close();
+          setOpened((current) =>
+            current
+              ? {
+                  ...current,
+                  updated_at: result.proposal.updatedAt,
+                  status: result.proposal.status,
+                }
+              : null,
+          );
+          setNotice(
+            result.calendarSync?.some((s) => s.status === "failed")
+              ? lc("Approved in Albarque; calendar sync needs attention.", "已在 Albarque 中批准；日历同步需要处理。", "Albarque で承認しました。カレンダーの同期を確認してください。")
+              : action === "approve_selected"
+                ? lc("Approved.", "已批准。", "承認しました。")
+                : action === "suppress_similar"
+                  ? ((ja ? "無視しました。変更のない同じ情報源からの重複は表示されません。" : zh ? "已忽略。将阻止同一未变更来源的重复建议。" : "Dismissed. Repeats from the same unchanged source will be prevented."))
+                  : lc("Request updated.", "请求已更新。", "リクエストを更新しました。"),
+          );
+          if (action === "suppress_similar") {
+            // The save is complete: retire the row now and reconcile once in the background.
+            sequence.current++;
+            setData(current => current ? {
               ...current,
-              updated_at: result.proposal.updatedAt,
-              status: result.proposal.status,
-            }
-          : null,
-      );
-      setNotice(
-        result.calendarSync?.some((s) => s.status === "failed")
-          ? lc("Approved in Albarque; calendar sync needs attention.", "已在 Albarque 中批准；日历同步需要处理。", "Albarque で承認しました。カレンダーの同期を確認してください。")
-          : action === "approve_selected"
-            ? lc("Approved.", "已批准。", "承認しました。")
-            : action === "suppress_similar"
-              ? ((ja ? "無視しました。変更のない同じ情報源からの重複は表示されません。" : zh ? "已忽略。将阻止同一未变更来源的重复建议。" : "Dismissed. Repeats from the same unchanged source will be prevented."))
-              : lc("Request updated.", "请求已更新。", "リクエストを更新しました。"),
-      );
-      if (action === "suppress_similar") {
-        // The save is complete: retire the row now and reconcile once in the background.
+              items: current.items.filter(item => !(item.kind === "proposal" && item.id === opened.id)),
+              total: Math.max(0, current.total - 1),
+            } : current);
+          }
+        },
+        todayOwner: manager.userId,
         // Suppression changes only the review queue, so no full workspace fetch is needed.
-        sequence.current++;
-        setData(current => current ? {
-          ...current,
-          items: current.items.filter(item => !(item.kind === "proposal" && item.id === opened.id)),
-          total: Math.max(0, current.total - 1),
-        } : current);
-        notifyContextualReviewChanged();
-      } else {
-        const {workspace} = await workspaceOps.workspace.get<typeof manager.workspace>();
-        if (workspace) manager.updateWorkspaceState(() => workspace);
+        refreshWorkspace: action === "suppress_similar" ? undefined : async () => {
+          const {workspace} = await workspaceOps.workspace.get<typeof manager.workspace>();
+          if (workspace) manager.updateWorkspaceState(() => workspace);
+        },
         // This component also listens to the event; an explicit load would duplicate it.
-        notifyContextualReviewChanged();
-      }
+        notifyReview: true,
+      });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -545,10 +545,7 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
           lc("No replacement proposal was created. The original remains pending.", "没有生成替代提案，原提案仍待处理。", "代わりの提案は作成されませんでした。元の提案は保留のままです。"),
         );
       }
-      await approvalsApi.actOnProposal(opened.id, {
-        action: "supersede",
-        expectedUpdatedAt: detail.proposal.updatedAt,
-      });
+      await decideProposal(proposals, { action: "supersede", target: { id: opened.id, updatedAt: detail.proposal.updatedAt } });
       manager.updateWorkspaceState(() => result.workspace!);
       close();
       await load();

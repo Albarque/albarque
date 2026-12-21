@@ -1,20 +1,20 @@
-import { notifyContextualReviewChanged } from "@/lib/contextual-review-events";
-import type { ProductTransport } from "@/lib/product-transport/types";
-import { calendarProposalEventKey } from "@/lib/today-activity";
+import type { ProposalsTransport } from "@/lib/proposals-client";
 import type { ReviewPacketSummary, WorkspaceTask } from "@/lib/types";
+import { calendarSiblings, decideProposals, rejectAllChanges } from "./proposal-decisions";
 import type { TodayItemTarget } from "./today-feed";
 import { applyTodayTransition, dismissTodayItem, finishTodayItem, reopenTodayItem, restoreTodayItem, toggleTodayItemPin, type TodayItem } from "./today-item-lifecycle";
 import { emailIdsOf, requestQueueOf, runTodayInboxChange, type TodayInboxTransport } from "./today-mail-sync";
 import { taskKey } from "./today-projection";
-import { recordTodayProposalOutcome, seeTodayItem, type TodayState } from "./today-state";
+import { seeTodayItem, type TodayState } from "./today-state";
 /**
  * The Today item commands: what Done, Dismiss, pin, restore, reopen and a
  * to-do's status do when the User presses them on Today.
  *
  * Each command runs the item lifecycle's transition through Today state, then
  * the Inbox change that transition returned, then offers its toast with Undo.
- * A to-do's Done saves its status instead, and a Proposal's Dismiss rejects it
- * (with its calendar siblings). Callers press; this module decides the order.
+ * A to-do's Done saves its status instead, and a Proposal's Dismiss is a
+ * Proposal decision that rejects it with its calendar siblings. Callers press;
+ * this module decides the order.
  */
 
 export type TodayCommandWords = {
@@ -31,7 +31,7 @@ export type TodayToasts = {
 export type TodayItemCommandDeps = {
   changeToday: (update: (current: TodayState) => TodayState) => void;
   mail: TodayInboxTransport;
-  approvals: Pick<ProductTransport["approvalsApi"], "actOnProposal">;
+  decisions: Pick<ProposalsTransport, "decide">;
   /** Saves a to-do's status in the workspace. Rejects when it could not. */
   saveTaskStatus: (task: WorkspaceTask, patch: { status: WorkspaceTask["status"]; completedAt: string | null }) => Promise<unknown>;
   /** Every loaded Proposal, so a dismissed calendar Proposal takes its siblings with it. */
@@ -90,19 +90,24 @@ export function createTodayItemCommands(deps: TodayItemCommandDeps) {
     void runTodayInboxChange(mail, applyTodayTransition(changeToday, state => finishTodayItem(state, item, completedAt, { acknowledge: true })));
     completionToast(() => void reopen(key, completedAt));
   }
-  /** Reject a Proposal, and every Proposal for the same calendar event, then show the outcome. */
+  /**
+   * Reject a Proposal, and every Proposal for the same calendar event. Those rejected leave Today's
+   * list, are recorded as Dismissed and the review projections are told; Today does not reload the
+   * workspace. Says so only when none could be rejected.
+   */
   function dismissProposal(proposal: ReviewPacketSummary): Promise<void> {
     if (pending.proposals.has(proposal.id)) return Promise.resolve();
-    const eventKey = calendarProposalEventKey(proposal);
-    const targets = eventKey ? deps.proposals.filter(p => p.id === proposal.id || calendarProposalEventKey(p) === eventKey) : [proposal];
+    const targets = calendarSiblings(proposal, deps.proposals);
     for (const target of targets) pending.proposals.add(target.id);
-    return Promise.allSettled(targets.map(target => deps.approvals.actOnProposal(target.id, { action: "reject_selected", selectedMutationIds: target.mutations.map(m => m.id), expectedUpdatedAt: target.updatedAt, mutationOnly: true }))).then(results => {
-      const rejected = results.flatMap(result => result.status === "fulfilled" ? [result.value.proposal] : []);
-      if (!rejected.length) { toasts.toast({ body: words.couldNotDismissProposal }); return; }
-      const byId = new Map(rejected.map(item => [item.id, item]));
-      deps.setProposals(current => current.flatMap(item => { const updated = byId.get(item.id); if (!updated) return [item]; return ["approved", "rejected", "superseded"].includes(updated.status) ? [] : [updated]; }));
-      for (const updated of rejected) recordTodayProposalOutcome({ ownerId: deps.ownerId, id: updated.id, title: updated.title, status: updated.status, updatedAt: updated.updatedAt });
-      notifyContextualReviewChanged();
+    return decideProposals(deps.decisions, targets.map(rejectAllChanges), {
+      onDecided: decided => {
+        const byId = new Map(decided.map(({ proposal: item }) => [item.id, item]));
+        deps.setProposals(current => current.flatMap(item => { const updated = byId.get(item.id); if (!updated) return [item]; return ["approved", "rejected", "superseded"].includes(updated.status) ? [] : [updated]; }));
+      },
+      todayOwner: deps.ownerId,
+      notifyReview: true,
+    }).then(decided => {
+      if (!decided.length) toasts.toast({ body: words.couldNotDismissProposal });
     }).finally(() => { for (const target of targets) pending.proposals.delete(target.id); });
   }
   /** Dismiss: a Proposal is rejected; anything else is recorded as Dismissed, its emails settled, with Undo. */
