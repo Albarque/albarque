@@ -2,7 +2,8 @@
 import type { Period } from "@/lib/extensions/records";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { isPrimaryWorkspaceHref, navigateClient } from "@/lib/client-navigation";
+import { navigateClient } from "@/lib/client-navigation";
+import { navigationModeFor } from "@/lib/route-table";
 import type { ExtensionListing } from "@/lib/server/extensions/api";
 import type { SortProposal } from "@/lib/server/extensions/category-sort";
 export type { ExtensionListing };
@@ -92,11 +93,14 @@ export function useInstalledExtensions(enabled = true) {
 export function askAlbaHref(text: string) {
   return `/manager?ask=${encodeURIComponent(text)}`;
 }
-/** Go to an app page: client-side for the workspace surfaces, through the router for the rest. */
+/**
+ * Go to an app page: client-side for the workspace surfaces, through the router for the rest.
+ * Unlike useAppNavigation it never falls back to a document load after a client-side switch.
+ */
 export function useGo() {
   const router = useRouter();
   return useCallback((href: string) => {
-    if (isPrimaryWorkspaceHref(href)) navigateClient(href);
+    if (navigationModeFor(href) === "client") navigateClient(href);
     else router.push(href as never);
   }, [router]);
 }

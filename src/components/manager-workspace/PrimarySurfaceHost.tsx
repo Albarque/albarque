@@ -3,22 +3,11 @@ import dynamic from "next/dynamic";
 import { useMemo, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useClientPathname } from "@/lib/client-navigation";
+import { primarySurfaceForPath, type PrimarySurface } from "@/lib/route-table";
 import { useTodayProjectionActivation } from "../today/today-projection-context";
 import { PrimarySurfaceLoading } from "./PrimarySurfaceLoading";
 import { WorkspaceContentBoundary } from "./WorkspaceContentBoundary";
 import { loadCalendarRouteSurface, loadChatRouteSurface, loadInboxRouteSurface, loadProjectsSurface, loadReviewRouteSurface, loadTodayRouteSurface, loadWorkspaceRouteSurfaces } from "./primary-surface-loaders";
-type PrimarySurface =
-  | "manager"
-  | "today"
-  | "updates"
-  | "inbox"
-  | "projects"
-  | "mailing-lists"
-  | "proposals"
-  | "calendar"
-  | "work"
-  | "relationships"
-  | "knowledge";
 const ChatSurface = dynamic(() => loadChatRouteSurface().then((module) => module.ChatRouteSurface), { loading: PrimarySurfaceLoading });
 const TodaySurface = dynamic(() => loadTodayRouteSurface().then((module) => module.GlobalTodaySurface), { loading: PrimarySurfaceLoading });
 const UpdatesSurface = dynamic(() => loadChatRouteSurface().then((module) => module.UpdatesRouteSurface), { loading: PrimarySurfaceLoading });
@@ -30,26 +19,6 @@ const WorkCompatibilitySurface = dynamic(() => import('./WorkCompatibilitySurfac
 const CalendarSurface = dynamic(() => loadCalendarRouteSurface().then(module => module.CalendarRouteSurface), { loading: PrimarySurfaceLoading });
 const RelationshipsSurface = dynamic(() => loadWorkspaceRouteSurfaces().then((module) => module.RelationshipsRouteSurface), { loading: PrimarySurfaceLoading });
 const KnowledgeSurface = dynamic(() => loadWorkspaceRouteSurfaces().then((module) => module.KnowledgeRouteSurface), { loading: PrimarySurfaceLoading });
-function primarySurfaceForPath(pathname: string | null): PrimarySurface | null {
-  if (pathname === "/calendar") return "calendar";
-  switch (pathname) {
-    case "/manager": return "manager";
-    case "/today": return "today";
-    case "/updates": return "updates";
-    case "/inbox": return "inbox";
-    case "/projects": return "projects";
-    case "/inbox/mailing-lists": return "mailing-lists";
-    case "/approvals":
-    case "/proposals":
-    case "/review": return "proposals";
-    case "/work":
-    case "/opportunities": return "work";
-    case "/relationships": return "relationships";
-    case "/knowledge": return "knowledge";
-    default:
-      return pathname?.startsWith("/relationships/") ? "relationships" : null;
-  }
-}
 function renderPrimarySurface(surface: PrimarySurface, active: boolean, owner?: string) {
   switch (surface) {
     case "manager": return <ChatSurface active={active} />;

@@ -27,6 +27,7 @@ import { ReleaseNotesSheet } from "./ReleaseNotesSheet";
 import { useReleaseNotes } from "@/lib/hooks/useReleaseNotes";
 import { isPrimaryWorkspaceHref, useAppNavigation, useClientPathname } from "@/lib/client-navigation";
 import { prefetchPrimarySurface } from "../manager-workspace/primary-surface-loaders";
+import { hrefForNavTarget, mapPathToNav } from "@/lib/route-table";
 import { useInstalledExtensions } from "../extensions/extensions-client";
 const PINS_CACHE = "albarque.extensions.pins";
 import type { PinnedExtension } from "./Sidebar";
@@ -34,35 +35,7 @@ import { localize } from "@/lib/extensions/manifest";
 export type AppShellProps = {
   children: ReactNode;
 };
-const mapPathToNav = (path: string | null): string => {
-  if (!path) return "manager";
-  if (path === "/") return "manager";
-  if (path === "/settings/plan") return "settings-plan";
-  if (path.startsWith("/settings")) return "settings-account";
-  if (path === "/feedback") return "feedback";
-  const seg = path.split("/").filter(Boolean)[0] ?? "chat";
-  if (seg === "chat") return "manager";
-  if (seg === "approvals" || seg === "review" || seg === "proposals") return "proposals";
-  if (seg === 'calendar') return seg;
-  if (["work", "tasks", "plans", "opportunities"].includes(seg)) return "projects";
-  if (seg === "people") return "relationships";
-  if (seg === "notes" || seg === "memory") return "knowledge";
-  if (seg === "extensions") {
-    const id = path.split("/").filter(Boolean)[1];
-    return id ? `ext:${decodeURIComponent(id)}` : "extensions";
-  }
-  return seg;
-};
 const commonPrefetchTargets = ["manager", "today", "inbox", "projects", "calendar", "relationships", "settings-email-categories"];
-function hrefForNavTarget(next: string) {
-  if (next === "settings-plan") return "/settings/plan";
-  if (next === "settings-account") return "/settings/account";
-  if (next === "settings-email-categories") return "/settings/email/categories";
-  if (next === "feedback") return "/feedback";
-  if (next === "manager") return "/manager";
-  if (next.startsWith("ext:")) return `/extensions/${encodeURIComponent(next.slice(4))}`;
-  return `/${next}`;
-}
 export { hasClientNavigationPathMismatch } from "@/lib/client-navigation";
 type IdleWindow = Window & typeof globalThis & {
   requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number;
