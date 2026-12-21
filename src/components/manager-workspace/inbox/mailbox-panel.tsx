@@ -10,7 +10,8 @@ import { savedReplyRecipientName } from "@/lib/email-saved-replies";
 import { EmailRevision } from "./email-revision";
 import { joinForwardDraft, splitForwardDraft } from "@/lib/email-forward-draft-body";
 import { useRecipientSuggestions } from "./use-recipient-suggestions";
-import { isConfirmedDraftSend, readDraftSendOutcome, sendDraftWithOutcome } from "@/lib/draft-send-outcome";
+import { isConfirmedDraftSend, readDraftSendOutcome } from "@/lib/draft-send-outcome";
+import { saveComposition, sendComposition } from "@/lib/draft-composition";
 import { MailboxDate } from "./mailbox-date";
 import { cacheMailboxDraft, loadMailbox as loadCachedMailbox, readMailbox, removeMailboxDraft, subscribeMailbox } from "@/lib/mailbox-cache";
 import type { TodayEmailDraftSuggestion } from "@/lib/today-review-conversation";
@@ -517,24 +518,21 @@ export function StandaloneMailboxPanel({
 
   async function saveWithAttachments(entries = queuedFiles.queued): Promise<PendingEmailDraft | null> {
     const owner = mailboxOwnerRef.current;
-    const saved = await saveDraft(entries.length > 0);
-    if (!saved || !entries.length) return saved;
-    let current = saved;
-    try {
-      await queuedFiles.upload(async file => {
-        if (!owner.active) throw new Error("The draft is no longer open.");
-        const attachment = await mailDrafts.uploadDraftAttachment(saved.id, file);
-        if (!owner.active) throw new Error("The draft is no longer open.");
-        current = { ...current, attachments: [...current.attachments, attachment] };
+    // The autosaved snapshot already carries the priority, so the save leaves it alone.
+    return saveComposition(mailDrafts, {
+      write: () => saveDraft(entries.length > 0),
+      files: queuedFiles,
+      entries,
+      isOpen: () => owner.active,
+      onAttached: current => {
         safety.acknowledgeAttachments(current);
         setDraft(current);
         cacheMailboxDraft(owner.userId, current);
-      }, entries);
-      return current;
-    } catch (error) {
-      if (owner.active) setError(error instanceof Error ? error.message : "Could not upload attachment.");
-      return null;
-    }
+      },
+      onUploadFailure: error => {
+        if (owner.active) setError(error instanceof Error ? error.message : "Could not upload attachment.");
+      },
+    });
   }
 
   async function uploadFiles(files: File[]) {
@@ -589,10 +587,14 @@ export function StandaloneMailboxPanel({
     }
     setBusy(true);
     try {
-      const outcome = await sendDraftWithOutcome(mailDrafts, saved.id, mailDrafts.getStandaloneDraft, owner.userId, undefined, {
+      // The compose window confirms its own sends: a failed request is checked by reading the draft back.
+      const outcome = await sendComposition(saved.id, {
         expectedUpdatedAt: saved.updatedAt,
         ...(when ? { scheduledAt: new Date(when).toISOString() } : {}),
-      }, isComposeDrawer && !when ? { resolveWhenQueued: true, ...(sendSafety.reopenDraftAfterUndo && { onUndo: sendSafety.reopenDraftAfterUndo }) } : undefined);
+      }, {
+        recovery: "outcome", mailDrafts, readDraft: mailDrafts.getStandaloneDraft, ownerId: owner.userId,
+        sendOptions: isComposeDrawer && !when ? { resolveWhenQueued: true, ...(sendSafety.reopenDraftAfterUndo && { onUndo: sendSafety.reopenDraftAfterUndo }) } : undefined,
+      });
       if (!owner.active || (activeDraftRef.current && activeDraftRef.current.id !== saved.id)) return;
       if (outcome.kind === "confirmed") {
         showConfirmedSend(outcome.draft, owner.userId);

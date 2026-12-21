@@ -1,4 +1,4 @@
-import { requireUnambiguousLegacyAccount } from "./mail-accounts";
+import { requireUnambiguousLegacyAccount } from "./legacy-mail-account-policy";
 import type { EmailConnectorSummary, EmailProvider, EmailSettingsSummary } from "@/lib/types";
 import { getEmailDomain } from "./email-config";
 import { buildAgentEmail, generateRouteKey, generateVerificationToken } from "./email-routing";

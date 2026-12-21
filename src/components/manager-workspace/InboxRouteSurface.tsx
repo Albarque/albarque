@@ -11,14 +11,15 @@ import { useInboxMailboxState } from "./inbox/use-inbox-mailbox-state";
 import { useMailAccounts } from "@/components/email/use-mail-accounts";
 import { MailAccountPicker } from "@/components/email/MailAccountPicker";
 import { EmailSearchTools, MailboxSearch } from "@/components/email/EmailSearchTools";
-import { attentionWorkflows } from "./inbox/mail-navigation";
 import { InboxSelectionChips } from "./inbox/inbox-selection-chips";
 import { InboxFolderNav, INBOX_MESSAGE_DRAG_TYPE } from "./inbox/inbox-folder-nav";
 import { ProviderFolderNav, ProviderFolderSelect } from "./inbox/provider-folder-nav";
 import { MoveToFolderDialog, moveTargets } from "./inbox/move-to-folder-dialog";
 import { folderSearchQuery, moveMessagesToFolder, refreshMailFolders, requestMailRefresh, searchFolderId, useMailFolders, type MailFolderSummary } from "@/lib/mail-folders-client";
-import { getInboxOnlyView, onInboxMailboxRequest, onInboxSelectionRequest, setInboxOnlyView, setSidebarInboxClaimed, setSidebarMailbox, useInboxLeftOut, useInboxOnlyView, useSidebarInboxSlot } from "@/components/chrome/sidebar-inbox-slot";
-import { importLegacyInboxExclusions, MAX_INBOX_CATEGORIES, regularMailStatuses, visibleInboxSelection, visibleMailStatuses, resolveInboxCategorySelection, resolveInboxStatusSelection, inboxAccountIds, inboxAccountScope, readInboxQueryParams, splitLegacyStatusTokens } from "@/lib/inbox-query";
+import { setSidebarInboxClaimed, useSidebarInboxSlot } from "@/components/chrome/sidebar-inbox-slot";
+import { accountInboxPicks, backFromOnlyInboxCategory, canonicalInboxHref, categoryPicksAsSlugs, cycleInboxChip, hasInboxFilterParams, inboxEffectivePicks, inboxMailboxParams, inboxMailStatuses, inboxOnlyViewScope, inboxQueryForChipSelections, inboxSearchToolsQuery, inboxSelectionParams, inboxViewQuery, initialInboxPicks, legacyInboxMailbox, migratedInboxPicks, onInboxMailboxRequest, onInboxSelectionRequest, readInboxChipSelections, saveInboxChipSelections, setInboxOnlyView, setSidebarMailbox, showOnlyInboxCategory, startupInboxPicks, withInboxLeaveOuts, withoutMailFolders } from "@/lib/inbox-view-selection";
+import { useInboxLeftOut, useInboxOnlyView } from "@/lib/use-inbox-view-selection";
+import { MAX_INBOX_CATEGORIES, visibleInboxSelection, visibleMailStatuses, resolveInboxCategorySelection, resolveInboxStatusSelection, inboxAccountIds, readInboxQueryParams } from "@/lib/inbox-query";
 import { ApprovalInbox } from "./ApprovalInbox";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { usePathname, useSearchParams as useNextSearchParams } from "next/navigation";
@@ -71,8 +72,7 @@ import { MailboxSearchSection, mailboxSearchAccounts, useMailboxSearch } from ".
 import { groupEmailDeliveries } from "@/lib/email-attention";
 import { InboxBulkActionBar } from "./inbox/bulk-action-bar";
 import { EmailMessageCard } from "./inbox/email-message-card";
-import { categoryPicksAsSlugs, cycleInboxChip, inboxQueryForChipSelections, withInboxLeaveOuts } from "./inbox/inbox-filter-params";
-import { hasInboxFilterParams, readInboxChipSelections, saveInboxChipSelections, takeInboxPreferences } from "./inbox/inbox-startup";
+import { takeInboxPreferences } from "./inbox/inbox-startup";
 import { getEmailMessageActionModelV2 } from "./inbox/email-action-model";
 import { mailStatusFor } from "@/lib/triage-decision";
 type ObjectSurface =
@@ -168,7 +168,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     return gmailSync.activate();
   }, [active, gmailSync]);
   const requestedMailbox = searchParams.get("mailbox");
-  const legacyMailbox = searchParams.getAll("workflow").find(value => value === "spam" || value === "trash");
+  const legacyMailbox = legacyInboxMailbox(searchParams);
   const { mailboxView, outboundView, specialWorkflow, snoozedView, mutedView, composeOpen, setComposeOpen, mailboxSearch, setMailboxSearch, mailboxAccount, setMailboxAccount, mailboxRange, setMailboxRange, mailboxChanged, setMailboxChanged, outboundLeaveRef, mailboxSourceRef } = useInboxMailboxState(requestedMailbox, legacyMailbox);
   const manageCategoriesButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -192,12 +192,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     !hydratedChips || initialFiltersFromUrl ? undefined : readInboxChipSelections(manager.userId, inboxAccountIds(urlInboxQuery).join(",")),
   [hydratedChips, initialFiltersFromUrl, manager.userId, urlInboxQuery]);
   const [inboxPreferencesReady, setInboxPreferencesReady] = useState(initialFiltersFromUrl || Boolean(initialChips?.categoryDefaultsMigrated));
-  const [statusSelection, setStatusSelection] = useState<string[]>(() => visibleInboxSelection(initialChips?.categoryDefaultsMigrated ? initialChips.statuses : [
-    ...(searchParams.get("mailView") === "following" ? ["fyi"] :
-      searchParams.get("mailView") === "inbox" && !urlInboxQuery.workflows.length ? attentionWorkflows :
-      urlInboxQuery.workflows.filter(value => value !== "spam" && value !== "trash")),
-    ...searchParams.getAll("excludeWorkflow").filter(value => visibleMailStatuses.some(status => status === value)).map(value => "!" + value),
-  ]));
+  const [statusSelection, setStatusSelection] = useState<string[]>(() => initialInboxPicks(searchParams, urlInboxQuery, initialChips).statuses);
   const [priorityFilter, setPriorityFilter] = useState<
     EmailTriagePriority | "all"
   >(urlInboxQuery.priority);
@@ -205,15 +200,14 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   const [flaggedOnly, setFlaggedOnly] = useState(urlInboxQuery.flagged);
   const [unreadOnly, setUnreadOnly] = useState(urlInboxQuery.unread);
   const [sortOrder, setSortOrder] = useState<InboxSort>(urlInboxQuery.sort);
-  const [categoryFilter, setCategoryFilter] = useState<string[]>(initialChips?.categoryDefaultsMigrated ? initialChips.categories : urlInboxQuery.category);
+  const [categoryFilter, setCategoryFilter] = useState<string[]>(() => initialInboxPicks(searchParams, urlInboxQuery, initialChips).categories);
   const [searchInput, setSearchInput] = useState(urlInboxQuery.q);
   const [searchQuery, setSearchQuery] = useState(urlInboxQuery.q);
   // The plain Inbox leaves out the statuses and categories chosen for that; a pick or a search shows them.
   const inboxLeftOut = useInboxLeftOut();
-  const effectiveSelection = useMemo(() => withInboxLeaveOuts(statusSelection, categoryFilter, inboxLeftOut, searchQuery.trim().length > 0),
+  const effectiveSelection = useMemo(() => inboxEffectivePicks({ statuses: statusSelection, categories: categoryFilter }, inboxLeftOut, searchQuery),
     [statusSelection, categoryFilter, inboxLeftOut, searchQuery]);
-  const mailStatusFilter = useMemo(() => specialWorkflow ? [specialWorkflow] : resolveInboxStatusSelection(effectiveSelection.statuses), [specialWorkflow, effectiveSelection]);
-  const queryCategories = useMemo(() => resolveInboxCategorySelection(mailStatusFilter, effectiveSelection.categories), [mailStatusFilter, effectiveSelection]);
+  const mailStatusFilter = useMemo(() => inboxMailStatuses(specialWorkflow, effectiveSelection), [specialWorkflow, effectiveSelection]);
   const [selectedInboxMessageId, setSelectedInboxMessageId] = useState<
     string | null
   >(() => searchParams.get("message"));
@@ -256,26 +250,21 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   // "Only this": one category by itself; Back restores the picks from before it.
   // The picks Back restores belong to the account scope they were made in; another scope drops them.
   // The scope is the signed-in user and the account filter together.
-  const onlyViewScope = `${manager.userId}|${mailAccountFilterKey}`;
+  const onlyViewScope = inboxOnlyViewScope(manager.userId, mailAccountFilterKey);
   const storedOnlyView = useInboxOnlyView();
   const onlyView = storedOnlyView?.accountKey === onlyViewScope ? storedOnlyView : null;
   useEffect(() => {
     if (storedOnlyView && storedOnlyView.accountKey !== onlyViewScope) setInboxOnlyView(null);
   }, [storedOnlyView, onlyViewScope]);
   const showOnlyCategory = (category: string, before: { statuses: string[]; categories: string[] }) => {
-    // Switching from one "only this" to another keeps the picks from before the first.
-    const current = getInboxOnlyView();
-    const kept = current?.accountKey === onlyViewScope ? current.before : null;
-    setInboxOnlyView({ category, before: kept ?? before, accountKey: onlyViewScope });
+    showOnlyInboxCategory(onlyViewScope, category, before);
     updateChipSelections([], [category]);
   };
   const onlyViewAccountKey = useRef(onlyViewScope);
   onlyViewAccountKey.current = onlyViewScope;
   const backFromOnlyCategory = useCallback(() => {
-    const view = getInboxOnlyView();
-    if (!view) return;
-    setInboxOnlyView(null);
-    if (view.accountKey === onlyViewAccountKey.current) updateChipSelectionsRef.current(view.before.statuses, view.before.categories);
+    const before = backFromOnlyInboxCategory(onlyViewAccountKey.current);
+    if (before) updateChipSelectionsRef.current(before.statuses, before.categories);
   }, []);
   const mailboxSwitchRevision = useRef(0);
   const showReceivingAccount = mailAccounts.accounts.length > 1 && mailAccountFilter.length !== 1;
@@ -285,23 +274,6 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   // A folder view lists mail already here; searching the whole mailbox only applies to typed searches.
   const mailboxSearchTargets = searchQuery.trim() && !searchFolderId(searchQuery) && !snoozedView && !mutedView && mailAccounts.enabled
     ? mailboxSearchAccounts(mailAccounts.accounts, mailAccountFilter) : [];
-  const initialInboxQuery: InboxQuery = {
-    ...inboxAccountScope(mailAccountFilter),
-    // The Snoozed and Muted views list their conversations from every Inbox section, Archived included.
-    workflows: snoozedView || mutedView ? regularMailStatuses : mailStatusFilter,
-    conversations: true,
-    includeOutgoing: true,
-    category: snoozedView || mutedView ? [] : queryCategories,
-    ...(snoozedView ? { snoozed: true } : {}),
-    ...(mutedView ? { muted: true } : {}),
-    flag: flagFilter,
-    flagged: flaggedOnly,
-    unread: unreadOnly,
-    priority: priorityFilter,
-    q: searchQuery,
-    sort: sortOrder,
-  };
-
   const [inboxRealtimeConnected, setInboxRealtimeConnected] = useState(false);
   const [pendingCategoryPinIds, setPendingCategoryPinIds] = useState<
     Set<string>
@@ -316,25 +288,14 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   const inboxLayoutSnapshotRef = useRef<Map<string, DOMRect> | null>(null);
   const loadCategoriesRef = useRef<() => void>(() => undefined);
   const activeInboxQuery = useMemo<InboxQuery>(
-    () => ({
-      ...inboxAccountScope(mailAccountFilter),
-      workflows: snoozedView || mutedView ? regularMailStatuses : mailStatusFilter,
-      includeOutgoing: true,
-      conversations: true,
-      category: snoozedView || mutedView ? [] : queryCategories,
-      ...(snoozedView ? { snoozed: true } : {}),
-      ...(mutedView ? { muted: true } : {}),
-      flag: flagFilter,
-      flagged: flaggedOnly,
-      unread: unreadOnly,
-      priority: priorityFilter,
-      q: searchQuery,
-      sort: sortOrder,
+    () => inboxViewQuery(mailStatusFilter, effectiveSelection, {
+      accountIds: mailAccountFilter, snoozed: snoozedView, muted: mutedView, flag: flagFilter, flagged: flaggedOnly,
+      unread: unreadOnly, priority: priorityFilter, q: searchQuery, sort: sortOrder,
     }),
     [
       mailAccountFilter,
       mailStatusFilter,
-      queryCategories,
+      effectiveSelection,
       flagFilter,
       flaggedOnly,
       unreadOnly,
@@ -345,13 +306,8 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
       mutedView,
     ],
   );
-  // Search starts from what the user picked: the Inbox's own leave-outs ("!slug" for hidden
-  // categories) would otherwise become explicit filters in a search, and in a saved search.
-  const searchToolsQuery = useMemo<InboxQuery>(() => {
-    const picked = new Set(categoryFilter);
-    const generated = new Set(effectiveSelection.categories.filter(value => !picked.has(value)));
-    return generated.size ? { ...activeInboxQuery, category: activeInboxQuery.category.filter(value => !generated.has(value)) } : activeInboxQuery;
-  }, [activeInboxQuery, categoryFilter, effectiveSelection]);
+  const searchToolsQuery = useMemo(() => inboxSearchToolsQuery(activeInboxQuery, categoryFilter, effectiveSelection),
+    [activeInboxQuery, categoryFilter, effectiveSelection]);
   const activeInboxQueryKey = inboxCacheKey(activeInboxQuery);
   const onInboxRowsLoaded = useCallback(() => loadCategoriesRef.current(), []);
   const {
@@ -365,7 +321,8 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     retryInbox, inboxStore, pendingPinMessageIds, bulkActionBusy,
   } = useInboxProjection({
     userId: manager.userId, active, readerMessageId: null, inboxPreferencesReady, mailSetupReady,
-    initialInboxQuery, activeInboxQuery, emailMessages: manager.workspace.emailMessages,
+    // The store is seeded with the current query when it is made for an owner.
+    initialInboxQuery: activeInboxQuery, activeInboxQuery, emailMessages: manager.workspace.emailMessages,
     onRowsLoaded: onInboxRowsLoaded, toast,
   });
 
@@ -451,49 +408,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
       options: { replace?: boolean; state?: unknown } = {},
     ) => {
       if (pathname !== "/inbox" || window.location.pathname !== "/inbox") return;
-      const next = new URLSearchParams(window.location.search);
-      for (const [key, value] of Object.entries(updates)) {
-        if (Array.isArray(value)) {
-          const existing = next.getAll(key);
-          const desired = Array.from(
-            new Set(value.filter((entry) => Boolean(entry))),
-          );
-          const same =
-            existing.length === desired.length &&
-            existing.every((entry, index) => entry === desired[index]);
-          if (!same) {
-            next.delete(key);
-            for (const entry of desired) next.append(key, entry);
-          }
-        } else if (value === null || value === "all" || value === "") {
-          next.delete(key);
-        } else {
-          next.set(key, value);
-        }
-      }
-      const ordered = new URLSearchParams();
-      const canonicalKeys = [
-        "workflow",
-        "excludeWorkflow",
-        "mailView",
-        "category",
-        "priority",
-        "flag",
-        "flagged",
-        "unread",
-        "q",
-        "sort",
-        "refine",
-        "categoryPicker",
-      ];
-      for (const key of canonicalKeys) {
-        for (const value of next.getAll(key)) ordered.append(key, value);
-      }
-      next.forEach((value, key) => {
-        if (!canonicalKeys.includes(key)) ordered.append(key, value);
-      });
-      const query = ordered.toString();
-      const href = query ? `${pathname}?${query}` : pathname;
+      const href = canonicalInboxHref(pathname, window.location.search, updates);
       if (options.state !== undefined) {
         navigateClient(href, {
           replace: options.replace,
@@ -793,21 +708,10 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
 
   useEffect(() => {
     if (!inboxPreferencesReady) return;
-    setParams({
-      workflow: legacyMailbox && !requestedMailbox ? [legacyMailbox] : statusSelection.filter(value => !value.startsWith("!")),
-      excludeWorkflow: statusSelection.filter(value => value.startsWith("!")).map(value => value.slice(1)),
-      mailView: null,
-      view: null,
-      action: null,
-      priority: priorityFilter,
-      flag: flagFilter,
-      flagged: flaggedOnly ? "true" : null,
-      unread: unreadOnly ? "true" : null,
-      category: categoryFilter,
-      q: searchQuery,
-      sort: sortOrder === "newest" ? null : sortOrder,
-      label: null,
-    });
+    setParams(inboxSelectionParams({
+      picks: { statuses: statusSelection, categories: categoryFilter }, legacyMailbox, requestedMailbox,
+      priority: priorityFilter, flag: flagFilter, flagged: flaggedOnly, unread: unreadOnly, q: searchQuery, sort: sortOrder,
+    }));
   }, [
     inboxPreferencesReady,
     legacyMailbox,
@@ -824,8 +728,9 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   ]);
 
   if (useInputsChanged(initialChips, manager.userId) && !initialFiltersFromUrl) {
-    setStatusSelection(initialChips?.categoryDefaultsMigrated ? visibleInboxSelection(initialChips.statuses) : []);
-    setCategoryFilter(initialChips?.categoryDefaultsMigrated ? initialChips.categories : []);
+    const saved = migratedInboxPicks(initialChips);
+    setStatusSelection(saved?.statuses ?? []);
+    setCategoryFilter(saved?.categories ?? []);
     setInboxPreferencesReady(Boolean(initialChips?.categoryDefaultsMigrated));
   }
   useEffect(() => {
@@ -842,11 +747,10 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
         const migratedCategories = !saved && !categoryFilter.length ? startup?.migratedCategories : undefined;
         const labels = migratedCategories ? null : await (categorySettings ?? loadCategorySettings());
         if (cancelled || readChipSelections(mailAccountFilterKey)?.categoryDefaultsMigrated) return;
-        const persisted = splitLegacyStatusTokens(startup?.filters ?? []);
-        const statuses = saved?.statuses ?? (statusSelection.length ? statusSelection : persisted.statuses);
-        const existingCategories = saved?.categories ?? (categoryFilter.length ? categoryFilter : persisted.categories);
-        const categories = migratedCategories ?? (labels ? importLegacyInboxExclusions(existingCategories, labels) : existingCategories);
-        if (migratedCategories || labels) saveInboxChipSelections(manager.userId, mailAccountFilterKey, statuses, categories);
+        const { statuses, categories, save } = startupInboxPicks({
+          saved, current: { statuses: statusSelection, categories: categoryFilter }, filters: startup?.filters, migratedCategories, labels,
+        });
+        if (save) saveInboxChipSelections(manager.userId, mailAccountFilterKey, statuses, categories);
         const workflows = resolveInboxStatusSelection(statuses);
         acceptStartupPage({
           ...activeInboxQueryRef.current,
@@ -1792,12 +1696,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     setBulkSelectionAnchorId(null);
     modifierSelectionStarted.current = false;
     clearMailboxFilters();
-    setParams({
-      mailbox: view === "inbox" ? null : view,
-      ...(legacyMailbox ? { workflow: statusSelection.filter(value => !value.startsWith("!") && value !== "spam" && value !== "trash") } : {}),
-      message: null,
-      refine: null,
-    });
+    setParams(inboxMailboxParams(view, legacyMailbox, statusSelection));
   }
 
   function closeCompose() {
@@ -1930,11 +1829,10 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
           if (accountKey !== mailAccountFilterKey) {
             setMailboxAccount("");
             const saved = readChipSelections(accountKey);
-            const statuses = saved?.statuses ?? [];
-            const categories = saved?.categories ?? [];
             const labels = saved?.categoryDefaultsMigrated ? null : await loadInboxCategorySettings(transport, manager.userId).catch(() => null);
             if (revision !== mailboxSwitchRevision.current) return;
-            if (labels) updateChipSelections(statuses, importLegacyInboxExclusions(categories, labels), accountKey);
+            const { statuses, categories, save } = accountInboxPicks(saved, labels);
+            if (save) updateChipSelections(statuses, categories, accountKey);
             else {
               setStatusSelection(visibleInboxSelection(statuses));
               setCategoryFilter(categories);
@@ -2198,7 +2096,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
                 labels={categoryLabels}
                 counts={displayedInboxUnreadCounts}
                 openCounts={displayedInboxCounts}
-                onStatus={status => updateChipSelections(cycleInboxChip(statusSelection.filter(value => value !== "spam" && value !== "trash"), status), categoryFilter)}
+                onStatus={status => updateChipSelections(cycleInboxChip(withoutMailFolders(statusSelection), status), categoryFilter)}
                 onCategory={category => updateChipSelections(statusSelection, cycleInboxChip(categoryFilter, category))}
                 onClearStatus={() => updateChipSelections([], categoryFilter)}
                 onClearCategories={() => updateChipSelections(statusSelection, [])}
@@ -2214,7 +2112,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
           labels={categoryLabels}
           counts={displayedInboxUnreadCounts}
           openCounts={displayedInboxCounts}
-          onStatuses={next => updateChipSelections(next.filter(value => value !== "spam" && value !== "trash"), categoryFilter)}
+          onStatuses={next => updateChipSelections(withoutMailFolders(next), categoryFilter)}
           onCategories={next => updateChipSelections(statusSelection, next)}
           onIntent={prefetchChipSelection}
           onManage={button => openCategoryManager(button)}

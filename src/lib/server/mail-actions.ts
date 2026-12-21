@@ -1,10 +1,7 @@
 import { createSupabaseAdmin } from "./supabase-admin";
-import { claimMailAccount, loadMailAccount, releaseMailAccount, MailAccountError, requireMailAccounts, type StoredMailAccount } from "./mail-accounts";
-import { createMailAdapter, type MailAction, type MailActionHint, type MailAdapter, type MailFolder, type MailLanding } from "./mail-adapters";
-import { setTimeout as delay } from "node:timers/promises";
+import { MailAccountError, type StoredMailAccount } from "./mail-accounts";
+import type { MailAction, MailActionHint, MailAdapter, MailFolder, MailLanding } from "./mail-adapters";
 type Db = ReturnType<typeof createSupabaseAdmin>;
-import { mailCapabilities, mirrorsMailboxActions } from "@/lib/email-accounts";
-import type { MailAdapterFactory } from "./mail-adapters";
 /** A queued change: a mailbox action, or a move into one of the account's folders. */
 export type QueuedMailboxAction = MailAction | "move";
 /** Changes of one group replace each other: the newest wins. */
@@ -19,12 +16,13 @@ export function mailboxActionGroup(action: QueuedMailboxAction): "location" | "r
  * mailbox. A count of tries would give up within a few hours of a provider outage.
  */
 export const QUEUED_CHANGE_RETRY_WINDOW_MS = 7 * 24 * 60 * 60_000;
-function leaseUnavailable(error: unknown) {
+/** The account is busy: a sync or another change holds its lease. */
+export function mailboxLeaseUnavailable(error: unknown) {
   return error instanceof MailAccountError && error.code === "MAIL_ACCOUNT_LEASE_UNAVAILABLE";
 }
 /** A failure worth trying again later: the network, a timeout, a limit, the provider's own trouble. */
 export function transientMailboxFailure(error: unknown) {
-  if (leaseUnavailable(error)) return true;
+  if (mailboxLeaseUnavailable(error)) return true;
   if (error instanceof MailAccountError) return error.status === 429 || error.status === 503 || error.status === 502 || (error.providerStatus ?? 0) >= 500 || error.providerStatus === 429;
   return true;
 }
@@ -33,19 +31,6 @@ export function retryQueuedMailboxChange(failure: unknown, createdAt: string | n
   if (!transientMailboxFailure(failure)) return false;
   const queuedAt = createdAt ? Date.parse(createdAt) : Number.NaN;
   return !Number.isFinite(queuedAt) || now - queuedAt < QUEUED_CHANGE_RETRY_WINDOW_MS;
-}
-async function claimForMessageAction(userId: string, accountId: string, action: MailAction) {
-  // Opening mail retries briefly; other changes are queued at once when the account is busy.
-  const retryDelays = action === "read" || action === "unread" ? [200, 400, 800] : [];
-  for (const retryDelay of retryDelays) {
-    try {
-      return await claimMailAccount(userId, accountId);
-    } catch (error) {
-      if (!leaseUnavailable(error)) throw error;
-      await delay(retryDelay);
-    }
-  }
-  return claimMailAccount(userId, accountId);
 }
 /**
  * Records a change that already applies in Albarque so it reaches the mailbox later: on the
@@ -77,7 +62,8 @@ export async function queueMailboxActions(
   if (error) throw new Error("Unable to save the mailbox change for later.");
 }
 type Mapping = { provider_id: string; removed: boolean; folder: MailFolder };
-async function loadMapping(db: Db, userId: string, accountId: string, messageId: string): Promise<Mapping | null> {
+/** Where the account holds the message: its provider id, its folder, and whether the provider removed it. */
+export async function loadMailboxMapping(db: Db, userId: string, accountId: string, messageId: string): Promise<Mapping | null> {
   const { data, error } = await db
     .from("email_provider_messages")
     .select("provider_id,removed,email_account_folders!inner(provider_id,name,role)")
@@ -117,7 +103,7 @@ export async function applyMailboxAction(
   folderId?: string | null,
 ): Promise<"done" | "local"> {
   const userId = account.user_id;
-  const mapping = await loadMapping(db, userId, account.id, messageId);
+  const mapping = await loadMailboxMapping(db, userId, account.id, messageId);
   if (!mapping) {
     // A flag is Albarque's own marker first; with no mailbox copy to mirror, it stays local.
     if (action === "flag" || action === "unflag") return "local";
@@ -224,203 +210,4 @@ export async function drainQueuedMailboxActions(
     }
   }
   return { sent, failed };
-}
-/** Sends an account's queued changes now if the account is free; otherwise its next sync will. */
-export async function flushQueuedMailboxActions(userId: string, accountId: string, createAdapter: MailAdapterFactory = createMailAdapter) {
-  let leased: Awaited<ReturnType<typeof claimMailAccount>>;
-  try {
-    leased = await claimMailAccount(userId, accountId);
-  } catch {
-    return { sent: 0, failed: 0 };
-  }
-  let adapter: MailAdapter | undefined;
-  let failure: unknown;
-  try {
-    requireMailAccounts(leased.account.provider);
-    adapter = await createAdapter(leased.account);
-    return await drainQueuedMailboxActions(leased.account, adapter);
-  } catch (error) {
-    if (error instanceof MailAccountError && error.status === 401) failure = error;
-    return { sent: 0, failed: 0 };
-  } finally {
-    try { await adapter?.close(); } finally { await releaseMailAccount(leased.account, leased.leaseId, failure); }
-  }
-}
-type ReadAction = Extract<MailAction, "read" | "unread">;
-type ReadMessage = { id: string; account_id?: string | null };
-export async function mirrorBulkAccountReadState(userId: string, messages: ReadMessage[], action: ReadAction, createAdapter: MailAdapterFactory = createMailAdapter) {
-  const successful = new Set<string>();
-  const byAccount = new Map<string, string[]>();
-  for (const message of messages) {
-    if (!message.account_id) {
-      successful.add(message.id);
-      continue;
-    }
-    const ids = byAccount.get(message.account_id) ?? [];
-    ids.push(message.id);
-    byAccount.set(message.account_id, ids);
-  }
-
-  for (const [accountId, ids] of byAccount) {
-    try {
-      const account = await loadMailAccount(userId, accountId);
-      if (!mirrorsMailboxActions(account)) {
-        for (const id of ids) successful.add(id);
-      } else if (mailCapabilities(account.transport).batchReadMirror && ids.length > 1) {
-        requireMailAccounts(account.provider);
-        for (const id of await mirrorBatchReadState(userId, accountId, ids, action, createAdapter)) successful.add(id);
-      } else {
-        for (const id of ids) {
-          try {
-            await mirrorAccountMessageAction(userId, id, action, undefined, createAdapter);
-            successful.add(id);
-          } catch {
-            // The caller reports unsuccessful IDs and leaves their local state intact.
-          }
-        }
-      }
-    } catch {
-      // Other accounts in the selection can still be updated.
-    }
-  }
-
-  return successful;
-}
-async function mirrorBatchReadState(userId: string, accountId: string, ids: string[], action: ReadAction, createAdapter: MailAdapterFactory) {
-  const db = createSupabaseAdmin();
-  const mappings = new Map<string, { provider_id: string; removed: boolean }>();
-  const pageSize = 500;
-  // Prefer active folder memberships, as the single-message action does.
-  for (let offset = 0; mappings.size < ids.length; offset += pageSize) {
-    const { data, error } = await db
-      .from("email_provider_messages")
-      .select("message_id,provider_id,removed")
-      .eq("user_id", userId)
-      .eq("account_id", accountId)
-      .in("message_id", ids)
-      .order("removed", { ascending: true })
-      .order("id", { ascending: true })
-      .range(offset, offset + pageSize - 1);
-    if (error) throw new Error(error.message);
-    for (const mapping of data ?? []) {
-      if (!mappings.has(mapping.message_id)) mappings.set(mapping.message_id, mapping);
-    }
-    if (!data || data.length < pageSize) break;
-  }
-
-  const retainedIds: string[] = [];
-  const providerIds = new Set<string>();
-  const pending: string[] = [];
-  for (const [id, mapping] of mappings) {
-    if (mapping.removed) retainedIds.push(id);
-    else { providerIds.add(mapping.provider_id); pending.push(id); }
-  }
-  if (providerIds.size === 0) return retainedIds;
-
-  try {
-    const leased = await claimForMessageAction(userId, accountId, action);
-    let adapter: MailAdapter | undefined;
-    try {
-      if (!leased.account.sync_actions) return ids;
-      adapter = await createAdapter(leased.account);
-      if (!adapter.batchReadState) throw new Error("Mailbox adapter does not support batch read updates.");
-      await adapter.batchReadState([...providerIds], action);
-      return [...mappings.keys()];
-    } finally {
-      try {
-        await adapter?.close();
-      } finally {
-        await releaseMailAccount(leased.account, leased.leaseId);
-      }
-    }
-  } catch (error) {
-    if (!transientMailboxFailure(error)) return retainedIds;
-    // Busy or unreachable: the change applies here now and reaches the mailbox with the next sync.
-    try {
-      await queueMailboxActions(userId, pending.map((messageId) => ({ accountId, messageId, action })));
-      return [...mappings.keys()];
-    } catch {
-      return retainedIds;
-    }
-  }
-}
-/**
- * Sends a change made in Albarque to the message's mailbox. When the account is busy (a sync
- * holds it) or the provider can't be reached, the change is queued instead and the call
- * succeeds: Albarque applies it now and the mailbox catches up on the next pass.
- */
-export async function mirrorAccountMessageAction(
-  userId: string,
-  messageId: string,
-  action: MailAction,
-  options?: { expectedOpenedAt: string },
-  createAdapter: MailAdapterFactory = createMailAdapter,
-): Promise<{ localOnly: boolean; queued?: boolean }> {
-  if (process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL !== "true")
-    return { localOnly: true };
-  const db = createSupabaseAdmin();
-  const { data: message, error } = await db
-    .from("email_messages")
-    .select("account_id")
-    .eq("user_id", userId)
-    .eq("id", messageId)
-    .maybeSingle();
-  if (error || !message) throw new MailAccountError("Message not found.", 404);
-  if (!message.account_id) return { localOnly: true };
-  const account = await loadMailAccount(userId, message.account_id);
-  if (!mirrorsMailboxActions(account))
-    return { localOnly: true };
-  requireMailAccounts(account.provider);
-  const mapping = await loadMapping(db, userId, account.id, messageId);
-  // A flag is Albarque's own marker first; with no mailbox copy to mirror, it stays local.
-  if (!mapping && (action === "flag" || action === "unflag")) return { localOnly: true };
-  if (!mapping)
-    throw new MailAccountError("Synchronize this account before applying mailbox actions.", 409);
-  if (mapping.removed) {
-    if (action === "read" || action === "unread" || action === "flag" || action === "unflag") return { localOnly: true };
-    if (action !== "restore" && action !== "not_spam")
-      throw new MailAccountError("Synchronize this account before applying mailbox actions.", 409);
-  }
-  let leased: Awaited<ReturnType<typeof claimMailAccount>>;
-  try {
-    leased = await claimForMessageAction(userId, account.id, action);
-  } catch (claimError) {
-    if (!leaseUnavailable(claimError)) throw claimError;
-    await queueMailboxActions(userId, [{ accountId: account.id, messageId, action }], db);
-    return { localOnly: false, queued: true };
-  }
-  let adapter: MailAdapter | undefined;
-  let failure: unknown;
-  try {
-    // A delayed automatic read may have been superseded by a newer action.
-    if (options) {
-      const { data: current, error: readError } = await db.from("email_messages")
-        .select("id")
-        .eq("user_id", userId)
-        .eq("id", messageId)
-        .eq("opened_at", options.expectedOpenedAt)
-        .maybeSingle();
-      if (readError) throw new Error(readError.message);
-      if (!current) return { localOnly: true };
-    }
-    adapter = await createAdapter(leased.account);
-    let result: "done" | "local";
-    try {
-      result = await applyMailboxAction(db, leased.account, adapter, messageId, action);
-    } catch (actionError) {
-      if (actionError instanceof MailAccountError && actionError.status === 401) { failure = actionError; throw actionError; }
-      if (!transientMailboxFailure(actionError)) throw actionError;
-      await queueMailboxActions(userId, [{ accountId: account.id, messageId, action }], db);
-      return { localOnly: false, queued: true };
-    }
-    // Changes queued earlier for this account go out with this one.
-    try { await drainQueuedMailboxActions(leased.account, adapter, db); } catch { /* The next sync sends them. */ }
-    return { localOnly: result === "local" };
-  } finally {
-    try {
-      await adapter?.close();
-    } finally {
-      await releaseMailAccount(leased.account, leased.leaseId, failure);
-    }
-  }
 }
