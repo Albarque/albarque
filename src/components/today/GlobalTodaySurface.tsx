@@ -2,30 +2,25 @@
 import { AutonomousDiscovery } from "./AutonomousDiscovery";
 import type { Route } from "next";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { notifyContextualReviewChanged } from "@/lib/contextual-review-events";
-import { actionsForUpdate, updateNewsPreview } from "@/lib/shared-update-actions";
+import { actionsForUpdate } from "@/lib/shared-update-actions";
 import { TodayActivityFeed, type TodayActivityRow } from "./TodayActivityFeed";
 import { useCompletedEmailRequests } from "./use-completed-email-requests";
 import type { CompletedEmailRequest } from "@/lib/email-types";
 import { TodayCalendarColorGroup } from "./TodayCalendarColorGroup";
-import { calendarProposalEventKey, emailPrimaryAction, proposalCalendarChange, proposalPrimaryAction, todayActionKinds, triageFailedNeedsCheck } from "@/lib/today-activity";
+import { emailPrimaryAction, todayActionKinds } from "@/lib/today-activity";
 import { SharedUpdateActionStatus } from "../manager-workspace/SharedUpdateActionStatus";
-import { updateMessageParts } from "@/lib/update-message";
 import { calendarSpansWholeDays } from "@/lib/calendar-time-meaning";
-import { emailUpdateNoteFiles, emailUpdateNoteText } from "@/lib/update-note-files";
-import { emailSenderKind } from "@/lib/email-sender-kind";
-import { formatInboxSender } from "../manager-workspace/inbox/inbox-format";
-import { todayEmailAction, todayRequestTaskTitle, todayManualTaskDate } from "@/lib/today-sections";
+import { todayEmailAction, todayRequestTaskTitle } from "@/lib/today-sections";
 import { Children, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { CalendarDays, CheckCircle2, ChevronRight, Mail, MoreHorizontal, RefreshCw } from "lucide-react";
 import { useLocale } from "next-intl";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { emailHasState, emailPresentationKeys } from "@/lib/email-attention";
+import { emailPresentationKeys } from "@/lib/email-attention";
 import { loadClientResource } from "@/lib/client-resource-cache";
 import type { ScheduleDay } from "@/lib/today-schedule";
 import { acknowledgeUpdateRead } from "@/lib/update-read-receipts";
-import { todayCalendarHref, type TodayCalendarEvent, type TodayProjectAttention } from "@/lib/today-model";
+import { todayCalendarHref, type TodayProjectAttention } from "@/lib/today-model";
 import type { ChatMessage, InboxMessageListItem, ReviewPacketSummary, WorkspaceTask } from "@/lib/types";
 import { RecurringPublicationLinks } from "../manager-workspace/RecurringPublicationLinks";
 import { recurringFindingHref } from "@/lib/recurring-run-link";
@@ -37,12 +32,11 @@ import { SourceNoteLink } from "../manager-workspace/NoteActions";
 import { WorkspacePageHeader } from "../manager-workspace/page-header";
 import { ActionMenu } from "../manager-workspace/inbox/action-menu";
 import dynamic from "next/dynamic";
-import { proposalSubject } from "@/lib/today-thread";
 import { TodayItemConversation } from "./TodayItemConversation";
 import { OlderEmailReview } from "./OlderEmailReview";
 import { AutoClosedMail } from "./AutoClosedMail";
-import { emailIdsOf, requestQueueOf, runTodayInboxChange } from "./today-mail-sync";
-import { applyTodayTransition, dismissTodayItem, finishTodayItem, reopenTodayItem, restoreTodayItem, toggleTodayItemPin, type TodayItem } from "./today-item-lifecycle";
+import { todayDetailWindow, todayFeed, todayProjectAction, todayTaskDeadline, type TodayArchiveItem, type TodayDetail, type TodayFeedControls, type TodayFeedNotes, type TodayFeedOpen, type TodayFeedWords, type TodayItemTarget } from "./today-feed";
+import { createTodayItemCommands } from "./today-item-commands";
 import { TodayDetailWindow } from "./TodayDetailWindow";
 import { TodayDiscoveryNotice, TodayDiscoverySettings } from "./TodayDiscoveryWatch";
 import { TodayDiscoveryTrial } from "./TodayDiscoveryTrial";
@@ -52,20 +46,12 @@ import { TodayChat, type TodayChatTarget } from "./TodayChat";
 import { useAiCapabilities } from "../manager-workspace/AiFeatureNotice";
 import { useMailAccounts } from "../email/use-mail-accounts";
 import type { Workspace } from "@/lib/types";
-import { projectTodayActivity, emailKey, eventKey, projectKey, proposalKey, taskKey, wordFollowUps } from "./today-projection";
+import { eventKey, wordFollowUps } from "./today-projection";
 import { PrimarySurfaceLoading } from "../manager-workspace/PrimarySurfaceLoading";
 import { TodayProjectionControlContext, useOptionalTodayProjection, useTodayProjection } from "./today-projection-context";
 import { TodayProjectionProvider } from "./today-projection-provider";
-import { changeHiddenPreviews, recordTodayProposalOutcome, seeTodayItem, type DoneTodayItem, type TodayCard } from "./today-state";
+import { changeHiddenPreviews, seeTodayItem, type TodayCard } from "./today-state";
 import { useOptionalToast } from "../primitives/Toast";
-type TodayDetail =
-  | { kind: "proposal"; packet: ReviewPacketSummary }
-  | { kind: "project"; project: TodayProjectAttention }
-  | { kind: "task"; task: WorkspaceTask }
-  | { kind: "email"; emailId: string; project?: TodayProjectAttention; conversation?: boolean }
-  | { kind: "calendar"; event: TodayCalendarEvent }
-  | { kind: "calendar-color"; groupKey: string; title: string }
-  | { kind: "update"; message: ChatMessage; conversationId: string; colorGroup?: { groupKey: string; title: string } };
 const loadInboxReader = () => import("../manager-workspace/InboxRouteSurface").then(module => module.InboxRouteSurface);
 function EmailReaderLoading() {
   const locale = useLocale();
@@ -100,6 +86,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
   const { todayActions } = useProductTransport();
   const { workspaceOps } = useProductTransport();
   const { email } = useProductTransport();
+  const { mailMessages } = useProductTransport();
   const manager = useManagerWorkspace();
   const locale = useLocale();
   const search = useClientSearchParams(useSearchParams());
@@ -138,15 +125,8 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
   const proposalsError = failed.proposals ? l("Could not load Proposals.", "无法加载建议。", "提案を読み込めませんでした。") : "";
   const projectsError = failed.projects ? l("Could not load Projects.", "无法加载项目。", "プロジェクトを読み込めませんでした。") : "";
   const updatesError = failed.updates ? l("Could not load Activity history.", "无法加载活动历史。", "アクティビティ履歴を読み込めませんでした。") : "";
-  // What a project row says. The projection keeps only the saved next step; the page words the rest.
-  const projectAction = (project: TodayProjectAttention) => {
-    if (project.reason === "target") return l("Review the overdue target", "查看逾期目标", "期限超過の目標を確認");
-    if (project.reason === "milestone") return project.detail;
-    return project.nextStep.trim() || project.detail.trim() || l("Review handoff", "查看项目交接", "引き継ぎを確認");
-  };
   const [scheduleChoice, setScheduleChoice] = useState<{ date: string; day: ScheduleDay }>();
   const [settledSchedule, setSettledSchedule] = useState<{ date: string; day: ScheduleDay }>();
-  const proposalDismissals=useRef(new Set<string>());
   const [detail, setDetail] = useState<TodayDetail>();
   const feedback = discoveryFeedback(today, changeToday);
   const [discoveryOpen, setDiscoveryOpen] = useState<false | "manual" | "settings" | "watch">(false);
@@ -178,13 +158,9 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     }
     return () => controller.abort();
   }, [active, detail, manager.userId, email]);
-  const completingTasks = useRef(new Set<string>());
-  const { projectAttention, manualTasks, updateTasks, visibleWorkIds, schedule, groupedInbox, visibleMail, olderEmails,
-    activeProposals, previewUpdates, colorGroups, doNextCount } = projection;
-  const activity = projectTodayActivity(projection, completedMail.requests);
-  const dismissed = today?.dismissed;
-  const done = today?.done;
-  const pinned = today?.pinned;
+  // What Today is saving now, kept for the life of the surface so a second press waits for the first.
+  const [pending] = useState(() => ({ tasks: new Set<string>(), proposals: new Set<string>() }));
+  const { schedule, groupedInbox, visibleMail, olderEmails, previewUpdates, colorGroups } = projection;
 
   const scheduleReady = !calendarLoading && !projectsLoading && !calendarError && !projectsError;
   if (scheduleReady && referenceDay && (settledSchedule?.date !== referenceDay || settledSchedule.day !== projection.defaultScheduleDay)) {
@@ -202,57 +178,77 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
 
   const unseen = (card: TodayCard) => projection.unseen[card];
   const markSeen = (card: TodayCard, id: string) => changeToday(state => seeTodayItem(state, card, id));
-  const markRowSeen = (key: string, members: string[] = [key]) =>
-    changeToday(state => members.reduce((next, member) => seeTodayItem(next, "mail", member), state));
-  /** Names the Proposals a row holds besides the one it is named after. */
-  const proposalParts = (packets: ReviewPacketSummary[] = [], namedAfter?: string): Pick<TodayActivityRow, "also" | "status"> => {
-    const rest = packets.filter(packet => packet.id !== namedAfter);
-    if (!rest.length) return {};
-    return {
-      also: [...new Set(rest.map(proposalPrimaryAction))],
-      status: <span className="om-today-activity-meta om-today-row-proposals">{l(rest.length === 1 ? "1 proposal" : `${rest.length} proposals`, `${rest.length} 项建议`, `提案 ${rest.length} 件`)}
-        {": "}{rest.map(packet => proposalSubject(packet.title)).join(" · ")}</span>,
-    };
-  };
   const newCount = (card: TodayCard) => {
     const count = unseen(card).length;
     return count ? l(`${count} new`, `${count} 项新内容`, `新着 ${count} 件`) : undefined;
   };
-  function restore(key: string, dismissedAt?: string) {
-    void runTodayInboxChange(applyTodayTransition(changeToday, state => restoreTodayItem(state, key, dismissedAt)));
-  }
-  function pinsFirst(left: { key: string }, right: { key: string }) {
-    return Number(Boolean(today?.pinned?.[right.key])) - Number(Boolean(today?.pinned?.[left.key]));
-  }
+  const colorDate = (event: { startsAt: string; allDay: boolean }, detailed = false) => {
+    const date = new Date(event.allDay ? event.startsAt.slice(0, 10) + "T00:00:00" : event.startsAt);
+    return new Intl.DateTimeFormat(locale, {
+      month: "short", day: "numeric",
+      ...(date.getFullYear() !== referenceTime.getFullYear() ? { year: "numeric" } : {}),
+      ...(detailed && !event.allDay ? { hour: "numeric", minute: "2-digit" } : {}),
+    }).format(date);
+  };
 
-  function reopenDone(key: string, completedAt?: string) {
-    void runTodayInboxChange(applyTodayTransition(changeToday, state => reopenTodayItem(state, key, completedAt)));
-  }
-
-  function completionToast(reopen: () => void) {
-    const toastId = toast({
-      body: l("Marked as done", "已标为完成", "完了にしました"),
-      actions: [{ label: l("Undo", "撤销", "元に戻す"), onClick: () => { reopen(); dismissToast(toastId); } }],
-    });
-  }
-
-  async function setTaskCompletion(task: WorkspaceTask, status: WorkspaceTask["status"]) {
-    const key = taskKey(task);
-    if (completingTasks.current.has(key)) return;
-    completingTasks.current.add(key);
-    try {
-      await manager.persistWorkspaceMutation(patchTaskCommand(task.id, {
-        status, completedAt: status === "done" ? new Date().toISOString() : null,
-      }));
-      if (status === "done") {
-        markSeen("work", key);
-        completionToast(() => void setTaskCompletion(task, task.status));
-      }
-    } catch {
-      toast({ body: l("Could not update the to-do. Try again.", "无法更新待办事项，请重试。", "ToDoを更新できませんでした。もう一度お試しください。") });
-    } finally {
-      completingTasks.current.delete(key);
+  // The feed decides what each row says and does; the page words it and draws it.
+  const feedWords: TodayFeedWords = {
+    reviewOverdueTarget: l("Review the overdue target", "查看逾期目标", "期限超過の目標を確認"),
+    reviewHandoff: l("Review handoff", "查看项目交接", "引き継ぎを確認"),
+    projectUpdated: l("Project updated", "项目更新", "プロジェクト更新"),
+    projectTargetOverdue: l("Project target is overdue.", "项目目标已逾期。", "プロジェクトの目標期限が過ぎています。"),
+    milestone: l("Milestone", "里程碑", "マイルストーン"),
+    project: l("Project", "项目", "プロジェクト"),
+    todo: l("To-do", "待办事项", "ToDo"),
+    fromNote: l("From a note", "来自笔记", "ノートから"),
+    inboxFollowUp: l("Inbox follow-up", "收件箱跟进", "受信トレイのフォローアップ"),
+    manualTodo: l("Manual to-do", "手动待办", "手動のToDo"),
+    fromUpdate: l(`From ${manager.assistantName}’s update`, `来自 ${manager.assistantName} 的动态`, `${manager.assistantName} のアップデート`),
+    due: l("Due", "截止", "期限"),
+    stillOpenEarlier: l("Still open from earlier in this thread", "此会话中较早的请求仍未处理", "このスレッドの以前の依頼が未対応"),
+    couldNotSort: l("Couldn't sort automatically, check this", "无法自动分类，请查看", "自動で分類できませんでした。確認してください"),
+    confirmAccount: sender => l(`Confirm your account information with ${sender}`, `确认您在${sender}的账户信息`, `${sender}のアカウント情報を確認`),
+    calendarColorMismatch: title => l(`“${title}” uses a different color from your calendar scheme.`,
+      `「${title}」使用的颜色与日历配色方案不同。`, `「${title}」の色がカレンダーの配色ルールと異なります。`),
+    previouslyCompleted: l("Previously completed item", "先前完成的项目", "以前に完了した項目"),
+    date: value => formatDate(value, locale),
+    colorDate: event => colorDate(event),
+    list: values => new Intl.ListFormat(locale).format(values),
+  };
+  const feed = todayFeed({
+    projection, completed: completedMail.requests, state: today, proposals, sharedActions: sharedUpdateActions.actions,
+    focusSources, assessment, tasks: manager.workspace.tasks,
+  }, feedWords);
+  const projectAction = (project: TodayProjectAttention) => todayProjectAction(project, feedWords);
+  const commands = createTodayItemCommands({
+    changeToday, mail: mailMessages, approvals: approvalsApi,
+    saveTaskStatus: (task, patch) => manager.persistWorkspaceMutation(patchTaskCommand(task.id, patch)),
+    proposals, setProposals, ownerId: manager.userId,
+    toasts: { toast, dismiss: dismissToast },
+    words: {
+      markedDone: l("Marked as done", "已标为完成", "完了にしました"),
+      undo: l("Undo", "撤销", "元に戻す"),
+      dismissedFromToday: l("Dismissed from Today", "已从今天移除", "今日から非表示にしました"),
+      couldNotUpdateTodo: l("Could not update the to-do. Try again.", "无法更新待办事项，请重试。", "ToDoを更新できませんでした。もう一度お試しください。"),
+      couldNotDismissProposal: l("Could not dismiss the proposal. Reopen it and try again.", "无法忽略建议，请重新打开后重试。", "提案を非表示にできませんでした。開き直して再試行してください。"),
+    },
+    pending,
+  });
+  function openRow(target: TodayFeedOpen) {
+    if ("update" in target) return openUpdate(target.update);
+    if (target.seen) {
+      const { card, keys } = target.seen;
+      changeToday(state => keys.reduce((next, key) => seeTodayItem(next, card, key), state));
     }
+    setDetail(target.detail);
+  }
+  function itemActions(target: TodayItemTarget) {
+    return <TodayItemActions hideDone={Boolean(target.proposal)} title={target.title} pinned={target.pinned}
+      assistantName={manager.assistantName}
+      onChat={aiReady && target.chat ? () => setChatTarget({ key: target.key, title: target.title, requestId: Date.now() }) : undefined}
+      onPin={() => commands.togglePin(target)}
+      onDone={() => commands.done(target)}
+      onDismiss={() => commands.dismiss(target)} />;
   }
 
   function rememberArchiveSource(key: string, emailId: string) {
@@ -298,53 +294,14 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     }
   }
 
-  function rowActions(card: "work" | "mail", key: string, title: string, task?: WorkspaceTask) {
-    const proposal=card==="mail"?proposals.find(packet=>proposalKey(packet)===key):undefined;
-    const email = card === "mail" ? groupedInbox.find(message => emailKey(message) === key) : undefined;
-    return <TodayItemActions hideDone={Boolean(proposal)} title={title} pinned={email ? emailHasState(email, pinned) : Boolean(pinned?.[key])}
-      assistantName={manager.assistantName}
-      onChat={aiReady && focusSources.some(source => source.key === key) ? () => setChatTarget({ key, title, requestId: Date.now() }) : undefined}
-      onPin={() => changeToday(state => toggleTodayItemPin(state, key, email).state)}
-      onDone={task ? () => void setTaskCompletion(task, "done") : () => {
-        const completedAt = new Date().toISOString();
-        const item: TodayItem = { key, card, title, emailId: email?.id, emailIds: email ? emailIdsOf(email) : undefined, queue: email ? requestQueueOf(email) : undefined };
-        void runTodayInboxChange(applyTodayTransition(changeToday, state => finishTodayItem(state, item, completedAt, { acknowledge: true })));
-        completionToast(() => reopenDone(key, completedAt));
-      }}
-      onDismiss={() => {
-        if(proposal){
-          if(proposalDismissals.current.has(proposal.id))return;
-          const eventKey=calendarProposalEventKey(proposal);
-          const targets=eventKey?proposals.filter(p=>p.id===proposal.id||calendarProposalEventKey(p)===eventKey):[proposal];
-          for(const target of targets)proposalDismissals.current.add(target.id);
-          void Promise.allSettled(targets.map(target=>approvalsApi.actOnProposal(target.id,{action:"reject_selected",selectedMutationIds:target.mutations.map(m=>m.id),expectedUpdatedAt:target.updatedAt,mutationOnly:true}))).then(results=>{
-            const rejected=results.flatMap((result,index)=>result.status==="fulfilled"?[result.value.proposal]:[]);
-            if(!rejected.length){toast({body:l("Could not dismiss the proposal. Reopen it and try again.","无法忽略建议，请重新打开后重试。","提案を非表示にできませんでした。開き直して再試行してください。")});return;}
-            const byId=new Map(rejected.map(item=>[item.id,item]));
-            setProposals(current=>current.flatMap(item=>{const updated=byId.get(item.id);if(!updated)return [item];return ["approved","rejected","superseded"].includes(updated.status)?[]:[updated];}));
-            for(const updated of rejected)recordTodayProposalOutcome({ownerId:manager.userId,id:updated.id,title:updated.title,status:updated.status,updatedAt:updated.updatedAt});
-            notifyContextualReviewChanged();
-          }).finally(()=>{for(const target of targets)proposalDismissals.current.delete(target.id);});
-          return;
-        }
-        const dismissedAt = new Date().toISOString();
-        const item: TodayItem = { key, title, card, emailId: email?.id, emailIds: email ? emailIdsOf(email) : undefined, queue: email ? requestQueueOf(email) : undefined };
-        void runTodayInboxChange(applyTodayTransition(changeToday, state => dismissTodayItem(state, item, dismissedAt, { acknowledge: true })));
-        const toastId = toast({
-          body: l("Dismissed from Today", "已从今天移除", "今日から非表示にしました"),
-          durationMs: 9000,
-          actions: [{ label: l("Undo", "撤销", "元に戻す"), onClick: () => { restore(key, dismissedAt); dismissToast(toastId); } }],
-        });
-      }} />;
-  }
   const anyLoading = calendarLoading || inboxLoading || proposalsLoading || projectsLoading || updatesLoading;
   const anyError = calendarError || inboxError || proposalsError || projectsError || updatesError;
   const quiet =
     !anyLoading &&
     !anyError &&
-    doNextCount === 0 &&
+    feed.counts.doNext === 0 &&
     schedule.length === 0 &&
-    activity.openCount === 0;
+    feed.counts.open === 0;
   const mailAccounts = useMailAccounts(active);
   const noMailbox = mailAccounts.loaded && !mailAccounts.error && mailAccounts.enabled && mailAccounts.accounts.length === 0;
   // One visit per day per user, once Today has loaded. Records only whether mail rows showed.
@@ -392,26 +349,12 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     setDetail(current => current?.kind === "email" && current.emailId === email.id ? { kind: "task", task } : current);
   }
 
-  const colorDate = (event: { startsAt: string; allDay: boolean }, detailed = false) => {
-    const date = new Date(event.allDay ? event.startsAt.slice(0, 10) + "T00:00:00" : event.startsAt);
-    return new Intl.DateTimeFormat(locale, {
-      month: "short", day: "numeric",
-      ...(date.getFullYear() !== referenceTime.getFullYear() ? { year: "numeric" } : {}),
-      ...(detailed && !event.allDay ? { hour: "numeric", minute: "2-digit" } : {}),
-    }).format(date);
-  };
-
   const [preparingProject, setPreparingProject] = useState<string>();
   const draftProjectReply = async (project: TodayProjectAttention) => {
     if (!project.conflictReply || preparingProject) return;
     setPreparingProject(project.id);
     try {
-      const response = await fetch(`/api/projects/${project.id}/conflict-draft`, {
-        method: "POST", headers: {"content-type":"application/json"},
-        body: JSON.stringify({messageId:project.conflictReply.messageId}),
-      });
-      if (!response.ok) throw new Error();
-      const {messageId} = await response.json();
+      const {messageId} = await todayActions.projectConflictDraft(project.id, project.conflictReply.messageId);
       setDetail({kind:"email",emailId:messageId,project});
     } catch {
       toast({body:l("Could not prepare the reply. Refresh Today and try again.","未能准备回复。请刷新今日页面后重试。","返信を準備できませんでした。今日の画面を更新して再試行してください。")});
@@ -419,30 +362,6 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
       setPreparingProject(undefined);
     }
   };
-
-  const proposalRows = new Map(activeProposals.map((packet): [string, Omit<TodayActivityRow, "unread">] => {
-    const key = proposalKey(packet);
-    const kind = proposalPrimaryAction(packet);
-    const mutation = packet.mutations.length === 1 ? packet.mutations[0] : undefined;
-    const event = kind === "proposal" && mutation ? proposalCalendarChange(mutation) : undefined;
-    const title = event?.title?.trim() || packet.title;
-    const invitation = /\binvitation\b|招待|邀请/iu.test(title);
-    const review = mutation?.kind === "update_calendar_item"
-      ? l("Review calendar change", "查看日程变更", "予定変更を確認")
-      : invitation ? l("Review invitation", "查看邀请", "招待を確認") : l("Review calendar entry", "查看日程提案", "予定案を確認");
-    // A date-only placeholder must keep the source's local day, including west of UTC.
-    const date = event?.startsAt && (event.allDay || event.startsAt.length === 10)
-      ? event.startsAt.slice(0, 10) + "T12:00:00" : event?.startsAt;
-    return [packet.id, {
-      key, kind, title, operation: kind === "conflict" ? "identity_conflict" : mutation?.kind,
-      urgent: packet.priority === "high", at: packet.updatedAt, pinned: Boolean(pinned?.[key]),
-      summary: event ? packet.summary.trim() : undefined,
-      status: event && <span className="om-today-activity-meta">{[date && formatDate(date, locale), review].filter(Boolean).join(" · ")}</span>,
-      onOpen: () => { markSeen("mail", key); setDetail({ kind: "proposal", packet }); },
-      actions: rowActions("mail", key, title),
-    }];
-  }));
-  const { confirmedToday, confirmedEarlier } = activity;
 
   function completionActions(request: CompletedEmailRequest, today: boolean) {
     return <div className="om-today-completion-actions">
@@ -460,84 +379,52 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     </div>;
   }
 
-  const activityRows: TodayActivityRow[] = [
-    ...confirmedToday.map((request): TodayActivityRow => ({
-      key: `confirmed:${request.id}`, kind: request.queue === "needs_reply" ? "reply" : "task",
-      title: request.title, at: request.completedAt, unread: false, completed: true,
-      onOpen: () => setDetail({ kind: "email", emailId: request.id }),
-      status: <span className="om-today-activity-meta">{l("Completed today · Moves to Done tomorrow", "今天已完成 · 明天移至已完成", "今日完了 · 明日「完了」へ移動")}</span>,
-      actions: completionActions(request, true),
-    })),
-    ...projectAttention.flatMap((project): TodayActivityRow[] => project.conflictReply ? [{
-      key:`project-conflict:${project.id}`, kind:"conflict", title:project.detail, summary:project.title,
-      at:project.updatedAt, urgent:false, unread:false, onOpen:()=>setDetail({kind:"project",project}),
-      actions:<button type="button" className="om-button om-button-secondary" disabled={Boolean(preparingProject)}
-        onClick={()=>void draftProjectReply(project)}>{l("Draft reply to","起草回复给","返信案を作成：")} {project.conflictReply.sender}</button>
-    }] : []),
-    ...activity.mail.map(({ message, key, unread, members, proposals: rowProposals }) => {
-      const fileCount = emailUpdateNoteFiles(message, emailUpdateNoteText(message), true).length;
-      const open = message.openRequest;
-      const action = open
-        ? `${l("Still open from earlier in this thread", "此会话中较早的请求仍未处理", "このスレッドの以前の依頼が未対応")} · ${open.suggestedAction || open.summary || open.subject}`
-        : triageFailedNeedsCheck(message)
-        ? `${l("Couldn't sort automatically, check this", "无法自动分类，请查看", "自動で分類できませんでした。確認してください")} · ${message.subject}`
-        : todayEmailAction(message) || message.triage.summary || message.subject;
-      const sender = emailSenderKind(message) === "automated" ? formatInboxSender(message, true) : "";
-      const confirmAccount = /^review and confirm your (?:account )?information (?:through|via|using) the official (?:app or website|website or app)\.?$/i.test(action);
-      const title = sender && confirmAccount
-        ? l(`Confirm your account information with ${sender}`, `确认您在${sender}的账户信息`, `${sender}のアカウント情報を確認`)
-        : sender && !action.toLowerCase().includes(sender.toLowerCase()) ? `${sender} · ${action}` : action;
-      return {key,kind:emailPrimaryAction(message)!,message,operation:message.replyState==="draft_ready"?"review_reply":undefined,urgent:message.triage.priority==="high"||message.triage.flags.some(flag=>flag==="risk"||flag==="security"),onDelivery:(id:string)=>{markSeen("mail",emailKey(message));setDetail({kind:"email",emailId:id,conversation:true});},
-      title,
-      fileCount, deadline:message.triage.dueAt,
-      deliveryProblem:message.replyState==="failed"||message.replyState==="delivery_problem",
-      at:message.conversationActivityAt??message.receivedAt, unread,pinned:Boolean(pinned?.[emailKey(message)]),
-      ...proposalParts(rowProposals),onOpen:()=>{markRowSeen(key,members);setDetail({kind:"email",emailId:message.id,conversation:true});},actions:rowActions("mail",emailKey(message),title)};
-    }),
-    ...activity.rows.map((row): TodayActivityRow => {
-      if (row.type === "proposal") {
-        const own = proposalRows.get(row.proposal.id)!, parts = proposalParts(row.proposals, row.proposal.id);
-        return { ...own, ...parts, status: <>{own.status}{parts.status}</>, unread: row.unread,
-          onOpen: () => { markRowSeen(row.key, row.members); setDetail({ kind: "proposal", packet: row.proposal }); } };
+  function rowStatus(notes: TodayFeedNotes) {
+    return <>
+      {notes.completedToday && <span className="om-today-activity-meta">{l("Completed today · Moves to Done tomorrow", "今天已完成 · 明天移至已完成", "今日完了 · 明日「完了」へ移動")}</span>}
+      {notes.calendar && <span className="om-today-activity-meta">{[notes.calendar.date && formatDate(notes.calendar.date, locale),
+        notes.calendar.review === "change" ? l("Review calendar change", "查看日程变更", "予定変更を確認")
+          : notes.calendar.review === "invitation" ? l("Review invitation", "查看邀请", "招待を確認") : l("Review calendar entry", "查看日程提案", "予定案を確認"),
+      ].filter(Boolean).join(" · ")}</span>}
+      {notes.proposals && <span className="om-today-activity-meta om-today-row-proposals">{l(notes.proposals.count === 1 ? "1 proposal" : `${notes.proposals.count} proposals`, `${notes.proposals.count} 项建议`, `提案 ${notes.proposals.count} 件`)}
+        {": "}{notes.proposals.subjects}</span>}
+      {notes.sharedActions && <SharedUpdateActionStatus actions={notes.sharedActions} />}
+    </>;
+  }
+  function rowControls(controls: TodayFeedControls) {
+    switch (controls.type) {
+      case "item": return itemActions(controls.item);
+      case "completion": return completionActions(controls.request, controls.today);
+      case "draft-reply": {
+        const { project } = controls;
+        return <button type="button" className="om-button om-button-secondary" disabled={Boolean(preparingProject)}
+          onClick={()=>void draftProjectReply(project)}>{l("Draft reply to","起草回复给","返信案を作成：")} {controls.sender}</button>;
       }
-      if (row.type === "color") {
-        const { groupKey } = row;
-        const group = colorGroups.get(groupKey)!;
-        const title = group[0].event.title;
-        const dates = [...new Set(group.map(({ event }) => colorDate(event)))];
-        return {
-          key: row.key, kind: "conflict", operation: "calendar_color",
-          title: l(`“${title}” uses a different color from your calendar scheme.`,
-            `「${title}」使用的颜色与日历配色方案不同。`, `「${title}」の色がカレンダーの配色ルールと異なります。`),
-          summary: new Intl.ListFormat(locale).format(dates),
-          at: group.map(({ message }) => message.createdAt ?? "").sort().at(-1) ?? "",
-          unread: row.unread,
-          onOpen: () => group.length === 1 ? openUpdate(group[0].message.id)
-            : setDetail({ kind: "calendar-color", groupKey, title }),
-        };
-      }
-      const { message, proposal } = row;
-      const finding = message.updateFinding;
-      const proposalRow = proposal && proposalRows.get(proposal.id);
-      const calendarRow = row.presentsCalendarProposal ? proposalRow : undefined;
-      return {
-        key: row.key, kind: row.kind, operation: row.operation, urgent: row.urgent,
-        pinned: proposal ? Boolean(pinned?.[row.key]) : undefined,
-        title: calendarRow?.title || updateNewsPreview(finding?.summary || message.proactive?.highlight?.summary || updateMessageParts(message)[0]?.text || message.body, Boolean(message.calendarGap)),
-        summary: calendarRow?.summary || (finding?.calendarReview ? finding.significance : undefined),
-        deadline: (finding?.importance ?? message.proactive?.highlight?.importance)?.actionBy,
-        at: message.createdAt ?? "", unread: row.unread,
-        status: <>{calendarRow?.status}<SharedUpdateActionStatus actions={actionsForUpdate(message, sharedUpdateActions.actions)} /></>,
-        actions: message.recurringPublication ? <RecurringPublicationLinks publication={message.recurringPublication} onVisit={() => acknowledgePublication(message.id)} /> : proposalRow?.actions,
-        onOpen: () => openUpdate(message.id),
-      };
-    }),
-  ];
-  const doneTasks = manager.workspace.tasks.filter(task => (task.sourceType === "update" || task.sourceType === "note" || !task.sourceType && todayManualTaskDate(task)) && task.status === "done");
-  const doneEntries = Object.entries(done ?? {}).filter(([key]) => !dismissed?.[key]);
-  const doneCount = doneEntries.length + doneTasks.length + confirmedEarlier.length;
-  const dismissedItems = Object.values(dismissed ?? {});
+      case "publication": return <RecurringPublicationLinks publication={controls.message.recurringPublication!} onVisit={() => acknowledgePublication(controls.message.id)} />;
+    }
+  }
+  const activityRows = feed.activity.map(({ open, controls, notes, ...row }): TodayActivityRow => ({
+    ...row,
+    ...(row.message ? { onDelivery: (id: string) => { markSeen("mail", row.key); setDetail({ kind: "email", emailId: id, conversation: true }); } } : {}),
+    status: rowStatus(notes),
+    actions: controls && rowControls(controls),
+    onOpen: () => openRow(open),
+  }));
+  function restoreArchived(item: TodayArchiveItem) {
+    if (item.type === "done") void commands.reopen(item.key);
+    else if (item.type === "task") void commands.setTaskCompletion(item.task, "open");
+    else if (item.type === "dismissed") void commands.restore(item.key);
+  }
   const doneLabel = l("Done", "已完成", "完了");
+  const detailView = detail && todayDetailWindow(detail, { readerMessage, groupedInbox }, {
+    projectNextStep: l("Project next step", "项目下一步", "プロジェクトの次の対応"),
+    todo: l("To-do", "待办事项", "ToDo"),
+    calendarEvent: l("Calendar event", "日历活动", "カレンダーの予定"),
+    updateFromAlba: l("Update from Alba", "来自 Alba 的动态", "Albaからのアップデート"),
+    email: l("Email", "邮件", "メール"),
+    backToProject: l("Back to project", "返回项目", "プロジェクトに戻る"),
+    backToEventDates: l("Back to event dates", "返回活动日期", "予定の日付に戻る"),
+  });
   if (showOlder) return <div className="om-today" data-subview="older">
     <WorkspacePageHeader eyebrow={l("Review older items", "核对较早的项目", "以前の項目を確認")}
       title={l("To review", "待审阅", "要確認")}
@@ -556,29 +443,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
   </div>;
 
   if (showDone || showDismissed) {
-    const legacyTitles = new Map<string, string>([
-      ...projectAttention.map(project => [projectKey(project), projectAction(project)] as const),
-      ...groupedInbox.flatMap(message => emailPresentationKeys(message).map(key => [key, message.subject] as const)),
-      ...proposals.map(packet => [proposalKey(packet), packet.title] as const),
-    ]);
-    const items = showDone
-      ? [
-        ...confirmedEarlier.map(request => ({ key: `confirmed:${request.id}`, at: request.completedAt, confirmation: request })),
-        ...doneEntries.map(([key, item]) => {
-          const entry: DoneTodayItem = item === true ? {
-            key,
-            card: key.startsWith("email:") || key.startsWith("proposal:") ? "mail" : "work",
-            title: legacyTitles.get(key) || l("Previously completed item", "先前完成的项目", "以前に完了した項目"),
-          } : item;
-          return { ...entry, at: entry.completedAt, onRestore: () => reopenDone(key) };
-        }),
-        ...doneTasks.map(task => ({
-          key: taskKey(task), card: "work" as const, title: task.title, at: task.completedAt,
-          onRestore: () => void setTaskCompletion(task, "open"),
-        })),
-      ]
-      : dismissedItems.map(item => ({ ...item, at: item.dismissedAt, onRestore: () => restore(item.key) }));
-    items.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+    const items = showDone ? feed.done : feed.dismissed;
 
     return <div className="om-today" data-subview="archive">
       <WorkspacePageHeader
@@ -591,11 +456,11 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
           {items.length === 0 && <p className="om-today-status">{showDone
             ? l("No completed items.", "没有已完成的项目。", "完了した項目はありません。")
             : l("No dismissed items.", "没有已移除的内容。", "非表示の項目はありません。")}</p>}
-          {items.map(item => "confirmation" in item ? <article key={item.key}>
-            <button type="button" className="om-today-archive-open" onClick={() => setDetail({ kind: "email", emailId: item.confirmation.id })}>
-              <strong>{item.confirmation.title}</strong><time dateTime={item.at}>{formatDate(item.at, locale)}</time>
+          {items.map(item => item.type === "confirmation" ? <article key={item.key}>
+            <button type="button" className="om-today-archive-open" onClick={() => setDetail({ kind: "email", emailId: item.request.id })}>
+              <strong>{item.request.title}</strong><time dateTime={item.at}>{formatDate(item.at, locale)}</time>
             </button>
-            {completionActions(item.confirmation, false)}
+            {completionActions(item.request, false)}
           </article> : <article key={item.key}>
             {item.key.startsWith("email:") ? <button type="button" className="om-today-archive-open" aria-label={item.title}
               disabled={openingArchiveKey === item.key} aria-busy={openingArchiveKey === item.key}
@@ -609,7 +474,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
             </time>}</div>}
             <span className="om-today-dismissed-badge" data-source={item.card}>{item.card === "work"
               ? l("Do next", "接下来要做", "次にやること") : l("To review", "待审阅", "要確認")}</span>
-            {!item.key.startsWith("proposal:") && <button type="button" className="om-button om-button-secondary" onClick={item.onRestore}>
+            {!item.key.startsWith("proposal:") && <button type="button" className="om-button om-button-secondary" onClick={() => restoreArchived(item)}>
               {showDone ? l("Reopen", "重新打开", "未完了に戻す") : l("Restore", "恢复", "復元")}
             </button>}
           </article>)}
@@ -643,7 +508,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
               {l("Refresh", "刷新", "更新")}
             </button>
             <Link href="/today?view=done" className="om-button om-button-secondary" onClick={event => followClientLink(event, "/today?view=done")}>
-              {doneLabel} {doneCount > 0 && <span className="om-today-count">{doneCount}</span>}
+              {doneLabel} {feed.counts.done > 0 && <span className="om-today-count">{feed.counts.done}</span>}
             </Link>
             <ActionMenu
               label={l("More Today actions", "更多今日操作", "今日のその他の操作")}
@@ -655,7 +520,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
                   label: l("Try a suggestion once", "试用一次建议", "提案を一度試す"), onSelect: () => setDiscoveryOpen("manual") },
                   { key: "discovery-settings", className: "om-button om-button-quiet",
                     label: l("Suggest automatically", "自动提供建议", "自動で提案する"), onSelect: () => setDiscoveryOpen("settings") }] : []),
-                { key: "dismissed", className: "om-button om-button-quiet", label: `${l("Dismissed", "已移除", "非表示")}${dismissedItems.length ? ` ${dismissedItems.length}` : ""}`, onSelect: () => navigateClient("/today?view=dismissed") }
+                { key: "dismissed", className: "om-button om-button-quiet", label: `${l("Dismissed", "已移除", "非表示")}${feed.counts.dismissed ? ` ${feed.counts.dismissed}` : ""}`, onSelect: () => navigateClient("/today?view=dismissed") }
               ]}
             />
             {aiReady ? <TodayChat key={`${manager.userId}:${day}`} owner={manager.userId} day={day} sources={focusSources} target={chatTarget}
@@ -736,7 +601,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
               title={l("Do next", "接下来要做", "次にやること")}
               description={l("Saved to-dos and project steps.", "已保存的待办和项目下一步。", "保存済みの ToDo とプロジェクトの次のステップ。")}
               icon={<CheckCircle2 size={19} aria-hidden="true" />}
-              count={doNextCount}
+              count={feed.counts.doNext}
               countDetail={newCount("work")}
               loading={projectsLoading}
               error={projectsError}
@@ -745,85 +610,32 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
               viewAllHref="/projects"
               viewAllLabel={l("View all", "查看全部", "すべて表示")}
             >
-              {[
-                ...projectAttention.map((project) => ({
-                  key: projectKey(project),
-                  title: projectAction(project),
-                  meta: project.reason === "handoff"
-                    ? (project.nextStep && project.detail !== project.nextStep ? project.detail : [project.detail.trim() && l("Review handoff", "查看项目交接", "引き継ぎを確認"), project.updatedAt && l("Project updated", "项目更新", "プロジェクト更新") + " " + formatDate(project.updatedAt, locale)].filter(Boolean).join(" · "))
-                    : project.reason === "target"
-                      ? l("Project target is overdue.", "项目目标已逾期。", "プロジェクトの目標期限が過ぎています。")
-                      : `${l("Milestone", "里程碑", "マイルストーン")} · ${project.title}`,
-                  label: l("Project", "项目", "プロジェクト"),
-                  sourceKind: "project" as const,
-                  sourceTitle: project.title,
-                  href: undefined,
-                  project,
-                })),
-                ...[...manualTasks, ...updateTasks].map(task => ({
-                  key: taskKey(task),
-                  title: task.title,
-                  meta: taskDeadline(task, locale, l),
-                  label: l("To-do", "待办事项", "ToDo"),
-                  sourceKind: "default" as const,
-                  sourceTitle: task.sourceType === "note" ? l("From a note", "来自笔记", "ノートから") :
-                    !task.sourceType ? (task.sourceEmailMessageId ? l("Inbox follow-up", "收件箱跟进", "受信トレイのフォローアップ") : l("Manual to-do", "手动待办", "手動のToDo")) : l(`From ${manager.assistantName}’s update`, `来自 ${manager.assistantName} 的动态`, `${manager.assistantName} のアップデート`),
-                  href: undefined,
-                  task,
-                })),
-              ].filter(row => visibleWorkIds.includes(row.key)).sort((a, b) => {
-                const aManual = "task" in a && (!a.task.sourceType || a.task.sourceType === "note");
-                const bManual = "task" in b && (!b.task.sourceType || b.task.sourceType === "note");
-                return pinsFirst(a, b) || Number(bManual) - Number(aManual) ||
-                  (assessment ? assessment.work.findIndex(item => item.key === a.key) -
-                    assessment.work.findIndex(item => item.key === b.key) : 0);
-              }).map((row) => (
+              {feed.doNext.map(row => (
                 <div className="om-today-work-row" key={row.key}
-                  data-pinned={pinned?.[row.key] || undefined}>
+                  data-pinned={row.pinned}>
                   <TodayRow
                     title={row.title}
-                    meta={("project" in row && row.project.reason === "handoff" && !row.project.nextStep.trim()) ? row.meta : assessment?.work.find(item => item.key === row.key)?.reason || row.meta}
-                    unread={unseen("work").includes(row.key)}
-                    onClick={() => {
-                      markSeen("work", row.key);
-                      if ("project" in row) setDetail({ kind: "project", project: row.project });
-                      if ("task" in row) setDetail({ kind: "task", task: row.task });
-                    }}
+                    meta={row.meta}
+                    unread={row.unread}
+                    onClick={() => openRow(row.open)}
                     label={row.label}
                     sourceKind={row.sourceKind}
                     sourceTitle={row.sourceTitle}
-                    href={row.href}
                   />
-                  {rowActions("work", row.key, row.title, "task" in row ? row.task : undefined)}
+                  {itemActions(row.item)}
                 </div>
               ))}
             </TodaySection>
           </div>
         </div>
       </div>
-      {active && detail && <TodayDetailWindow
-        title={detail.kind === "project" ? l("Project next step", "项目下一步", "プロジェクトの次の対応")
-          : detail.kind === "task" ? l("To-do", "待办事项", "ToDo")
-          : detail.kind === "calendar" ? l("Calendar event", "日历活动", "カレンダーの予定")
-          : detail.kind === "calendar-color" ? detail.title
-          : detail.kind === "proposal" ? detail.packet.source?.email?.subject || proposalSubject(detail.packet.title)
-          : detail.kind === "update" ? detail.message.updateFinding?.sources.find(source => source.type === "email" && source.quotes?.some(quote => quote.trim().length >= 8 && source.body.includes(quote)))?.title
-            || detail.message.calendarGap?.event.title
-            || groupedInbox.find(source => source.id === detail.message.proactive?.sourceMessageId)?.subject
-            || detail.message.citations?.find(source => source.id === detail.message.proactive?.sourceMessageId)?.label
-            || l("Update from Alba", "来自 Alba 的动态", "Albaからのアップデート")
-          : detail.kind === "email" && detail.conversation && readerMessage?.subject ? readerMessage.subject : l("Email", "邮件", "メール")}
+      {active && detail && detailView && <TodayDetailWindow
+        title={detailView.title}
         closeLabel={l("Close", "关闭", "閉じる")}
         onClose={() => setDetail(undefined)}
-        wide={detail.kind === "proposal" || detail.kind === "update" || (detail.kind === "email" && detail.conversation)}
-        managerName={detail.kind === "update" || detail.kind === "calendar-color" || detail.kind === "proposal" || (detail.kind === "email" && detail.conversation) ? manager.assistantName : undefined}
-        back={detail.kind === "email" && detail.project ? {
-          label: l("Back to project", "返回项目", "プロジェクトに戻る"),
-          onClick: () => { if (detail.project) setDetail({ kind: "project", project: detail.project }); },
-        } : detail.kind === "update" && detail.colorGroup ? {
-          label: l("Back to event dates", "返回活动日期", "予定の日付に戻る"),
-          onClick: () => { if (detail.colorGroup) setDetail({ kind: "calendar-color", ...detail.colorGroup }); },
-        } : undefined}
+        wide={detailView.wide}
+        managerName={detailView.attributed ? manager.assistantName : undefined}
+        back={detailView.back && { label: detailView.back.label, onClick: () => setDetail(detailView.back!.to) }}
       >
         {detail.kind === "proposal" && <TodayItemConversation target={{kind:"proposal",id:detail.packet.id}} preview={{title:detail.packet.title,proposalKind:detail.packet.mutations[0]?.kind,summary:detail.packet.summary,sources:[...(detail.packet.sources??[]).map(source=>({id:source.id,title:source.subject})),...(detail.packet.source?.email?[{id:detail.packet.source.email.id,title:detail.packet.source.email.subject}]:[])]}} readerMessages={groupedInbox} />}
         {detail.kind === "project" && <div className="om-today-detail-copy">
@@ -877,17 +689,12 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
     </div>
   );
 }
-function taskDeadline(task: WorkspaceTask, locale: string, l: (en: string, cn: string, ja: string) => string) {
-  const deadline = task.deadlineDate ? task.deadlineDate + "T00:00:00" : task.deadlineAt ?? task.dueAt;
-  if (!deadline || !Number.isFinite(Date.parse(deadline))) return "";
-  return l("Due", "截止", "期限") + " " + formatDate(deadline, locale);
-}
 function TodayUpdateTaskDetail({ task, managerName }: { task: WorkspaceTask; managerName: string }) {
   const { todayActions } = useProductTransport();
   const locale = useLocale();
   const l = (en: string, cn: string, ja: string) => localizedCopy(locale, en, cn, ja);
   const [showOriginal, setShowOriginal] = useState(false);
-  const deadline = taskDeadline(task, locale, l);
+  const deadline = todayTaskDeadline(task, { due: l("Due", "截止", "期限"), date: value => formatDate(value, locale) });
   const errorLabel = localizedCopy(locale, "Could not load to-do notes.", "无法加载待办备注。", "ToDoのメモを読み込めませんでした。");
   const [notes, setNotes] = useState<string>();
   const [failed, setFailed] = useState(false);

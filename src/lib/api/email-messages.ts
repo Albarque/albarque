@@ -251,6 +251,18 @@ export async function runBulkMessageAction(
   }
   return result;
 }
+/** Put an email back in an Inbox queue, as restoring a settled Today request does. Throws `ApiError`. */
+export async function reopenEmailInQueue(id: string, queue: "needs_reply" | "to_do"): Promise<void> {
+  await apiSend(`/api/email/messages/${id}/triage`, "PATCH", { disposition: "inbox", queue }, "Could not restore the email.");
+}
+/** Done mail, one row per conversation, newest first. Throws `ApiError` with `fallback`. */
+export function listDoneEmailConversations(
+  limit: number,
+  fallback: string,
+  init: { signal?: AbortSignal },
+): Promise<{ messages?: InboxMessageListItem[] }> {
+  return apiGet<{ messages?: InboxMessageListItem[] }>(`/api/email/messages?workflow=done&conversations=true&limit=${limit}`, fallback, init);
+}
 export async function saveManualDraft(
   id: string,
   body: {
