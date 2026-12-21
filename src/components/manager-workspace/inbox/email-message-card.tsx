@@ -17,7 +17,8 @@ import { localDateKey } from "@/lib/today-model";
 import { AlarmClock, AlarmClockOff, ArrowDownUp, Check, ChevronDown, FileText, Flag, Forward, Inbox, MoreHorizontal, Pin, RefreshCw, ReplyAll, Send, Target, X } from "lucide-react";
 import { ReplyPresentationEditor } from "./reply-presentation-editor";
 import type { DraftRecipientUpdate } from "@/lib/email-draft-recipients";
-import { DraftAttachments, useDraftFileInput, useQueuedDraftAttachments } from "@/components/email/draft-attachments";
+import { DraftAttachments, useDraftFileInput } from "@/components/email/draft-attachments";
+import { useDraftComposition } from "./use-draft-composition";
 import { EmailDraftCard } from "@/components/manager-desk/email-draft-card";
 import { useEmailSendSafety } from "@/components/email/email-send-safety-context";
 import { formatRelativeDate } from "@/components/manager-desk/helpers";
@@ -195,70 +196,19 @@ export function EmailMessageCard({
   const sendingAddressesError = "Could not load sending addresses.";
   const inlinePriorityLabel = localizedCopy(interfaceLocale, "High priority", "高重要性", "重要度: 高");
   const [manualText, setManualText] = useState("");
-  const [replyHighPriority, setReplyHighPriority] = useState(false);
-  const [forwardHighPriority, setForwardHighPriority] = useState(false);
   const [resolvedReplySender, setResolvedReplySender] = useState<{ key: string; email: string | null; senders: string[]; smtpIdentityIds?: Record<string,string>; warning?: string }>();
   const [replySenderSelection, setReplySenderSelection] = useState("");
   const [replySenderAttempt, retryReplySenders] = useState(0);
-  const [manualToRecipients, setManualToRecipients] = useState<
-    ComposeRecipient[]
-  >(() => manualReplyRecipients(message));
-  const [manualCcRecipients, setManualCcRecipients] = useState<
-    ComposeRecipient[]
-  >([]);
-  const [manualBccRecipients, setManualBccRecipients] = useState<
-    ComposeRecipient[]
-  >([]);
   const [manualReplyAll, setManualReplyAll] = useState(false);
   // An earlier saved email in this conversation that the reply/forward targets; null means this message.
   const [replyTarget, setReplyTarget] = useState<ComposeTarget | null>(null);
   const [forwardTarget, setForwardTarget] = useState<ComposeTarget | null>(null);
-  const [manualCcVisible, setManualCcVisible] = useState(false);
-  const [manualBccVisible, setManualBccVisible] = useState(false);
   const [manualReplyAllExcludedEmails, setManualReplyAllExcludedEmails] =
     useState<string[]>([]);
-  const [editableReplySignature, setEditableReplySignature] =
-    useState<EmailDraftSignature>(forwardSignature);
-  const [savedReplySignature, setSavedReplySignature] =
-    useState<EmailDraftSignature>(forwardSignature);
-  const [replySignatureSaving, setReplySignatureSaving] = useState(false);
-  const [replySignatureStatus, setReplySignatureStatus] = useState<
-    string | null
-  >(null);
-  const [manualSaving, setManualSaving] = useState(false);
-  const [manualSending, setManualSending] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
-  const manualActionRef = useRef(false);
-  const manualToFlushRef = useRef<(() => ComposeRecipient[]) | null>(null);
-  const manualCcFlushRef = useRef<(() => ComposeRecipient[]) | null>(null);
-  const manualBccFlushRef = useRef<(() => ComposeRecipient[]) | null>(null);
   const [activeInlinePanel, setActiveInlinePanel] =
     useState<InlineEmailPanel | null>(null);
-  const [forwardToRecipients, setForwardToRecipients] = useState<
-    ComposeRecipient[]
-  >([]);
-  const [forwardCcRecipients, setForwardCcRecipients] = useState<
-    ComposeRecipient[]
-  >([]);
-  const [forwardBccRecipients, setForwardBccRecipients] = useState<
-    ComposeRecipient[]
-  >([]);
-  const [forwardCcVisible, setForwardCcVisible] = useState(false);
-  const [forwardBccVisible, setForwardBccVisible] = useState(false);
   const [forwardNote, setForwardNote] = useState("");
-  const [editableForwardSignature, setEditableForwardSignature] =
-    useState<EmailDraftSignature>(forwardSignature);
-  const [savedForwardSignature, setSavedForwardSignature] =
-    useState<EmailDraftSignature>(forwardSignature);
-  const [forwardSignatureSaving, setForwardSignatureSaving] = useState(false);
-  const [forwardSignatureStatus, setForwardSignatureStatus] = useState<
-    string | null
-  >(null);
-  const [forwardSaving, setForwardSaving] = useState<"save" | "send" | null>(null);
-  const forwardActionRef = useRef(false);
-  const forwardToFlushRef = useRef<(() => ComposeRecipient[]) | null>(null);
-  const forwardCcFlushRef = useRef<(() => ComposeRecipient[]) | null>(null);
-  const forwardBccFlushRef = useRef<(() => ComposeRecipient[]) | null>(null);
   const [forwardDraftVersion, setForwardDraftVersion] = useState<string>();
   const [triageSheetOpen, setTriageSheetOpen] = useState(false);
   const [organizationBusy, setOrganizationBusy] = useState(false);
@@ -358,10 +308,31 @@ export function EmailMessageCard({
   const messageDrafts = allMessageDrafts.filter(draft => !sendSafety.isSending(draft.id));
   const replySending = sentDraftIds.some(sendSafety.isSending) || allMessageDrafts.some(draft => sendSafety.isSending(draft.id));
   const replyDraft = inboxMessageDraft(message, "reply");
-  const replyFiles = useQueuedDraftAttachments(message.id);
-  const forwardFiles = useQueuedDraftAttachments(message.id);
-  const [replyAttachmentDraft, setReplyAttachmentDraft] = useState<PendingEmailDraft>();
-  const [forwardAttachmentDraft, setForwardAttachmentDraft] = useState<PendingEmailDraft>();
+  // Replies and forwards use the original email language.
+  const messageLanguage = detectEmailLanguage({
+    subject: message.subject,
+    text: messageDetail?.bodyText ?? message.preview,
+  });
+  const defaultMessageSignature = normalizeEmailDraftSignature(resolveReplyStyle(
+    draftingPreferences, messageLanguage,
+  ));
+  const signatureOptions = {
+    initial: forwardSignature,
+    defaults: defaultMessageSignature,
+    saveDefault: (signature: EmailDraftSignature) => onSaveForwardSignature(signature, messageLanguage),
+    savedMessage: lc("Signature saved as default.", "签名已设为默认。", "署名をデフォルトとして保存しました。"),
+    failedMessage: lc("Could not save the default signature.", "无法保存默认签名。", "デフォルトの署名を保存できませんでした。"),
+  };
+  // The card hands each send to its host, which confirms it (see `HostSendPolicy`).
+  const reply = useDraftComposition({ scope: message.id, initialTo: () => manualReplyRecipients(message), signature: signatureOptions, send: { recovery: "host", send: sendDraft } });
+  const forward = useDraftComposition({ scope: message.id, initialTo: () => [], signature: signatureOptions, send: { recovery: "host", send: sendDraft } });
+  const manualSaving = reply.busy !== null;
+  const manualSending = reply.busy === "send";
+  const forwardSaving = forward.busy;
+  const replyFiles = reply.files;
+  const forwardFiles = forward.files;
+  const replyAttachmentDraft = reply.attachmentDraft;
+  const forwardAttachmentDraft = forward.attachmentDraft;
   const replyFileDrop = useDraftFileInput(replyFiles.add, manualSaving);
   const forwardFileDrop = useDraftFileInput(forwardFiles.add, Boolean(forwardSaving));
   const visibleReplyAttachments = (replyAttachmentDraft ?? (replyTarget ? undefined : replyDraft))?.attachments ?? [];
@@ -518,12 +489,12 @@ export function EmailMessageCard({
     : [];
   const visibleManualCcRecipients = mergeComposeRecipients(
     visibleAutomaticReplyAllRecipients,
-    manualCcRecipients,
+    reply.cc,
   );
   const manualReplyMode: NonNullable<PendingEmailDraft["replyMode"]> =
     manualReplyAll
       ? "reply_all"
-      : manualCcRecipients.length || manualBccRecipients.length
+      : reply.cc.length || reply.bcc.length
         ? "custom"
         : "sender_only";
 
@@ -540,76 +511,9 @@ export function EmailMessageCard({
         Array.from(new Set([...current, ...removedAutomaticEmails])),
       );
     }
-    setManualCcRecipients(
+    reply.setCc(
       next.filter((recipient) => !automaticEmails.has(recipient.email)),
     );
-  }
-
-  // Replies and forwards use the original email language.
-  const messageLanguage = detectEmailLanguage({
-    subject: message.subject,
-    text: messageDetail?.bodyText ?? message.preview,
-  });
-  const defaultMessageSignature = normalizeEmailDraftSignature(resolveReplyStyle(
-    draftingPreferences, messageLanguage,
-  ));
-  const replySignatureEdited = useRef(false);
-  const replySignatureOwner = useRef(message.id);
-  const defaultSignatureClosing = defaultMessageSignature.closingPhrase;
-  const defaultSignatureName = defaultMessageSignature.signatureName;
-  const defaultSignatureText = defaultMessageSignature.signatureText;
-  useEffect(() => {
-    if (replySignatureOwner.current !== message.id) {
-      replySignatureOwner.current = message.id;
-      replySignatureEdited.current = false;
-    }
-    if (replySignatureEdited.current) return;
-    const signature = normalizeEmailDraftSignature({ closingPhrase: defaultSignatureClosing, signatureName: defaultSignatureName, signatureText: defaultSignatureText });
-    setEditableReplySignature(signature);
-    setSavedReplySignature(signature);
-    setReplySignatureStatus(null);
-  }, [message.id, defaultSignatureClosing, defaultSignatureName, defaultSignatureText]);
-
-  const forwardSignatureEdited = useRef(false);
-  const forwardSignatureOwner = useRef(message.id);
-  useEffect(() => {
-    if (forwardSignatureOwner.current !== message.id) {
-      forwardSignatureOwner.current = message.id;
-      forwardSignatureEdited.current = false;
-    }
-    if (forwardSignatureEdited.current) return;
-    const signature = normalizeEmailDraftSignature({ closingPhrase: defaultSignatureClosing, signatureName: defaultSignatureName, signatureText: defaultSignatureText });
-    setEditableForwardSignature(signature);
-    setSavedForwardSignature(signature);
-    setForwardSignatureStatus(null);
-  }, [message.id, defaultSignatureClosing, defaultSignatureName, defaultSignatureText]);
-
-  async function saveReplySignatureAsDefault() {
-    setReplySignatureSaving(true);
-    setReplySignatureStatus(null);
-    try {
-      await onSaveForwardSignature(editableReplySignature, messageLanguage);
-      setSavedReplySignature(editableReplySignature);
-      setReplySignatureStatus(lc("Signature saved as default.", "签名已设为默认。", "署名をデフォルトとして保存しました。"));
-    } catch {
-      setReplySignatureStatus(lc("Could not save the default signature.", "无法保存默认签名。", "デフォルトの署名を保存できませんでした。"));
-    } finally {
-      setReplySignatureSaving(false);
-    }
-  }
-
-  async function saveForwardSignatureAsDefault() {
-    setForwardSignatureSaving(true);
-    setForwardSignatureStatus(null);
-    try {
-      await onSaveForwardSignature(editableForwardSignature, messageLanguage);
-      setSavedForwardSignature(editableForwardSignature);
-      setForwardSignatureStatus(lc("Signature saved as default.", "签名已设为默认。", "署名をデフォルトとして保存しました。"));
-    } catch {
-      setForwardSignatureStatus(lc("Could not save the default signature.", "无法保存默认签名。", "デフォルトの署名を保存できませんでした。"));
-    } finally {
-      setForwardSignatureSaving(false);
-    }
   }
 
   async function handleDraft(overrideInstructions?: string) {
@@ -640,9 +544,7 @@ export function EmailMessageCard({
           if (!manualTextEditedDuringDraftRef.current) {
             setManualText(result.draft.suggestedReply);
           }
-          if (result.draft.composeSignature && !replySignatureEdited.current) {
-            setEditableReplySignature(result.draft.composeSignature);
-          }
+          if (result.draft.composeSignature) reply.signature.offer(result.draft.composeSignature);
           setComposerDraftSummary(result.draft.summary || null);
         }
         setInstructions("");
@@ -684,169 +586,123 @@ export function EmailMessageCard({
     const current = kind === "reply"
       ? replyAttachmentDraft ?? (replyTarget ? undefined : replyDraft)
       : forwardAttachmentDraft ?? (forwardTarget ? undefined : forwardDraft);
-    const action = kind === "reply" ? manualActionRef : forwardActionRef;
-    if (!current || action.current) return;
-    action.current = true;
-    if (kind === "reply") { setManualSaving(true); setManualError(null); }
-    else { setForwardSaving("save"); setDraftingUnavailable(null); }
-    try {
-      await mailDrafts.deleteDraftAttachment(current.id, id);
-      const updated = { ...current, attachments: current.attachments.filter(attachment => attachment.id !== id) };
-      if (kind === "reply") setReplyAttachmentDraft(updated);
-      else setForwardAttachmentDraft(updated);
-    } catch (error) {
-      const report = kind === "reply" ? setManualError : setDraftingUnavailable;
-      report(error instanceof Error ? error.message : lc("Could not remove attachment.", "无法移除附件。", "添付ファイルを削除できませんでした。"));
-    } finally {
-      action.current = false;
-      if (kind === "reply") setManualSaving(false);
-      else setForwardSaving(null);
-    }
+    if (!current) return;
+    const composition = kind === "reply" ? reply : forward;
+    await composition.run("save", async () => {
+      if (kind === "reply") setManualError(null);
+      else setDraftingUnavailable(null);
+      try {
+        await mailDrafts.deleteDraftAttachment(current.id, id);
+        composition.setAttachmentDraft({ ...current, attachments: current.attachments.filter(attachment => attachment.id !== id) });
+      } catch (error) {
+        const report = kind === "reply" ? setManualError : setDraftingUnavailable;
+        report(error instanceof Error ? error.message : lc("Could not remove attachment.", "无法移除附件。", "添付ファイルを削除できませんでした。"));
+      }
+    });
   }
 
   const replyHasContent = Boolean(manualText.trim() || replyFiles.queued.length || visibleReplyAttachments.length);
+  const priorityError = lc("Could not save the priority setting.", "无法保存重要性设置。", "重要度の設定を保存できませんでした。");
 
   async function handleManualSave(send = false) {
-    if (manualActionRef.current || replySenderRequired || !replyHasContent) return;
-    manualActionRef.current = true;
-    setManualSaving(true);
-    setManualSending(send);
-    setManualError(null);
-    try {
-      const recipients = {
-        toEmails: (manualToFlushRef.current?.() ?? manualToRecipients).map((recipient) => recipient.email),
-        ccEmails: (manualCcVisible ? manualCcFlushRef.current?.() ?? visibleManualCcRecipients : visibleManualCcRecipients).map((recipient) => recipient.email),
-        bccEmails: (manualBccVisible ? manualBccFlushRef.current?.() ?? manualBccRecipients : manualBccRecipients).map((recipient) => recipient.email),
-        replyMode: manualReplyMode,
-      };
-      if (!recipients.toEmails.length) throw new Error(lc("Add a To recipient before saving.", "保存前请先添加收件人。", "保存する前に宛先を追加してください。"));
-      if (!manualReplyAll && (recipients.ccEmails.length || recipients.bccEmails.length)) recipients.replyMode = "custom";
-      const payload = await mailMessages.saveManualDraft(replyTarget?.id ?? message.id, {
-        suggestedReply: manualText,
-        ...(manualText.trim() ? {} : { hasAttachments: true }),
-        subject: replySubjectForMessage(replyTarget?.subject ?? message.subject),
-        ...(replySender ? { expectedFromEmail: replySender, ...(replyAccountId ? { fromEmail: replySender } : {}) } : {}),
-        ...(selectedSmtpIdentity ? { smtpIdentityId: selectedSmtpIdentity } : {}),
-        ...recipients,
-        ...(selectedSmtpIdentity ? {} : { composeSignature: editableReplySignature }),
-      });
-      if (!payload.draft) throw new Error(payload.error ?? lc("Could not save manual draft.", "无法保存草稿。", "下書きを保存できませんでした。"));
-      if ((payload.draft.highPriority === true) !== replyHighPriority) {
-        const updated = await mailDrafts.upsertComposeDraft(payload.draft.id, { highPriority: replyHighPriority, expectedUpdatedAt: payload.draft.updatedAt });
-        if (!updated.draft) throw new Error(lc("Could not save the priority setting.", "无法保存重要性设置。", "重要度の設定を保存できませんでした。"));
-        payload.draft = updated.draft;
-      }
-      let saved = payload.draft;
-      setReplyAttachmentDraft(saved);
-      await replyFiles.upload(async file => {
-        const attachment = await mailDrafts.uploadDraftAttachment(saved.id, file);
-        saved = { ...saved, attachments: [...saved.attachments, attachment] };
-        setReplyAttachmentDraft(saved);
-      });
-      payload.draft = saved;
-      if (send) {
-        const sent = await sendDraft(payload.draft.id, {
-          ...(selectedSmtpIdentity ? { smtpIdentityId: selectedSmtpIdentity } : {}),
-        ...recipients,
-          suggestedReply: payload.draft.suggestedReply,
-          expectedUpdatedAt: payload.draft.updatedAt,
-        });
-        if (sent === false) {
-          setManualError(lc("Your reply was saved, but sending was not confirmed. Review the draft before trying again.", "回复已保存，但未能确认发送。请先检查草稿再重试。", "返信は保存されましたが、送信を確認できませんでした。もう一度送る前に下書きを確認してください。"));
-          return;
+    if (replySenderRequired || !replyHasContent) return;
+    await reply.run(send ? "send" : "save", async () => {
+      setManualError(null);
+      try {
+        const recipients = { ...reply.recipientEmails(visibleManualCcRecipients), replyMode: manualReplyMode };
+        if (!recipients.toEmails.length) throw new Error(lc("Add a To recipient before saving.", "保存前请先添加收件人。", "保存する前に宛先を追加してください。"));
+        if (!manualReplyAll && (recipients.ccEmails.length || recipients.bccEmails.length)) recipients.replyMode = "custom";
+        const saved = await reply.save(async () => {
+          const payload = await mailMessages.saveManualDraft(replyTarget?.id ?? message.id, {
+            suggestedReply: manualText,
+            ...(manualText.trim() ? {} : { hasAttachments: true }),
+            subject: replySubjectForMessage(replyTarget?.subject ?? message.subject),
+            ...(replySender ? { expectedFromEmail: replySender, ...(replyAccountId ? { fromEmail: replySender } : {}) } : {}),
+            ...(selectedSmtpIdentity ? { smtpIdentityId: selectedSmtpIdentity } : {}),
+            ...recipients,
+            ...(selectedSmtpIdentity ? {} : { composeSignature: reply.signature.value }),
+          });
+          if (!payload.draft) throw new Error(payload.error ?? lc("Could not save manual draft.", "无法保存草稿。", "下書きを保存できませんでした。"));
+          return payload.draft;
+        }, { priorityError });
+        if (send) {
+          const confirmed = await reply.send(saved.id, {
+            ...(selectedSmtpIdentity ? { smtpIdentityId: selectedSmtpIdentity } : {}),
+            ...recipients,
+            suggestedReply: saved.suggestedReply,
+            expectedUpdatedAt: saved.updatedAt,
+          });
+          if (!confirmed) {
+            setManualError(lc("Your reply was saved, but sending was not confirmed. Review the draft before trying again.", "回复已保存，但未能确认发送。请先检查草稿再重试。", "返信は保存されましたが、送信を確認できませんでした。もう一度送る前に下書きを確認してください。"));
+            return;
+          }
+        } else if (replyTarget) {
+          // The draft belongs to the earlier email, not this message's draft list.
+          void loadMessageDetail(false, true);
+          toast({ tone: "success", body: lc(`Draft saved as a reply to ${replyTarget.fromLabel}.`, `已保存为回复 ${replyTarget.fromLabel} 的草稿。`, `${replyTarget.fromLabel} への返信として下書きを保存しました。`), durationMs: 4000 });
+        } else {
+          onManualDraftSaved(saved);
+          toast({ tone: "success", body: lc("Draft saved.", "草稿已保存。", "下書きを保存しました。"), durationMs: 4000 });
         }
-      } else if (replyTarget) {
-        // The draft belongs to the earlier email, not this message's draft list.
-        void loadMessageDetail(false, true);
-        toast({ tone: "success", body: lc(`Draft saved as a reply to ${replyTarget.fromLabel}.`, `已保存为回复 ${replyTarget.fromLabel} 的草稿。`, `${replyTarget.fromLabel} への返信として下書きを保存しました。`), durationMs: 4000 });
-      } else {
-        onManualDraftSaved(payload.draft);
-        toast({ tone: "success", body: lc("Draft saved.", "草稿已保存。", "下書きを保存しました。"), durationMs: 4000 });
+        setReplyTarget(null);
+        reply.finish();
+        setManualText("");
+        setDraftInstructionsOpen(false);
+        setComposerDraftActive(false);
+        setComposerDraftSummary(null);
+        setActiveInlinePanel(null);
+        setDraftingUnavailable(null);
+        setInstructions("");
+      } catch (error) {
+        setManualError(error instanceof Error ? error.message : send ? lc("Could not send reply.", "无法发送回复。", "返信を送信できませんでした。") : lc("Could not save manual draft.", "无法保存草稿。", "下書きを保存できませんでした。"));
       }
-      setReplyTarget(null);
-      setReplyAttachmentDraft(undefined);
-      setManualText("");
-      setReplyHighPriority(false);
-      setDraftInstructionsOpen(false);
-      setComposerDraftActive(false);
-      setComposerDraftSummary(null);
-      setActiveInlinePanel(null);
-      setDraftingUnavailable(null);
-      setInstructions("");
-    } catch (error) {
-      setManualError(error instanceof Error ? error.message : send ? lc("Could not send reply.", "无法发送回复。", "返信を送信できませんでした。") : lc("Could not save manual draft.", "无法保存草稿。", "下書きを保存できませんでした。"));
-    } finally {
-      manualActionRef.current = false;
-      setManualSaving(false);
-      setManualSending(false);
-    }
+    });
   }
 
   async function handleForwardSave(send: boolean) {
-    if (forwardActionRef.current || replySenderRequired) return;
-    forwardActionRef.current = true;
-    setForwardSaving(send ? "send" : "save");
-    setDraftingUnavailable(null);
-    try {
-      const input = {
-        toEmails: (forwardToFlushRef.current?.() ?? forwardToRecipients).map(recipient => recipient.email),
-        ccEmails: (forwardCcVisible ? forwardCcFlushRef.current?.() ?? forwardCcRecipients : forwardCcRecipients).map(recipient => recipient.email),
-        bccEmails: (forwardBccVisible ? forwardBccFlushRef.current?.() ?? forwardBccRecipients : forwardBccRecipients).map(recipient => recipient.email),
-        note: forwardNote,
-        ...(replyAccountId && replySender ? { fromEmail: replySender, ...(selectedSmtpIdentity ? { smtpIdentityId: selectedSmtpIdentity } : {}) } : {}),
-        ...(selectedSmtpIdentity ? {} : { composeSignature: editableForwardSignature }),
-        ...(forwardDraftVersion ? { expectedUpdatedAt: forwardDraftVersion } : {}),
-      };
-      if (send && !input.toEmails.length) throw new Error(lc("Add a To recipient before sending.", "发送前请先添加收件人。", "送信する前に宛先を追加してください。"));
-      let draft = await mailMessages.saveForwardDraft(forwardTarget?.id ?? message.id, input);
-      if (!draft) throw new Error(lc("The server did not confirm saving this forward.", "服务器未确认已保存这封转发邮件。", "サーバーがこの転送の保存を確認できませんでした。"));
-      if ((draft.highPriority === true) !== forwardHighPriority) {
-        const updated = await mailDrafts.upsertComposeDraft(draft.id, { highPriority: forwardHighPriority, expectedUpdatedAt: draft.updatedAt });
-        if (!updated.draft) throw new Error(lc("Could not save the priority setting.", "无法保存重要性设置。", "重要度の設定を保存できませんでした。"));
-        draft = updated.draft;
+    if (replySenderRequired) return;
+    await forward.run(send ? "send" : "save", async () => {
+      setDraftingUnavailable(null);
+      try {
+        const input = {
+          ...forward.recipientEmails(),
+          note: forwardNote,
+          ...(replyAccountId && replySender ? { fromEmail: replySender, ...(selectedSmtpIdentity ? { smtpIdentityId: selectedSmtpIdentity } : {}) } : {}),
+          ...(selectedSmtpIdentity ? {} : { composeSignature: forward.signature.value }),
+          ...(forwardDraftVersion ? { expectedUpdatedAt: forwardDraftVersion } : {}),
+        };
+        if (send && !input.toEmails.length) throw new Error(lc("Add a To recipient before sending.", "发送前请先添加收件人。", "送信する前に宛先を追加してください。"));
+        const draft = await forward.save(async () => {
+          const saved = await mailMessages.saveForwardDraft(forwardTarget?.id ?? message.id, input);
+          if (!saved) throw new Error(lc("The server did not confirm saving this forward.", "服务器未确认已保存这封转发邮件。", "サーバーがこの転送の保存を確認できませんでした。"));
+          return saved;
+        }, { priorityError, onSaved: saved => setForwardDraftVersion(saved.updatedAt) });
+        // A forward of an earlier email belongs to that email, not this message's draft list.
+        const targetedEarlier = Boolean(forwardTarget);
+        if (!targetedEarlier) onManualDraftSaved(draft);
+        const confirmed = send ? await forward.send(draft.id, {
+          toEmails: draft.toEmails ?? input.toEmails,
+          ccEmails: draft.ccEmails ?? input.ccEmails,
+          bccEmails: draft.bccEmails ?? input.bccEmails,
+          replyMode: draft.replyMode ?? "sender_only",
+          suggestedReply: draft.suggestedReply, expectedUpdatedAt: draft.updatedAt,
+        }) : true;
+        forward.clearRecipients();
+        setForwardNote("");
+        forward.finish();
+        setForwardDraftVersion(undefined);
+        setForwardTarget(null);
+        setActiveInlinePanel(null);
+        if (!confirmed) {
+          setDraftingUnavailable(lc("Your forward was saved. Check its delivery status before trying again.", "转发已保存。重试前请先查看投递状态。", "転送は保存されました。もう一度送る前に配信状況を確認してください。"));
+          return;
+        }
+        if (send || targetedEarlier) void loadMessageDetail(false, true);
+        toast({ tone: "success", body: send ? lc("Forward sent.", "转发已发送。", "転送しました。") : lc("Draft saved.", "草稿已保存。", "下書きを保存しました。"), durationMs: 4000 });
+      } catch (error) {
+        setDraftingUnavailable(error instanceof Error ? error.message : String(error));
       }
-      let saved = draft;
-      setForwardDraftVersion(saved.updatedAt);
-      setForwardAttachmentDraft(saved);
-      await forwardFiles.upload(async file => {
-        const attachment = await mailDrafts.uploadDraftAttachment(saved.id, file);
-        saved = { ...saved, attachments: [...saved.attachments, attachment] };
-        setForwardAttachmentDraft(saved);
-      });
-      draft = saved;
-      // A forward of an earlier email belongs to that email, not this message's draft list.
-      const targetedEarlier = Boolean(forwardTarget);
-      if (!targetedEarlier) onManualDraftSaved(draft);
-      const sent = send ? await sendDraft(draft.id, {
-        toEmails: draft.toEmails ?? input.toEmails,
-        ccEmails: draft.ccEmails ?? input.ccEmails,
-        bccEmails: draft.bccEmails ?? input.bccEmails,
-        replyMode: draft.replyMode ?? "sender_only",
-        suggestedReply: draft.suggestedReply, expectedUpdatedAt: draft.updatedAt,
-      }) : undefined;
-      setForwardToRecipients([]);
-      setForwardCcRecipients([]);
-      setForwardBccRecipients([]);
-      setForwardCcVisible(false);
-      setForwardBccVisible(false);
-      setForwardNote("");
-      setForwardHighPriority(false);
-      setForwardDraftVersion(undefined);
-      setForwardAttachmentDraft(undefined);
-      setForwardTarget(null);
-      setActiveInlinePanel(null);
-      if (sent === false) {
-        setDraftingUnavailable(lc("Your forward was saved. Check its delivery status before trying again.", "转发已保存。重试前请先查看投递状态。", "転送は保存されました。もう一度送る前に配信状況を確認してください。"));
-        return;
-      }
-      if (send || targetedEarlier) void loadMessageDetail(false, true);
-      toast({ tone: "success", body: send ? lc("Forward sent.", "转发已发送。", "転送しました。") : lc("Draft saved.", "草稿已保存。", "下書きを保存しました。"), durationMs: 4000 });
-    } catch (error) {
-      setDraftingUnavailable(error instanceof Error ? error.message : String(error));
-    } finally {
-      forwardActionRef.current = false;
-      setForwardSaving(null);
-    }
+    });
   }
 
   const loadMessageDetail = useCallback(async (showError = true, force = false) => {
@@ -963,24 +819,11 @@ export function EmailMessageCard({
     setInstructions("");
     setManualText("");
     setManualError(null);
-    setManualToRecipients(
-      manualReplyRecipients(message),
-    );
-    setManualCcRecipients([]);
-    setManualBccRecipients([]);
+    // The reply and forward compositions start afresh by themselves.
     setManualReplyAll(false);
-    setManualCcVisible(false);
-    setManualBccVisible(false);
     setManualReplyAllExcludedEmails([]);
-    setForwardToRecipients([]);
-    setForwardCcRecipients([]);
-    setForwardBccRecipients([]);
-    setForwardCcVisible(false);
-    setForwardBccVisible(false);
     setForwardNote("");
     setForwardDraftVersion(undefined);
-    setReplyAttachmentDraft(undefined);
-    setForwardAttachmentDraft(undefined);
     setReplyTarget(null);
     setForwardTarget(null);
     setDraftInstructionsOpen(false);
@@ -995,6 +838,7 @@ export function EmailMessageCard({
     draftRunRef.current += 1;
   }, [message.id]);
 
+  const offerReplySignature = reply.signature.offer;
   useEffect(() => {
     const prevUpdatedAt = lastObservedReplyDraftUpdatedAtRef.current;
     lastObservedReplyDraftUpdatedAtRef.current = replyDraft?.updatedAt;
@@ -1003,12 +847,10 @@ export function EmailMessageCard({
       if (!manualTextEditedDuringDraftRef.current) {
         setManualText(replyDraft.suggestedReply);
       }
-      if (replyDraft.composeSignature && !replySignatureEdited.current) {
-        setEditableReplySignature(replyDraft.composeSignature);
-      }
+      if (replyDraft.composeSignature) offerReplySignature(replyDraft.composeSignature);
       setComposerDraftSummary(replyDraft.summary || null);
     }
-  }, [replyDraft, composerDraftActive, activeInlinePanel, replyTarget, draftingBusy]);
+  }, [replyDraft, composerDraftActive, activeInlinePanel, replyTarget, draftingBusy, offerReplySignature]);
 
   function revealComposer() {
     window.requestAnimationFrame(() => {
@@ -1026,18 +868,18 @@ export function EmailMessageCard({
     setDraftInstructionsOpen(false);
     setComposerDraftActive(false);
     setComposerDraftSummary(null);
-    if (target?.id !== replyTarget?.id) { replyFiles.clear(); setReplyAttachmentDraft(undefined); }
+    if (target?.id !== replyTarget?.id) { replyFiles.clear(); reply.setAttachmentDraft(undefined); }
     setReplyTarget(target);
-    setManualToRecipients(
+    reply.setTo(
       target
         ? toComposeRecipients([target.fromLabel && target.fromLabel !== target.fromEmail ? `${target.fromLabel} <${target.fromEmail}>` : target.fromEmail])
         : manualReplyRecipients(message),
     );
-    setManualCcRecipients([]);
-    setManualBccRecipients([]);
+    reply.setCc([]);
+    reply.setBcc([]);
     setManualReplyAllExcludedEmails([]);
     setManualReplyAll(Boolean(options.replyAll));
-    setManualCcVisible(Boolean(options.replyAll));
+    reply.setCcVisible(Boolean(options.replyAll));
     if (options.quote) setManualText((text) => (text.trim() ? text : options.quote!));
     setActiveInlinePanel("manual_reply");
     if (!messageDetail) void loadMessageDetail(false);
@@ -1054,7 +896,7 @@ export function EmailMessageCard({
     setForwardTarget(earlier);
     if (earlier?.id !== forwardTarget?.id) {
       forwardFiles.clear();
-      setForwardAttachmentDraft(undefined);
+      forward.setAttachmentDraft(undefined);
       setForwardDraftVersion(undefined);
     }
     if (note !== undefined) setForwardNote((current) => (current.trim() ? current : note));
@@ -1093,7 +935,7 @@ export function EmailMessageCard({
     }
     setManualReplyAll(mode === "reply_all");
     setManualReplyAllExcludedEmails([]);
-    if (mode === "reply_all" && automaticReplyAllRecipients.length) setManualCcVisible(true);
+    if (mode === "reply_all" && automaticReplyAllRecipients.length) reply.setCcVisible(true);
   }
 
   async function createTriageRule(
@@ -1229,15 +1071,14 @@ export function EmailMessageCard({
         const content = splitForwardDraft(forwardDraft.suggestedReply);
         if (content) {
           if (activeInlinePanel === "forward") { setActiveInlinePanel(null); return; }
-          setForwardToRecipients(toComposeRecipients(forwardDraft.toEmails ?? [forwardDraft.toEmail]));
-          setForwardCcRecipients(toComposeRecipients(forwardDraft.ccEmails ?? []));
-          setForwardBccRecipients(toComposeRecipients(forwardDraft.bccEmails ?? []));
-          setForwardCcVisible(Boolean(forwardDraft.ccEmails?.length));
-          setForwardBccVisible(Boolean(forwardDraft.bccEmails?.length));
+          forward.setTo(toComposeRecipients(forwardDraft.toEmails ?? [forwardDraft.toEmail]));
+          forward.setCc(toComposeRecipients(forwardDraft.ccEmails ?? []));
+          forward.setBcc(toComposeRecipients(forwardDraft.bccEmails ?? []));
+          forward.setCcVisible(Boolean(forwardDraft.ccEmails?.length));
+          forward.setBccVisible(Boolean(forwardDraft.bccEmails?.length));
           setForwardNote(content.note);
-          setForwardHighPriority(forwardDraft.highPriority === true);
-          forwardSignatureEdited.current = Boolean(forwardDraft.composeSignature);
-          setEditableForwardSignature(forwardDraft.composeSignature ?? savedForwardSignature);
+          forward.setHighPriority(forwardDraft.highPriority === true);
+          forward.signature.load(forwardDraft.composeSignature);
           setForwardDraftVersion(forwardDraft.updatedAt);
           setDraftingUnavailable(null);
           setActiveInlinePanel("forward");
@@ -2098,9 +1939,9 @@ export function EmailMessageCard({
                 label={lc("Forward to", "转发给", "転送先")}
                 visibleLabel={toLabel}
                 disabled={Boolean(forwardSaving)}
-                flushRef={forwardToFlushRef}
-                recipients={forwardToRecipients}
-                onChange={setForwardToRecipients}
+                flushRef={forward.flush.to}
+                recipients={forward.to}
+                onChange={forward.setTo}
                 suggestions={manualRecipientSuggestions}
                 onSearch={searchManualRecipients}
                 placeholder={lc("Name or email address", "姓名或邮箱地址", "名前またはメールアドレス")}
@@ -2109,43 +1950,43 @@ export function EmailMessageCard({
                 <button
                   type="button"
                   className="om-button-link"
-                  aria-expanded={forwardCcVisible}
-                  onClick={() => setForwardCcVisible((visible) => !visible)}
+                  aria-expanded={forward.ccVisible}
+                  onClick={() => forward.setCcVisible((visible) => !visible)}
                 >
-                  {forwardCcRecipients.length
-                    ? "Cc (" + forwardCcRecipients.length + ")"
+                  {forward.cc.length
+                    ? "Cc (" + forward.cc.length + ")"
                     : "Cc"}
                 </button>
                 <button
                   type="button"
                   className="om-button-link"
-                  aria-expanded={forwardBccVisible}
-                  onClick={() => setForwardBccVisible((visible) => !visible)}
+                  aria-expanded={forward.bccVisible}
+                  onClick={() => forward.setBccVisible((visible) => !visible)}
                 >
-                  {forwardBccRecipients.length
-                    ? "Bcc (" + forwardBccRecipients.length + ")"
+                  {forward.bcc.length
+                    ? "Bcc (" + forward.bcc.length + ")"
                     : "Bcc"}
                 </button>
               </div>
             </div>
-            {forwardCcVisible ? (
+            {forward.ccVisible ? (
               <RecipientInput locale={interfaceLocale}
                 label="Cc"
                 disabled={Boolean(forwardSaving)}
-                flushRef={forwardCcFlushRef}
-                recipients={forwardCcRecipients}
-                onChange={setForwardCcRecipients}
+                flushRef={forward.flush.cc}
+                recipients={forward.cc}
+                onChange={forward.setCc}
                 suggestions={manualRecipientSuggestions}
                 onSearch={searchManualRecipients}
               />
             ) : null}
-            {forwardBccVisible ? (
+            {forward.bccVisible ? (
               <RecipientInput locale={interfaceLocale}
                 label="Bcc"
                 disabled={Boolean(forwardSaving)}
-                flushRef={forwardBccFlushRef}
-                recipients={forwardBccRecipients}
-                onChange={setForwardBccRecipients}
+                flushRef={forward.flush.bcc}
+                recipients={forward.bcc}
+                onChange={forward.setBcc}
                 suggestions={manualRecipientSuggestions}
                 onSearch={searchManualRecipients}
               />
@@ -2168,20 +2009,18 @@ export function EmailMessageCard({
             {selectedSmtpIdentity ? null : <ComposeSignatureEditor
               label={lc("Forward signature", "转发签名", "転送の署名")}
               className="om-forward-signature"
-              signature={editableForwardSignature}
-              defaultSignature={savedForwardSignature}
+              signature={forward.signature.value}
+              defaultSignature={forward.signature.saved}
               disabled={Boolean(forwardSaving)}
-              saving={forwardSignatureSaving}
-              status={forwardSignatureStatus}
+              saving={forward.signature.saving}
+              status={forward.signature.status}
               onChange={signatureText => {
-                forwardSignatureEdited.current = true;
-                setEditableForwardSignature(current => ({ ...current, signatureText }));
+                forward.signature.edit(current => ({ ...current, signatureText }));
               }}
               onToggle={included => {
-                forwardSignatureEdited.current = true;
-                setEditableForwardSignature(current => normalizeEmailDraftSignature({ ...current, disabled: !included }));
+                forward.signature.edit(current => normalizeEmailDraftSignature({ ...current, disabled: !included }));
               }}
-              onSave={() => void saveForwardSignatureAsDefault()}
+              onSave={() => void forward.signature.saveAsDefault()}
             />}
             </div>
             <details className="om-forward-preview" aria-label={lc("Forwarded email preview", "转发邮件预览", "転送するメールのプレビュー")}>
@@ -2217,8 +2056,8 @@ export function EmailMessageCard({
 
             <div className="om-row-actions om-composer-footer">
               <EmailRevision key={message.id} managerName={managerName} text={forwardNote} onApply={setForwardNote} disabled={Boolean(forwardSaving)} />
-              <label className="om-inline-priority"><input type="checkbox" checked={forwardHighPriority} disabled={Boolean(forwardSaving)} onChange={event => setForwardHighPriority(event.target.checked)} />{inlinePriorityLabel}</label>
-              <button type="button" className="om-button om-button-quiet" disabled={Boolean(forwardSaving)} onClick={() => { forwardFiles.clear(); setForwardAttachmentDraft(undefined); setForwardTarget(null); setActiveInlinePanel(null); }}>{cancelLabel}</button>
+              <label className="om-inline-priority"><input type="checkbox" checked={forward.highPriority} disabled={Boolean(forwardSaving)} onChange={event => forward.setHighPriority(event.target.checked)} />{inlinePriorityLabel}</label>
+              <button type="button" className="om-button om-button-quiet" disabled={Boolean(forwardSaving)} onClick={() => { forwardFiles.clear(); forward.setAttachmentDraft(undefined); setForwardTarget(null); setActiveInlinePanel(null); }}>{cancelLabel}</button>
               <button type="button" className="om-button om-button-secondary" disabled={Boolean(forwardSaving) || replySenderRequired} onClick={() => void handleForwardSave(false)}>
                 {forwardSaving === "save" ? savingLabel : saveDraftLabel}
               </button>
@@ -2260,9 +2099,9 @@ export function EmailMessageCard({
               <RecipientInput locale={interfaceLocale}
                 label={toLabel}
                 disabled={manualSaving}
-                flushRef={manualToFlushRef}
-                recipients={manualToRecipients}
-                onChange={setManualToRecipients}
+                flushRef={reply.flush.to}
+                recipients={reply.to}
+                onChange={reply.setTo}
                 suggestions={manualRecipientSuggestions}
                 onSearch={searchManualRecipients}
               />
@@ -2270,8 +2109,8 @@ export function EmailMessageCard({
                 <button
                   type="button"
                   className="om-button-link"
-                  aria-expanded={manualCcVisible}
-                  onClick={() => setManualCcVisible((visible) => !visible)}
+                  aria-expanded={reply.ccVisible}
+                  onClick={() => reply.setCcVisible((visible) => !visible)}
                 >
                   {visibleManualCcRecipients.length
                     ? `Cc (${visibleManualCcRecipients.length})`
@@ -2280,37 +2119,37 @@ export function EmailMessageCard({
                 <button
                   type="button"
                   className="om-button-link"
-                  aria-expanded={manualBccVisible}
-                  onClick={() => setManualBccVisible((visible) => !visible)}
+                  aria-expanded={reply.bccVisible}
+                  onClick={() => reply.setBccVisible((visible) => !visible)}
                 >
-                  {manualBccRecipients.length
-                    ? `Bcc (${manualBccRecipients.length})`
+                  {reply.bcc.length
+                    ? `Bcc (${reply.bcc.length})`
                     : "Bcc"}
                 </button>
               </div>
             </div>
-            {manualCcVisible ? (
+            {reply.ccVisible ? (
               <RecipientInput locale={interfaceLocale}
                 label="Cc"
                 disabled={manualSaving}
-                flushRef={manualCcFlushRef}
+                flushRef={reply.flush.cc}
                 recipients={visibleManualCcRecipients}
                 onChange={
                   manualReplyAll
                     ? updateManualReplyCcRecipients
-                    : setManualCcRecipients
+                    : reply.setCc
                 }
                 suggestions={manualRecipientSuggestions}
                 onSearch={searchManualRecipients}
               />
             ) : null}
-            {manualBccVisible ? (
+            {reply.bccVisible ? (
               <RecipientInput locale={interfaceLocale}
                 label="Bcc"
                 disabled={manualSaving}
-                flushRef={manualBccFlushRef}
-                recipients={manualBccRecipients}
-                onChange={setManualBccRecipients}
+                flushRef={reply.flush.bcc}
+                recipients={reply.bcc}
+                onChange={reply.setBcc}
                 suggestions={manualRecipientSuggestions}
                 onSearch={searchManualRecipients}
               />
@@ -2318,7 +2157,7 @@ export function EmailMessageCard({
             {manualReplyAll ? (
               <p className="om-reply-all-count" role="status">
                 {(() => {
-                  const people = new Set([...manualToRecipients, ...visibleManualCcRecipients, ...manualBccRecipients].map((recipient) => recipient.email)).size;
+                  const people = new Set([...reply.to, ...visibleManualCcRecipients, ...reply.bcc].map((recipient) => recipient.email)).size;
                   return lc(`Reply all goes to ${people} ${people === 1 ? "person" : "people"}.`, `回复全部将发送给 ${people} 人。`, `全員に返信すると ${people} 人に送られます。`);
                 })()}
               </p>
@@ -2369,20 +2208,18 @@ export function EmailMessageCard({
               onFiles={replyFiles.add} onRemoveQueued={replyFiles.remove} onRemove={id => void removeInlineAttachment("reply", id)} />
             {selectedSmtpIdentity ? null : <ComposeSignatureEditor
               label={lc("Reply signature", "回复签名", "返信の署名")}
-              signature={editableReplySignature}
-              defaultSignature={savedReplySignature}
+              signature={reply.signature.value}
+              defaultSignature={reply.signature.saved}
               disabled={manualSaving}
-              saving={replySignatureSaving}
-              status={replySignatureStatus}
+              saving={reply.signature.saving}
+              status={reply.signature.status}
               onChange={signatureText => {
-                replySignatureEdited.current = true;
-                setEditableReplySignature(current => ({ ...current, signatureText }));
+                reply.signature.edit(current => ({ ...current, signatureText }));
               }}
               onToggle={included => {
-                replySignatureEdited.current = true;
-                setEditableReplySignature(current => normalizeEmailDraftSignature({ ...current, disabled: !included }));
+                reply.signature.edit(current => normalizeEmailDraftSignature({ ...current, disabled: !included }));
               }}
-              onSave={() => void saveReplySignatureAsDefault()}
+              onSave={() => void reply.signature.saveAsDefault()}
             />}
             </div>
             <EmailDraftQualityNotice text={manualText} />
@@ -2446,8 +2283,8 @@ export function EmailMessageCard({
                 </button>
               ) : null}
               <EmailRevision key={message.id} managerName={managerName} text={manualText} onApply={setManualText} disabled={manualSaving || draftingBusy} />
-              <label className="om-inline-priority"><input type="checkbox" checked={replyHighPriority} disabled={manualSaving} onChange={event => setReplyHighPriority(event.target.checked)} />{inlinePriorityLabel}</label>
-              <button type="button" className="om-button om-button-quiet" disabled={manualSaving} onClick={() => { replyFiles.clear(); setReplyAttachmentDraft(undefined); cancelDrafting(); setDraftInstructionsOpen(false); setComposerDraftActive(false); setComposerDraftSummary(null); setActiveInlinePanel(null); }}>{cancelLabel}</button>
+              <label className="om-inline-priority"><input type="checkbox" checked={reply.highPriority} disabled={manualSaving} onChange={event => reply.setHighPriority(event.target.checked)} />{inlinePriorityLabel}</label>
+              <button type="button" className="om-button om-button-quiet" disabled={manualSaving} onClick={() => { replyFiles.clear(); reply.setAttachmentDraft(undefined); cancelDrafting(); setDraftInstructionsOpen(false); setComposerDraftActive(false); setComposerDraftSummary(null); setActiveInlinePanel(null); }}>{cancelLabel}</button>
               <button type="button" className="om-button om-button-secondary" disabled={manualSaving || replySenderRequired || !replyHasContent} onClick={() => void handleManualSave()}>
                 {manualSaving && !manualSending ? savingLabel : saveDraftLabel}
               </button>

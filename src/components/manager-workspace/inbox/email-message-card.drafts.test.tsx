@@ -53,18 +53,19 @@ beforeEach(() => {
   onManualDraftSaved = vi.fn<(draft: PendingEmailDraft) => void>();
 });
 
-function renderCard() {
+function renderCard(message = memoryInboxMessage({ id: "m1", accountEmail: "owner@example.com", subject: "Hello", recipients: ["owner@example.com"] })) {
   const transport = createMemoryTransport({ overrides: {
     mailDrafts: area({ getComposeContext: vi.fn(async () => ({ recipients: [] })), upsertComposeDraft, uploadDraftAttachment }) as never,
     mailMessages: area({ saveManualDraft, saveForwardDraft }) as never,
   } });
-  const message = memoryInboxMessage({ id: "m1", accountEmail: "owner@example.com", subject: "Hello", recipients: ["owner@example.com"] });
-  return render(<NextIntlClientProvider locale="en" messages={messages}><ProductTransportProvider transport={transport}>
+  const card = (message: ReturnType<typeof memoryInboxMessage>) => <NextIntlClientProvider locale="en" messages={messages}><ProductTransportProvider transport={transport}>
     <EmailMessageCard userId="u1" message={message} availableLabels={[]} forwardSignature={signature} draftingPreferences={{} as never}
       replyExcludedEmails={["owner@example.com"]}
       onSaveForwardSignature={vi.fn()} onCommand={vi.fn()} onDraft={vi.fn()} onReviseDraft={vi.fn()} onDraftChange={vi.fn()} onDraftReplyModeChange={vi.fn()}
       onRejectDraft={vi.fn()} onSaveDraft={vi.fn()} onSendDraft={onSendDraft as never} onManualDraftSaved={onManualDraftSaved} onTriageChange={vi.fn()} />
-  </ProductTransportProvider></NextIntlClientProvider>);
+  </ProductTransportProvider></NextIntlClientProvider>;
+  const view = render(card(message));
+  return { ...view, show: (next: ReturnType<typeof memoryInboxMessage>) => view.rerender(card(next)) };
 }
 function attach() {
   const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
@@ -161,6 +162,23 @@ describe("reply", () => {
     await press("Save draft");
     expect(screen.getByRole("alert")).toHaveTextContent("Could not save the priority setting.");
     expect(onManualDraftSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe("another message", () => {
+  it("starts the reply afresh but keeps the priority setting", async () => {
+    const { show } = renderCard();
+    openReply();
+    fireEvent.click(screen.getByRole("checkbox", { name: "High priority" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cc" }));
+    attach();
+    show(memoryInboxMessage({ id: "m2", accountEmail: "owner@example.com", subject: "Other", fromEmail: "other@example.com", sender: "Other Sender", recipients: ["owner@example.com"] }));
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+    expect(screen.getByRole("button", { name: "Remove Other Sender" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cc" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("checkbox", { name: "High priority" })).toBeChecked();
+    expect(screen.queryByText("notes.txt")).toBeNull();
   });
 });
 
