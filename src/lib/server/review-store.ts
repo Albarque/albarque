@@ -9,11 +9,15 @@ import type { SuggestionDuplicateGroup } from "@/lib/suggestion-identity";
 import { mutationDestination } from "@/lib/contextual-review";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CanonicalMemoryEntry, CanonicalMemorySection, EmailProvider, EmailTriagePriority, ProposalConversationSummary, ProposalDependency, ProposalFieldEvidence, ProposalMatchCandidate, ProposalSource, ProposalSummary, ProposedWorkspaceMutation, WorkspaceAppliedMutationRef, WorkspaceProposalBatch } from "@/lib/types";
-import { applyWorkspaceMutationBatchTransaction, approvePendingMutation } from "./workspace-mutation-store";
+import { approvePendingMutation } from "./workspace-mutation-store";
+// The review packet functions keep their call sites; workspace settlement now commits and mirrors for them.
+import {
+  mirrorReviewedCalendarItems as syncApprovedProposalCalendarItems,
+  mirrorTasks as syncApprovedProposalTaskIntegrations,
+  settleReviewedBatch as applyWorkspaceMutationBatchTransaction,
+  type CalendarMirrorOutcome,
+} from "./workspace-settlement";
 import { rejectMemorySuggestion } from "./canonical-memory";
-import { getCalendarConnectorStatus } from "./calendar-connector";
-import { syncAlbarqueCalendarItemToGoogle } from "./google-calendar";
-import { syncWorkspaceTaskIntegrations } from "./task-integrations";
 import { createSupabaseAdmin } from "./supabase-admin";
 import { getCalendarItemsForUser, type PendingWorkspaceMutationRow } from "./workspace-store";
 import type { CalendarReviewEvent } from "@/lib/types";
@@ -23,6 +27,7 @@ import { reviewPacketLapsed } from "@/lib/review-lapse";
 import { assertNoteSnapshotsCurrent, currentNotesFor, NoteChangedError } from "./note-edit-snapshot";
 import { checkCalendarRanges } from "./workspace-mutation-store";
 import { canUseRpc } from "./database-rpc";
+import { ReviewPacketValidationError } from "./review-errors";
 type SupabaseLike = Pick<SupabaseClient, "from">;
 const REVIEW_PACKET_QUERY_CHUNK_SIZE = 40;
 type SupabaseArrayQuery<T> = PromiseLike<{
@@ -146,11 +151,7 @@ type ReviewPacketDependency = {
   selected: boolean;
   selectable: boolean;
 };
-export type ProposalCalendarSyncOutcome = {
-  calendarItemId: string;
-  status: "synced" | "missing" | "not_connected" | "disabled" | "failed";
-  error?: string;
-};
+export type ProposalCalendarSyncOutcome = CalendarMirrorOutcome;
 export type ReviewPacketUpdateResult = {
   packet: ReviewPacket;
   calendarSync: ProposalCalendarSyncOutcome[];
@@ -213,12 +214,7 @@ class ReviewPacketConflictError extends Error {
     this.name = "ReviewPacketConflictError";
   }
 }
-export class ReviewPacketValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ReviewPacketValidationError";
-  }
-}
+export { ReviewPacketValidationError };
 export class ReviewPacketDependencyError extends ReviewPacketValidationError {
   readonly blockedMutationIds: string[];
 
@@ -1292,78 +1288,6 @@ async function approveSelectedReviewPacket(
     calendarSync,
     ...(taskSync.length ? { taskSync } : {}),
   };
-}
-async function syncApprovedProposalTaskIntegrations(
-  userId: string,
-  appliedRefs: WorkspaceAppliedMutationRef[],
-) {
-  const taskIds = appliedRefs
-    .filter((ref) => ref.objectType === "task")
-    .map((ref) => ref.objectId);
-  return Promise.all(taskIds.map(async (taskId) => {
-    try {
-      return { taskId, ...(await syncWorkspaceTaskIntegrations(userId, taskId)) };
-    } catch (error) {
-      return {
-        taskId,
-        status: "failed" as const,
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  }));
-}
-export async function syncApprovedProposalCalendarItems(
-  userId: string,
-  appliedRefs: WorkspaceAppliedMutationRef[],
-): Promise<ProposalCalendarSyncOutcome[]> {
-  const calendarItemIds = appliedRefs
-    .filter((ref) => ref.objectType === "calendar_item")
-    .map((ref) => ref.objectId);
-
-  if (calendarItemIds.length === 0) return [];
-
-  try {
-    const connector = await getCalendarConnectorStatus(userId);
-    if (!connector.connected) {
-      return calendarItemIds.map((calendarItemId) => ({
-        calendarItemId,
-        status: "not_connected" as const,
-      }));
-    }
-    if (!connector.proposalEventSyncEnabled) {
-      return calendarItemIds.map((calendarItemId) => ({
-        calendarItemId,
-        status: "disabled" as const,
-      }));
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return calendarItemIds.map((calendarItemId) => ({
-      calendarItemId,
-      status: "failed" as const,
-      error: message,
-    }));
-  }
-
-  return Promise.all(
-    calendarItemIds.map(async (calendarItemId) => {
-      try {
-        return {
-          calendarItemId,
-          ...(await syncAlbarqueCalendarItemToGoogle(
-            userId,
-            calendarItemId,
-          )),
-        };
-      } catch (error) {
-        return {
-          calendarItemId,
-          status: "failed" as const,
-          error: error instanceof Error ? error.message : String(error),
-        };
-      }
-    }),
-  );
 }
 export async function supersedeMatchedCalendarReviewPackets(
   userId: string, events: BookedTravelOccurrence[], timeZone: string, db: SupabaseLike,

@@ -38,8 +38,8 @@ export async function routeMutedConversationArrival(
       const archived = await db.from("email_messages").select("*").eq("user_id", userId).eq("id", message.id).maybeSingle();
       if (archived.error) throw new Error(archived.error.message);
       if (archived.data) {
-        const { mirrorEmailMessageCommandToGmail } = await import("./email-commands");
-        await mirrorEmailMessageCommandToGmail(userId, archived.data as EmailMessageRow, "archive");
+        const { mirrorMessageCommand } = await import("./mailbox-mirror");
+        await mirrorMessageCommand(userId, archived.data as EmailMessageRow, "archive");
       }
     } catch (error) {
       // The message is already archived here; the provider copy stays in its inbox.

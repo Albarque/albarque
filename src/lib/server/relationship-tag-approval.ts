@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ProposedWorkspaceMutation } from "@/lib/types";
+import { ReviewPacketValidationError } from "./review-errors";
 type Db = Pick<SupabaseClient, "from">;
 async function exists(query: PromiseLike<{ data: unknown; error: { message: string } | null }>) {
   const { data, error } = await query;
@@ -7,7 +8,6 @@ async function exists(query: PromiseLike<{ data: unknown; error: { message: stri
   return Boolean(data);
 }
 async function invalidApproval(message: string) {
-  const { ReviewPacketValidationError } = await import("./review-store");
   return new ReviewPacketValidationError(message);
 }
 /** Recheck model-originated tag membership immediately before canonical approval. */
