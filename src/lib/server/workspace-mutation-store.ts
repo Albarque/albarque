@@ -1,20 +1,19 @@
-import { assertRpcCapable, canUseRpc } from "./database-rpc";
+import { assertRpcCapable } from "./database-rpc";
 import { InvalidCalendarRange, validCalendarRange } from "@/lib/calendar-range";
 import { calendarStorageTimestamp } from "@/lib/calendar-time-span";
 import { isExplicitCalendarCommand } from "@/lib/calendar-command";
 import { orderWorkspaceMutations, collectMutationReferences } from "@/lib/relationship-mutation-order";
-import { deleteAlbarqueCalendarItemFromGoogle } from "./google-calendar";
-import { validateContactTagApprovals } from "./relationship-tag-approval";
-import { createHash, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
+import { stableUuid } from "./stable-uuid";
 import { DAILY_NOTES_FOLDER, isDailyNoteDate } from "@/lib/notes";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { mutationFromDirectAction, withWorkspaceMutationId, type LegacyDirectWorkspaceMutationAction, type WorkspaceMutationAction, type WorkspaceMutationResult } from "@/lib/workspace-mutations";
+import type { WorkspaceMutationResult } from "@/lib/workspace-mutations";
 import type { NoteType, ProposedWorkspaceMutation, TrustState, WorkspaceAppliedMutationRef } from "@/lib/types";
 import { createSupabaseAdmin } from "./supabase-admin";
 import { updateWorkspaceSettings, type NoteRow, type PendingWorkspaceMutationRow } from "./workspace-store";
 type JsonRecord = Record<string, unknown>;
 type SupabaseLike = Pick<SupabaseClient, "from">;
-type SourceLinkContext = {
+export type SourceLinkContext = {
   emailMessageId?: string;
   proposalBatchId?: string;
   relation?: "origin" | "evidence" | "update" | "activity";
@@ -41,26 +40,10 @@ type WorkspaceTransactionOperation = {
   row?: JsonRecord;
   targetId?: string;
 };
-type WorkspaceTransactionOptions = {
-  reviewedNote?: { id: string; beforeInsert: () => Promise<void> };
-  reviewedEdit?: { noteId: string; revision: number; turnId?: string; batch?: string };
-  reviewedAction?: { noteId: string; revision: number; turnId: string };
-  reviewedPackets?: Array<{id:string;updatedAt:string;selectedMutationIds:string[];requiredProposalIds:string[]}>;
-  reviewedMutations?: ProposedWorkspaceMutation[];
-  reviewVersion?: {packetId:string;updatedAt:string};
+/** What the transaction builder needs beyond the mutations; settlement chooses the database function. */
+type WorkspaceTransactionRows = {
   trustState?: TrustState;
-  upsertCanonicalNote?: boolean;
-  createdBy?: "user" | "agent";
-  source?: SourceLinkContext;
-  sources?: SourceLinkContext[];
-  proposalIds?: string[];
-  pendingDeleteIds?: string[];
-  packet?: {
-    id: string;
-    status: "pending" | "partially_approved" | "approved" | "rejected" | "superseded";
-    resolved?: boolean;
-    suppressRuleKey?: string;
-  };
+  sources: SourceLinkContext[];
   audit?: {
     sourceType: "chat" | "manual" | "review" | "system";
     sourceId?: string;
@@ -79,71 +62,6 @@ type BootstrapNoteRow = {
   created_by: "agent";
   updated_at: string;
 };
-export async function applyWorkspaceMutationAction(
-  userId: string,
-  action: WorkspaceMutationAction,
-  db: SupabaseLike = createSupabaseAdmin(),
-  options: { calendarInviteId?: string } = {},
-): Promise<WorkspaceMutationResult> {
-  if (action.action === "delete_calendar_item") {
-    const { data: item, error } = await db.from("workspace_calendar_items").select("id,external_event_id").eq("user_id",userId).eq("id",action.calendarItemId).single();
-    if (error || !item) throw new Error("Calendar event not found.");
-    if (item.external_event_id) {
-      const sync = await deleteAlbarqueCalendarItemFromGoogle(userId, action.calendarItemId);
-      if (sync.status === "not_connected") throw new Error("Reconnect Google Calendar before deleting this synced event.");
-    }
-    await checked(db.from("workspace_calendar_items").delete().eq("user_id",userId).eq("id",action.calendarItemId));
-    return { appliedRefs: [] };
-  }
-  if (action.action === "approve") {
-    await assertMutationBatchOpen(userId, action.mutationId, db);
-    const batched = await approvePendingMutationInBatch(userId, action.mutationId, db);
-    if (batched) return batched;
-    const applied = await approvePendingMutation(userId, action.mutationId, db);
-    return { appliedRefs: applied ? [applied] : [] };
-  }
-
-  if (action.action === "reject") {
-    await rejectPendingMutation(userId, action.mutationId, db);
-    return { appliedRefs: [] };
-  }
-
-  if (action.action === "open_daily_note") return openDailyNote(userId, action.date, db);
-
-  if (action.action === "delete_note_folder") {
-    const path = action.path;
-    if (typeof path !== "string" || !path.trim()) throw new Error("Invalid folder.");
-    // Check descendants literally. Folder names may contain PostgREST pattern characters.
-    const [notes, folders] = await Promise.all([
-      checked(db.from("notes").select("folder_path").eq("user_id", userId).neq("trust_state", "archived")),
-      checked(db.from("note_folders").select("path").eq("user_id", userId)),
-    ]);
-    if (notes?.some(note => note.folder_path === path || note.folder_path.startsWith(path + "/"))
-      || folders?.some(folder => folder.path.startsWith(path + "/"))) {
-      throw new Error("Move or delete the folder’s contents first.");
-    }
-    await checked(db.from("note_folders").delete().eq("user_id", userId).eq("path", path).eq("created_by", "user"));
-    return { appliedRefs: [] };
-  }
-
-  if (action.action === "create_folder") {
-    await addUserFolder(userId, action.path.trim(), db);
-    return { appliedRefs: [] };
-  }
-
-  if (action.action === "update_note_trust") {
-    await updateNoteTrustState(userId, action.noteId, action.trustState, db);
-    return { appliedRefs: [] };
-  }
-
-  if (action.action === "apply") {
-    const applied = await applyApprovedWorkspaceMutation(userId, withWorkspaceMutationId(action.mutation, `direct-${randomUUID()}`), db, { createdBy: "user", calendarInviteId: options.calendarInviteId });
-    return { appliedRefs: applied ? [applied] : [] };
-  }
-
-  const applied = await applyDirectWorkspaceMutation(userId, action, db);
-  return { appliedRefs: applied ? [applied] : [] };
-}
 export function applyWorkspaceMutationToRows(
   userId: string,
   mutation: ProposedWorkspaceMutation,
@@ -585,125 +503,13 @@ export async function storePendingMutations(
     )
   );
 }
-export async function applyWorkspaceMutationsDirectly(
-  userId: string,
-  mutations: ProposedWorkspaceMutation[],
-  db: SupabaseLike = createSupabaseAdmin(),
-  options: { audit?: { sourceType: "chat" | "manual" | "system"; sourceId?: string; commandText?: string } } = {}
-) {
-  // An audited change can be undone, so it commits with its audit event in one transaction.
-  if (options.audit) {
-    return applyWorkspaceMutationBatchTransaction(userId, mutations, db, {
-      trustState: "approved",
-      upsertCanonicalNote: true,
-      audit: options.audit
-    });
-  }
-
-  // The writer below is not atomic, so check the whole batch before the first write.
-  await checkCalendarRanges(userId, mutations, db);
-  const appliedRefs: WorkspaceAppliedMutationRef[] = [];
-  const objectIdByMutationId = new Map<string, WorkspaceAppliedMutationRef>();
-
-  for (const mutation of mutations) {
-    const applied = await applyApprovedWorkspaceMutation(userId, mutation, db, {
-      trustState: "approved",
-      upsertCanonicalNote: true,
-      objectIdByMutationId
-    });
-    if (applied) {
-      appliedRefs.push(applied);
-      objectIdByMutationId.set(mutation.id, applied);
-    }
-  }
-
-  // Without an audit event there is nothing to undo.
-  const undoToken: string | undefined = undefined;
-
-  return { appliedRefs, undoToken };
-}
-function rejectPendingPeople(mutations: ProposedWorkspaceMutation[]) {
+export function rejectPendingPeople(mutations: ProposedWorkspaceMutation[]) {
   if (mutations.some(item => item.kind === "create_contact")) throw new Error("Add this person manually in Relationships.");
 }
-export async function applyWorkspaceMutationBatchTransaction(
+export function buildWorkspaceMutationTransaction(
   userId: string,
   mutations: ProposedWorkspaceMutation[],
-  db: SupabaseLike = createSupabaseAdmin(),
-  options: WorkspaceTransactionOptions = {}
-) {
-  if (mutations.some(item => item.kind === "create_task" && item.task.sourceEmailMessageId)) throw new Error("ASSISTANT_UNAVAILABLE");
-  await validateContactTagApprovals(userId, mutations, db);
-  const pendingIds = new Set(options.pendingDeleteIds ?? []);
-  rejectPendingPeople(mutations.filter(mutation => pendingIds.has(mutation.id)));
-  if (options.reviewedAction && (!canUseRpc(db) || mutations.length !== 1 ||
-      (mutations[0].kind !== "create_task" && mutations[0].kind !== "create_calendar_item"))) throw new Error("Invalid note action");
-  if (options.reviewedEdit && (!canUseRpc(db) || mutations.length !== 1 || mutations[0].kind !== "update_note" ||
-      mutations[0].noteId !== options.reviewedEdit.noteId)) throw new Error("Invalid reviewed edit");
-  if (options.reviewedNote && (!canUseRpc(db) || mutations.length !== 1 ||
-      mutations[0].id !== options.reviewedNote.id || mutations[0].kind !== "create_note")) {
-    throw new Error("A reviewed note requires a single atomic insert.");
-  }
-  const expectedMutations = options.reviewedMutations ?? mutations;
-  mutations = await resolvePreviouslyApprovedReferences(userId, orderWorkspaceMutations(mutations), db);
-  await checkCalendarRanges(userId, mutations, db);
-  assertRpcCapable(db);
-  const built = buildWorkspaceMutationTransaction(userId, mutations, options);
-  const proposalIds = Array.from(new Set(options.proposalIds ?? []));
-  await options.reviewedNote?.beforeInsert();
-  const { data, error } = options.reviewedAction
-    ? await db.rpc("om_apply_note_action", {
-        p_user_id: userId, p_note_id: options.reviewedAction.noteId, p_revision: options.reviewedAction.revision,
-        p_turn_id: options.reviewedAction.turnId, p_operations: built.operations, p_audit: built.audit
-      })
-    : options.reviewedEdit
-    ? await db.rpc("om_apply_living_note_edit", {
-        p_user_id: userId, p_note_id: options.reviewedEdit.noteId, p_revision: options.reviewedEdit.revision,
-        p_turn_id: options.reviewedEdit.turnId ?? null, p_batch: options.reviewedEdit.batch ?? null,
-        p_operations: built.operations, p_audit: built.audit
-      })
-    : options.reviewedPackets
-    ? await db.rpc("om_apply_relationship_review_transaction", {
-        p_user_id: userId,
-        p_packets: options.reviewedPackets,
-        p_expected_mutations: expectedMutations.map(m => Object.fromEntries(Object.entries(m).filter(([key]) => ["id","kind","contact","affiliation"].includes(key)))),
-        p_operations: built.operations,
-        p_pending_delete_ids: options.pendingDeleteIds ?? [],
-        p_audit: built.audit,
-      })
-    : options.reviewVersion
-    ? await db.rpc("om_apply_contextual_review_transaction_v2", {
-        p_user_id:userId, p_expected_packet_id:options.reviewVersion.packetId,p_expected_updated_at:options.reviewVersion.updatedAt,
-        p_expected_mutations:expectedMutations.map(m=>Object.fromEntries(Object.entries(m).filter(([key])=>["id","kind","contact","contactId","contactTag","patch","task","taskId","plan","planId","calendarItem","calendarItemId","affiliation","affiliationId","opportunity","opportunityId","title","folderPath","noteType","bodyMd","path","sessionId"].includes(key)))),
-        p_operations:built.operations,p_pending_delete_ids:options.pendingDeleteIds??[],p_proposal_ids:proposalIds,
-        p_packet_status:options.packet?.status??null,p_packet_resolved:options.packet?.resolved??false,p_audit:built.audit
-      })
-    : proposalIds.length > 0
-    ? await db.rpc("om_apply_canonical_proposal_transaction_v2", {
-        p_user_id: userId,
-        p_operations: built.operations,
-        p_pending_delete_ids: options.pendingDeleteIds ?? [],
-        p_proposal_ids: proposalIds,
-        p_audit: built.audit
-      })
-    : await db.rpc("om_apply_workspace_transaction_v2", {
-        p_user_id: userId,
-        p_operations: built.operations,
-        p_pending_delete_ids: options.pendingDeleteIds ?? [],
-        p_packet_id: options.packet?.id ?? null,
-        p_packet_status: options.packet?.status ?? null,
-        p_packet_resolved: options.packet?.resolved ?? false,
-        p_suppress_rule_key: options.packet?.suppressRuleKey ?? null,
-        p_audit: built.audit
-      });
-  if (error) throw new Error(error.message);
-
-  const auditEventId = Array.isArray(data) ? (data[0] as { audit_event_id?: string } | undefined)?.audit_event_id : undefined;
-  return { appliedRefs: built.appliedRefs, undoToken: auditEventId };
-}
-function buildWorkspaceMutationTransaction(
-  userId: string,
-  mutations: ProposedWorkspaceMutation[],
-  options: WorkspaceTransactionOptions
+  options: WorkspaceTransactionRows
 ) {
   const operations: WorkspaceTransactionOperation[] = [];
   const appliedRefs: WorkspaceAppliedMutationRef[] = [];
@@ -711,7 +517,7 @@ function buildWorkspaceMutationTransaction(
 
   for (const originalMutation of orderWorkspaceMutations(mutations)) {
     const mutation = resolveMutationReferences(originalMutation, objectIdByMutationId);
-    const applied = applyWorkspaceMutationToRows(userId, mutation, new Date().toISOString(), { trustState: options.trustState, createdBy: options.createdBy });
+    const applied = applyWorkspaceMutationToRows(userId, mutation, new Date().toISOString(), { trustState: options.trustState });
     const row = "row" in applied ? ({ ...(applied.row as JsonRecord) } as JsonRecord) : {};
 
     let operation: WorkspaceTransactionOperation;
@@ -727,10 +533,10 @@ function buildWorkspaceMutationTransaction(
         row: { user_id: userId, ...row }
       };
     } else {
-      inserted = { id: String(row.id ?? options.reviewedNote?.id ?? randomUUID()) };
+      inserted = { id: String(row.id ?? randomUUID()) };
       if (!row.id) row.id = inserted.id;
       operation = {
-        operation: shouldUpsertWorkspaceMutation(mutation, applied.table, options) ? "upsert" : "insert",
+        operation: applied.table === "note_folders" ? "upsert" : "insert",
         table: applied.table,
         row
       };
@@ -758,7 +564,7 @@ function buildWorkspaceMutationTransaction(
     if (ref) {
       appliedRefs.push(ref);
       objectIdByMutationId.set(mutation.id, ref);
-      const sources = uniqueSourceLinkContexts(options.sources ?? (options.source ? [options.source] : []));
+      const sources = uniqueSourceLinkContexts(options.sources);
       const ownedSources = mutation.proposalBatchId ? sources.filter(source => source.proposalBatchId === mutation.proposalBatchId) : [];
       for (const source of ownedSources.length ? ownedSources : sources) {
         const sourceRef = workspaceObjectSourceRefOperation(userId, ref, source);
@@ -782,16 +588,6 @@ function buildWorkspaceMutationTransaction(
         }
       : null
   };
-}
-function shouldUpsertWorkspaceMutation(
-  mutation: ProposedWorkspaceMutation,
-  table: string,
-  options: WorkspaceTransactionOptions
-) {
-  void mutation;
-  void options;
-  if (table === "note_folders") return true;
-  return false;
 }
 function uniqueSourceLinkContexts(sources: SourceLinkContext[]) {
   const unique = new Map<string, SourceLinkContext>();
@@ -867,51 +663,9 @@ export async function approvePendingMutation(
   await rejectPendingMutation(userId, mutationId, db);
   return applied;
 }
-// Approving one suggestion from a review batch writes it and moves the batch
-// status in one locked transaction. The transaction refuses a batch that was
-// already settled, and the status change settles a paired Memory suggestion.
-const RELATIONSHIP_KINDS = new Set<string>(["create_contact", "update_contact", "create_affiliation", "update_affiliation"]);
-export async function approvePendingMutationInBatch(userId: string, mutationId: string, db: SupabaseLike): Promise<WorkspaceMutationResult | undefined> {
-  const pending = await checkedSingle<PendingWorkspaceMutationRow>(
-    db.from("pending_workspace_mutations").select("*").eq("user_id", userId).eq("id", mutationId).single()
-  );
-  const batchId = pending.proposal_batch_id;
-  // Only Relationship changes take the locked path (paired suggestions are Relationships).
-  // Other kinds keep the direct writer, which has handling the transaction lacks,
-  // such as tag memberships and the canonical AGENTS.md note.
-  if (!batchId || !RELATIONSHIP_KINDS.has(pending.payload.kind)) return undefined;
-  if (pending.payload.contactReconciliation && pending.payload.contactReconciliation.classification !== "new_person") throw new Error("Answer the relationship question before approving this suggestion.");
-  const [others, knowledge] = await Promise.all([
-    checked(db.from("pending_workspace_mutations").select("id").eq("user_id", userId).eq("proposal_batch_id", batchId).neq("id", mutationId)),
-    checked(db.from("canonical_memory_entries").select("id").eq("user_id", userId).eq("proposal_batch_id", batchId).eq("status", "suggested")),
-  ]);
-  const done = !(others as unknown[] | null)?.length && !(knowledge as unknown[] | null)?.length;
-  const mutation = { ...pending.payload, proposalBatchId: batchId, userEditedFields: pending.user_edited_fields ?? pending.payload.userEditedFields };
-  const result = await applyWorkspaceMutationBatchTransaction(userId, [mutation], db, {
-    pendingDeleteIds: [mutationId],
-    sources: [{ proposalBatchId: batchId }],
-    packet: { id: batchId, status: done ? "approved" : "partially_approved", resolved: done },
-    audit: { sourceType: "review", sourceId: batchId, commandText: "Approve suggestion" },
-  });
-  // Another approval from the same batch may have finished meanwhile; whichever runs last closes it.
-  // The approval has committed, so a failed tidy-up must not hide its result.
-  if (!done) await closeEmptyBatch(userId, batchId, db).catch(error => console.warn("Could not close an emptied review batch", error));
-  // Like the direct path, return no Undo token: Undo cannot revert an update.
-  return { appliedRefs: result.appliedRefs };
-}
-async function closeEmptyBatch(userId: string, batchId: string, db: SupabaseLike) {
-  const [left, knowledge] = await Promise.all([
-    checked(db.from("pending_workspace_mutations").select("id").eq("user_id", userId).eq("proposal_batch_id", batchId).limit(1)),
-    checked(db.from("canonical_memory_entries").select("id").eq("user_id", userId).eq("proposal_batch_id", batchId).eq("status", "suggested").limit(1)),
-  ]);
-  if ((left as unknown[] | null)?.length || (knowledge as unknown[] | null)?.length) return;
-  const now = new Date().toISOString();
-  await checked(db.from("workspace_proposal_batches").update({ status: "approved", resolved_at: now, updated_at: now })
-    .eq("user_id", userId).eq("id", batchId).eq("status", "partially_approved"));
-}
 // A suggestion settled elsewhere (for example kept in Memory instead) keeps its
 // mutation rows for de-duplication, so they must not be approvable one by one.
-async function assertMutationBatchOpen(userId: string, mutationId: string, db: SupabaseLike) {
+export async function assertMutationBatchOpen(userId: string, mutationId: string, db: SupabaseLike) {
   const pending = await checkedSingle<{ proposal_batch_id: string | null }>(
     db.from("pending_workspace_mutations").select("proposal_batch_id").eq("user_id", userId).eq("id", mutationId).single()
   );
@@ -921,12 +675,8 @@ async function assertMutationBatchOpen(userId: string, mutationId: string, db: S
   );
   if (batch.status !== "pending" && batch.status !== "partially_approved") throw new Error("This suggestion was already settled.");
 }
-async function rejectPendingMutation(userId: string, mutationId: string, db: SupabaseLike = createSupabaseAdmin()) {
+export async function rejectPendingMutation(userId: string, mutationId: string, db: SupabaseLike = createSupabaseAdmin()) {
   await checked(db.from("pending_workspace_mutations").delete().eq("user_id", userId).eq("id", mutationId));
-}
-async function applyDirectWorkspaceMutation(userId: string, action: LegacyDirectWorkspaceMutationAction, db: SupabaseLike) {
-  const mutation = mutationFromDirectAction(action, `direct-${randomUUID()}`);
-  return applyApprovedWorkspaceMutation(userId, mutation, db);
 }
 /**
  * The validation every settlement route runs over its whole batch before its first
@@ -962,7 +712,7 @@ export async function checkCalendarRanges(userId: string, mutations: ProposedWor
   }
 }
 
-async function applyApprovedWorkspaceMutation(
+export async function applyApprovedWorkspaceMutation(
   userId: string,
   mutation: ProposedWorkspaceMutation,
   db: SupabaseLike,
@@ -988,11 +738,10 @@ async function applyApprovedWorkspaceMutation(
   }
   return ref;
 }
-async function openDailyNote(userId: string, date: string, db: SupabaseLike): Promise<WorkspaceMutationResult> {
+export async function openDailyNote(userId: string, date: string, db: SupabaseLike): Promise<WorkspaceMutationResult> {
   if (!isDailyNoteDate(date)) throw new Error("Invalid daily note date.");
   // A stable per-owner ID makes parallel requests and lost-response retries converge.
-  const hex = createHash("sha256").update(JSON.stringify(["albarque-daily-note", userId, date])).digest("hex");
-  const id = [hex.slice(0, 8), hex.slice(8, 12), "8" + hex.slice(13, 16), "a" + hex.slice(17, 20), hex.slice(20, 32)].join("-");
+  const id = stableUuid(["albarque-daily-note", userId, date]);
   const base = db.from("notes");
   const inserted = await checkedMaybe<NoteRow>(base.upsert({
     id, user_id: userId, folder_path: DAILY_NOTES_FOLDER, title: date, note_type: "user",
@@ -1009,7 +758,21 @@ async function openDailyNote(userId: string, date: string, db: SupabaseLike): Pr
     frontmatter: row.frontmatter_json, trustState: row.trust_state, tags: row.tags, sourceRefs: [], updatedAt: row.updated_at,
   } };
 }
-async function addUserFolder(userId: string, path: string, db: SupabaseLike) {
+/** Removes an empty folder the person made. Folders that still hold notes or folders stay. */
+export async function deleteUserNoteFolder(userId: string, path: string, db: SupabaseLike) {
+  if (typeof path !== "string" || !path.trim()) throw new Error("Invalid folder.");
+  // Check descendants literally. Folder names may contain PostgREST pattern characters.
+  const [notes, folders] = await Promise.all([
+    checked(db.from("notes").select("folder_path").eq("user_id", userId).neq("trust_state", "archived")),
+    checked(db.from("note_folders").select("path").eq("user_id", userId)),
+  ]);
+  if (notes?.some(note => note.folder_path === path || note.folder_path.startsWith(path + "/"))
+    || folders?.some(folder => folder.path.startsWith(path + "/"))) {
+    throw new Error("Move or delete the folder’s contents first.");
+  }
+  await checked(db.from("note_folders").delete().eq("user_id", userId).eq("path", path).eq("created_by", "user"));
+}
+export async function addUserFolder(userId: string, path: string, db: SupabaseLike) {
   await checked(
     db.from("note_folders").upsert(
       {
@@ -1022,7 +785,7 @@ async function addUserFolder(userId: string, path: string, db: SupabaseLike) {
     )
   );
 }
-async function updateNoteTrustState(
+export async function updateNoteTrustState(
   userId: string,
   noteId: string,
   trustState: TrustState,
@@ -1208,7 +971,7 @@ export async function upsertWorkspaceObjectSourceRef(
       )
   );
 }
-async function resolvePreviouslyApprovedReferences(userId: string, mutations: ProposedWorkspaceMutation[], db: SupabaseLike) {
+export async function resolvePreviouslyApprovedReferences(userId: string, mutations: ProposedWorkspaceMutation[], db: SupabaseLike) {
   const current = new Set(mutations.map(m => m.id));
   const missing = [...collectMutationReferences(mutations)].filter(id => !current.has(id));
   if (!missing.length) return mutations;
