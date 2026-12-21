@@ -4,8 +4,9 @@ import { Check, ChevronDown, Eye, EyeOff, MailMinus, Minus, Pin, PinOff, Plus, R
 import { useLocale, useTranslations } from "next-intl";
 import type { EmailLabelWithCounts, InboxViewCounts, MailStatus } from "@/lib/types";
 import { MAX_INBOX_CATEGORIES, visibleMailStatuses } from "@/lib/inbox-query";
-import { cycleInboxChip } from "./inbox-filter-params";
-import { recentPicksBeforeClick, setCategoryHidden, useInboxOnlyView, setLeftOutOfInbox, setPicksBeforeClick, setSidebarSectionOpen, setSortingHidden, sortingKey, useHiddenSorting, useInboxLeftOut, useSidebarSectionOpen } from "@/components/chrome/sidebar-inbox-slot";
+import { cycleInboxChip, recentPicksBeforeClick, setCategoryHidden, setLeftOutOfInbox, setPicksBeforeClick, setSortingHidden, sortingKey } from "@/lib/inbox-view-selection";
+import { useHiddenSorting, useInboxLeftOut, useInboxOnlyView } from "@/lib/use-inbox-view-selection";
+import { setSidebarSectionOpen, useSidebarSectionOpen } from "@/components/chrome/sidebar-inbox-slot";
 import { NotesMenu, type NotesMenuAnchor, type NotesMenuItem } from "../NotesMenu";
 /** The drag data type an Inbox row carries: a JSON array of message ids. */
 export const INBOX_MESSAGE_DRAG_TYPE = "application/x-albarque-message-ids";

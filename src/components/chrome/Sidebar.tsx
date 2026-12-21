@@ -5,7 +5,9 @@ import { AlbatrossIcon } from "@/components/primitives/AlbatrossIcon";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { localizedCopy } from "@/lib/preferences";
-import { requestInboxMailbox, requestInboxSelection, setInboxOnlyView, setSidebarInboxSlot, useSidebarInboxClaimed, useSidebarMailbox } from "./sidebar-inbox-slot";
+import { requestInboxMailbox, requestInboxSelection, setInboxOnlyView } from "@/lib/inbox-view-selection";
+import { useSidebarMailbox } from "@/lib/use-inbox-view-selection";
+import { setSidebarInboxSlot, useSidebarInboxClaimed } from "./sidebar-inbox-slot";
 /** An extension pinned to the top bar. `id` is its URL slug (the manifest's toolPrefix); its nav id is `ext:<slug>`. */
 export type PinnedExtension = { id: string; label: string; icon: string };
 type NavigationSectionsProps = {
