@@ -12,7 +12,8 @@ import type { ProductTransport } from "./types";
  *
  * It answers from a disposable mailbox held in memory. The mailbox covers what the Inbox projection
  * reads and writes: listing and counting messages, one-message commands, bulk actions, marking a
- * message opened, and Gmail sync health and sync requests. It applies the same status rules as the
+ * message opened, Today's restore of a settled request to its queue and the Done list it reads, and
+ * Gmail sync health and sync requests. It applies the same status rules as the
  * product (`email-command-status`), so a command moves a message where the server would.
  *
  * Every other operation rejects with `MemoryTransportUnsupportedError` naming it, so a test that
@@ -356,6 +357,18 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     save(message, { isUnread: false, openedAt });
     return { openedAt };
   }
+  async function reopenEmailInQueue(id: string, queue: "needs_reply" | "to_do") {
+    await answer({ area: "mailMessages", operation: "reopenEmailInQueue", args: [id, queue] });
+    const message = store.get(id);
+    if (!message) throw new ApiError(404, "Could not restore the email.");
+    save(message, {}, { disposition: "inbox", queue });
+  }
+  async function listDoneEmailConversations(limit: number, fallback: string, init: { signal?: AbortSignal }) {
+    await answer({ area: "mailMessages", operation: "listDoneEmailConversations", args: [limit, fallback] }, init.signal);
+    const messages = [...store.values()].filter(message => mailStatusFor(message.triage) === "done" && !snoozed(message))
+      .sort((left, right) => compareInboxMessages(left, right, "newest")).slice(0, limit).map(copy);
+    return { messages };
+  }
   async function getInboxCountSnapshot(query: InboxQuery, signal?: AbortSignal) {
     await answer({ area: "mailInbox", operation: "getInboxCountSnapshot", args: [copy(query)] }, signal);
     return countsFor(query);
@@ -381,7 +394,9 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     for (const id of messageIds) store.delete(id);
   }
 
-  const mailMessages: Partial<Area<"mailMessages">> = { queryEmailMessages, runEmailMessageCommand, runBulkMessageAction, markEmailMessageOpened };
+  const mailMessages: Partial<Area<"mailMessages">> = {
+    queryEmailMessages, runEmailMessageCommand, runBulkMessageAction, markEmailMessageOpened, reopenEmailInQueue, listDoneEmailConversations,
+  };
   const mailInbox: Partial<Area<"mailInbox">> = {
     getInboxCountSnapshot,
     getInboxUnreadCounts,
