@@ -7,7 +7,8 @@ import type { CompletedEmailRequest } from "./email-types";
 /**
  * The client's side of the Today action routes: opening the conversation of a Today item, finding
  * the original email of an archived item, saving a request as a to-do, reading a task's notes, the
- * AI focus assessment and reading an attached notes file for the Today chat. Surfaces reach it
+ * AI focus assessment, reading an attached notes file for the Today chat and drafting the reply to a
+ * project's conflicting correspondence. Surfaces reach it
  * through `TodayActionsTransport`.
  */
 
@@ -30,6 +31,8 @@ export type TodayActionsTransport = {
   focus(body: { day: string; locale: string; timeZone: string; sources: unknown }, signal?: AbortSignal): Promise<Outcome<Record<string, unknown>>>;
   /** Read an attached notes file into text for the Today chat. */
   readChatNotes(file: File): Promise<Outcome<{ filename?: string; text?: string }>>;
+  /** Draft the reply to a project's conflicting email. Throws when the route answers with an error. */
+  projectConflictDraft(projectId: string, messageId: string): Promise<{ messageId: string }>;
 };
 /** The production adapter. */
 export function createHttpTodayActions(): TodayActionsTransport {
@@ -52,6 +55,14 @@ export function createHttpTodayActions(): TodayActionsTransport {
     readChatNotes: file => {
       const form = new FormData(); form.set("file", file);
       return requestOutcome("/api/today/chat/notes", { method: "POST", body: form });
+    },
+    projectConflictDraft: async (projectId, messageId) => {
+      const response = await fetch(`/api/projects/${projectId}/conflict-draft`, {
+        method: "POST", headers: {"content-type":"application/json"},
+        body: JSON.stringify({messageId}),
+      });
+      if (!response.ok) throw new Error();
+      return await response.json() as { messageId: string };
     },
   };
 }

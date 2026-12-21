@@ -76,8 +76,10 @@ function retainCardKnowledge(incoming: TodayState, retained: TodayState): TodayS
   }
   return cards === incoming.cards ? incoming : { ...incoming, cards };
 }
+/** Where an owner's Today state is kept in local storage. */
+export const todayStateKey = (owner: string) => "albarque:today-state:v1:" + owner;
 export function useTodayState(owner: string) {
-  const key = "albarque:today-state:v1:" + owner;
+  const key = todayStateKey(owner);
   const [state, setState] = useState<TodayState>();
   const fallback = useRef<TodayState>(empty);
   const fallbackKey = useRef(key);
@@ -111,21 +113,10 @@ export function useTodayState(owner: string) {
   }, [key]);
   return [state, change] as const;
 }
-function readTodayState(key: string): TodayState | undefined {
+/** The Today state saved under `key`, or undefined when there is none or it is not Today state. */
+export function readTodayState(key: string): TodayState | undefined {
   try {
     const value = JSON.parse(window.localStorage.getItem(key) ?? "null");
     return value?.done && value?.dismissed && value?.cards ? value : undefined;
   } catch { return undefined; }
-}
-/** Record canonical outcomes even when Today is not mounted (for example, All Updates). */
-export function recordTodayProposalOutcome(result:{ownerId:string;id:string;title:string;status:string;updatedAt:string}) {
-  if(!["approved","rejected"].includes(result.status))return;
-  const storageKey=`albarque:today-state:v1:${result.ownerId}`;
-  const state=readTodayState(storageKey)??{done:{},dismissed:{},cards:{}};
-  const key="proposal:"+result.id;
-  const next=result.status==="approved"?{...state,done:{...state.done,[key]:{key,card:"mail",title:result.title,completedAt:result.updatedAt}}}
-    :{...state,dismissed:{...state.dismissed,[key]:{key,card:"mail",title:result.title,dismissedAt:result.updatedAt}}};
-  try{window.localStorage.setItem(storageKey,JSON.stringify(next));}catch{/* Mounted Today retains the event if local storage is unavailable. */}
-  announceChange("todayState", storageKey);
-  announceChange("proposalResolved", result);
 }

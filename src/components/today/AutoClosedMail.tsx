@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useLocale } from "next-intl";
-import { apiGet } from "@/lib/api/client";
 import { localizedCopy } from "@/lib/preferences";
+import { useProductTransport } from "@/lib/product-transport/context";
 import type { InboxMessageListItem } from "@/lib/types";
 import { reopenEmailsInInbox, type RequestQueue } from "./today-mail-sync";
 /**
@@ -32,13 +32,13 @@ export function AutoClosedMail({ onOpen }: { onOpen: (emailId: string) => void }
   const [error, setError] = useState(false);
   const [restoring, setRestoring] = useState<string[]>([]);
   const [failed, setFailed] = useState<string>();
+  const { mailMessages } = useProductTransport();
 
   const load = useCallback((signal?: AbortSignal) => {
-    apiGet<{ messages?: InboxMessageListItem[] }>(`/api/email/messages?workflow=done&conversations=true&limit=${SHOWN * 2}`,
-      "Could not load closed mail.", { signal })
+    mailMessages.listDoneEmailConversations(SHOWN * 2, "Could not load closed mail.", { signal })
       .then(payload => { if (!signal?.aborted) { setRows((payload.messages ?? []).filter(isClosedBySystem).slice(0, SHOWN)); setError(false); } })
       .catch(() => { if (!signal?.aborted) setError(true); });
-  }, []);
+  }, [mailMessages]);
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
@@ -49,7 +49,7 @@ export function AutoClosedMail({ onOpen }: { onOpen: (emailId: string) => void }
     setRestoring(current => [...current, message.id]);
     setFailed(undefined);
     const queue: RequestQueue = message.triage.queue === "needs_reply" ? "needs_reply" : "to_do";
-    const ok = await reopenEmailsInInbox([message.id, ...(message.deliveryCopies ?? []).map(copy => copy.id)], queue);
+    const ok = await reopenEmailsInInbox(mailMessages, [message.id, ...(message.deliveryCopies ?? []).map(copy => copy.id)], queue);
     setRestoring(current => current.filter(id => id !== message.id));
     if (ok) setRows(current => current?.filter(row => row.id !== message.id) ?? current);
     else setFailed(message.id);
