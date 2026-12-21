@@ -123,7 +123,7 @@ test('Codex-only and combined requests post only a routing status', async (t) =>
     }
     if (new URL(url).pathname === '/repos/org/repo/pulls/1') {
       return Response.json({
-        state: 'open', draft: false, head: { sha, repo: { full_name: repo } },
+        state: 'open', draft: false, base: { sha: 'b'.repeat(40) }, head: { sha, repo: { full_name: repo } },
         labels: [{ name: label }], user: { type: 'User', login: 'maintainer' },
       });
     }
@@ -138,4 +138,5 @@ test('Codex-only and combined requests post only a routing status', async (t) =>
   assert.ok(posts.every((body) => body.startsWith('<!-- ai-review-status -->') && !/@codex/i.test(body)));
   assert.deepEqual(posts.map(readMarkers), [[], [`claude:${sha}`]]);
   assert.ok(console.log.mock.calls.some(({ arguments: [line] }) => line === 'claude=true'));
+  assert.ok(console.log.mock.calls.some(({ arguments: [line] }) => line === 'base_sha=' + 'b'.repeat(40)));
 });

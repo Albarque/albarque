@@ -235,6 +235,7 @@ export async function main(env = process.env) {
   }
   output('claude', String(decision.reviewers.includes('claude')));
   output('head_sha', headSha);
+  output('base_sha', pull.base.sha);
   output('pr_number', pr);
 }
 

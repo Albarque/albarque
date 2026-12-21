@@ -84,7 +84,7 @@ Sources: [Codex code review in GitHub](https://developers.openai.com/codex/integ
 ## Safety
 
 - Permissions are minimal per job: routing has `contents: read` and `pull-requests: write` (Claude routing status comment); Claude has the same plus `id-token: write` and `actions: read`; the cancel job has none.
-- Reviewers report. The Claude job may only read files, run `gh pr view|diff|comment` and post inline comments. It cannot approve, request changes, merge, push or edit. The Codex review is a standard comment review.
+- Claude reviews the complete merge-base-to-head Git patch and reports the exact changed files it inspected. A tool scoped to the assigned PR validates that coverage and posts as `claude[bot]`. A separate read-only step verifies the comment author, PR, commit, run attempt and exact verdict. Missing, partial, stale or mismatched verdicts fail the job. Claude can also post inline findings. Codex uses a standard comment review.
 - PR content is untrusted. The routing script and rules are read from the base branch, never from the PR. Claude runs in the base checkout (its `.claude/` settings and hooks come from there); the PR's files sit in `pr-head/`, are only read and never executed. The prompt tells Claude to treat all PR text as data. The status comment contains no PR text and no mention of `claude` or `codex` that could start another bot.
 - The OAuth token is only given to same-repository PRs: fork PRs are skipped before any runner starts, and the workflow never uses `pull_request_target`.
 - The workflow has no comment trigger, so comment text cannot start a run. Manual runs need write access. Only the status comment written by `github-actions[bot]` is trusted for de-duplication.

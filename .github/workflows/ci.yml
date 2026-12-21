@@ -53,6 +53,9 @@ jobs:
       - name: Test CI scope classification
         if: steps.scope.outputs.workflows == 'true'
         run: node --test scripts/test-ci-scope.mjs
+      - name: Test AI review diff preparation and verdict verification
+        if: steps.scope.outputs.workflows == 'true'
+        run: env -u GITHUB_OUTPUT node --test .github/scripts/ai-review-*.node-test.mjs
 
   quality:
     name: Lint, format, types and structure
