@@ -182,6 +182,7 @@ vi.mock("./email-triage-settlement", async (importOriginal) => ({
 }));
 
 import { routeInboundEmail } from "./email-inbound-routing";
+import { gmailProviderPlacement } from "./provider-placement";
 
 const NOW = "2026-12-21T09:00:00.000Z";
 const LEASE_UNTIL_AFTER = `lease_until>"${NOW}"`;
@@ -372,7 +373,7 @@ describe("routeInboundEmail stores a new message", () => {
   it("stores, records parts and settles an ordinary arrival from a mailbox", async () => {
     respondWith({ ...leaseHeld, ...inserted });
     h.state.settlement = { settledBy: "classification" };
-    const result = await routeInboundEmail(event({ gmailLabels: ["INBOX", "UNREAD"], gmailThreadId: "t-1", gmailMessageId: "g-1", providerRead: false }), { account, sentReceipt: "receipt" });
+    const result = await routeInboundEmail(event({ gmailLabels: ["INBOX", "UNREAD"], gmailThreadId: "t-1", gmailMessageId: "g-1", providerRead: false }), { account });
     expect(result).toEqual({ routed: true, duplicate: false });
     expect(h.trace).toEqual([
       "isSupportVerificationForward",
@@ -504,7 +505,7 @@ describe("routeInboundEmail stores a new message", () => {
 
   it("stores Gmail Trash placement as Trash and stops before mute and settlement", async () => {
     respondWith({ ...inserted });
-    const result = await routeInboundEmail(event({ gmailLabels: ["TRASH", "SPAM"] }), { legacyGmailConnector: { id: "conn-1", userId: "user-1" } });
+    const result = await routeInboundEmail(event({ gmailLabels: ["TRASH", "SPAM"], providerPlacement: gmailProviderPlacement(["TRASH", "SPAM"]) }), { legacyGmailConnector: { id: "conn-1", userId: "user-1" } });
     expect(result).toEqual({ routed: true, duplicate: false });
     expect(h.trace.slice(4)).toEqual([
       expect.stringMatching(/^email_messages insert /),
@@ -524,7 +525,7 @@ describe("routeInboundEmail stores a new message", () => {
 
   it("stores Gmail Spam placement as Spam and stops before mute and settlement", async () => {
     respondWith({ ...inserted });
-    const result = await routeInboundEmail(event({ gmailLabels: ["SPAM"] }), { legacyGmailConnector: { id: "conn-1", userId: "user-1" } });
+    const result = await routeInboundEmail(event({ gmailLabels: ["SPAM"], providerPlacement: gmailProviderPlacement(["SPAM"]) }), { legacyGmailConnector: { id: "conn-1", userId: "user-1" } });
     expect(result).toEqual({ routed: true, duplicate: false });
     expect(h.trace.at(-1)).toBe("parseGmailForwardingConfirmation message=msg-1");
     expect(h.trace.some((line) => line.startsWith("isOwnSentCrossAccountCopy"))).toBe(false);
@@ -533,7 +534,7 @@ describe("routeInboundEmail stores a new message", () => {
 
   it("lets the verification token win over provider placement", async () => {
     respondWith({ ...inserted });
-    const result = await routeInboundEmail(event({ gmailLabels: ["TRASH"], text: "verify-123" }));
+    const result = await routeInboundEmail(event({ gmailLabels: ["TRASH"], providerPlacement: gmailProviderPlacement(["TRASH"]), text: "verify-123" }));
     expect(result).toEqual({ routed: true, duplicate: false, verificationMatched: true });
     expect(messageInsert()).toMatchObject({ triage_disposition: "system_hidden", classifier_source: "system" });
   });
