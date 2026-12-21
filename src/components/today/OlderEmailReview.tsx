@@ -2,6 +2,7 @@
 import { useLocale } from "next-intl";
 import { emailActivity, emailAging, emailNeedsOlderReview, emailPresentationKey } from "@/lib/email-attention";
 import { localizedCopy } from "@/lib/preferences";
+import { useProductTransport } from "@/lib/product-transport/context";
 import type { InboxMessageListItem } from "@/lib/types";
 import { EmailDeliveries } from "../manager-workspace/inbox/email-deliveries";
 import { useTodayState } from "./today-state";
@@ -26,6 +27,7 @@ export function OlderEmailReview({ owner, messages, now, loading, error, onRetry
   const locale = useLocale();
   const l = (en: string, zh: string, ja: string) => localizedCopy(locale, en, zh, ja);
   const [today, changeToday] = useTodayState(owner);
+  const { mailMessages } = useProductTransport();
   const rows = today ? messages.filter(message => emailNeedsOlderReview(message, now, today)) : [];
   function bringBack(message: InboxMessageListItem) {
     changeToday(state => pinTodayItem(state, emailPresentationKey(message), message).state);
@@ -33,14 +35,14 @@ export function OlderEmailReview({ owner, messages, now, loading, error, onRetry
   function finish(message: InboxMessageListItem, kind: "done" | "dismissed") {
     const item = itemOf(message);
     const at = new Date().toISOString();
-    void runTodayInboxChange(applyTodayTransition(changeToday, state => kind === "done"
+    void runTodayInboxChange(mailMessages, applyTodayTransition(changeToday, state => kind === "done"
       ? finishTodayItem(state, item, at, review) : dismissTodayItem(state, item, at, review)));
   }
   // One answer for everything that went quiet: these were handled elsewhere, or no longer matter.
   function finishAll() {
     const at = new Date().toISOString();
     const items = rows.map(itemOf);
-    void runTodayInboxChange(applyTodayTransition(changeToday, state => finishTodayItems(state, items, at, review)));
+    void runTodayInboxChange(mailMessages, applyTodayTransition(changeToday, state => finishTodayItems(state, items, at, review)));
   }
   return <section className={styles.panel} aria-label={l("Older Needs action items", "较早的待处理项目", "以前の対応が必要な項目")}>
     <p className={styles.note}>{l(

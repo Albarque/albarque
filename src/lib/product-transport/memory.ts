@@ -5,15 +5,20 @@ import { changesMailStatus, emailCommandForBulkAction, patchForEmailMessageComma
 import { compareInboxMessages } from "@/lib/inbox-order";
 import { inboxAccountIds, parseInboxQueryBody, parseInboxQueryParams, regularMailStatuses, storedInboxWorkflows, type InboxQuery } from "@/lib/inbox-query";
 import { mailStatusFor } from "@/lib/triage-decision";
-import type { BulkEmailMessageAction, EmailMessageCommand, EmailTriagePatch, EmailTriageV2, InboxMessageListItem, InboxViewCounts } from "@/lib/types";
+import type { BulkEmailMessageAction, EmailMessageCommand, EmailTriagePatch, EmailTriageV2, InboxMessageListItem, InboxViewCounts, ReviewPacketSummary } from "@/lib/types";
 import type { ProductTransport } from "./types";
 /**
  * The in-memory product transport: the second adapter of `ProductTransport`, for Guidance and tests.
  *
  * It answers from a disposable mailbox held in memory. The mailbox covers what the Inbox projection
  * reads and writes: listing and counting messages, one-message commands, bulk actions, marking a
- * message opened, and Gmail sync health and sync requests. It applies the same status rules as the
+ * message opened, Today's restore of a settled request to its queue and the Done list it reads, and
+ * Gmail sync health and sync requests. It applies the same status rules as the
  * product (`email-command-status`), so a command moves a message where the server would.
+ *
+ * It also holds Proposals, so a decision (`proposals.decide`) can be answered: approving or rejecting
+ * the selected changes, suppressing or superseding, refused when the Proposal changed since the
+ * `expectedUpdatedAt` the caller saw. Other decisions, such as edits and merges, are unsupported.
  *
  * Every other operation rejects with `MemoryTransportUnsupportedError` naming it, so a test that
  * reaches past the mailbox fails loudly rather than silently. Pass `overrides` to answer another
@@ -26,11 +31,13 @@ import type { ProductTransport } from "./types";
 
 /** A request the mailbox is about to answer, as `beforeRequest` sees it. */
 export type MemoryTransportRequest = {
-  area: "mailMessages" | "mailInbox" | "mailGmail";
+  area: "mailMessages" | "mailInbox" | "mailGmail" | "proposals";
   operation: string;
   args: readonly unknown[];
 };
 export type MemoryTransportOptions = {
+  /** The Proposals a decision can act on. */
+  proposals?: ReviewPacketSummary[];
   /** The mailbox's starting messages. */
   messages?: InboxMessageListItem[];
   /** What Gmail sync health reads return, and what a sync request answers. */
@@ -62,7 +69,9 @@ export type InMemoryMailbox = {
   /** Every request the mailbox has answered or is answering, oldest first. */
   readonly requests: MemoryTransportRequest[];
 };
-export type InMemoryProductTransport = ProductTransport & { readonly mailbox: InMemoryMailbox };
+/** The Proposals the memory transport holds. Copies: changing them changes nothing. */
+export type InMemoryProposals = { list(): ReviewPacketSummary[]; get(id: string): ReviewPacketSummary | undefined };
+export type InMemoryProductTransport = ProductTransport & { readonly mailbox: InMemoryMailbox; readonly proposalStore: InMemoryProposals };
 export class MemoryTransportUnsupportedError extends Error {
   constructor(readonly operation: string) {
     super(`The in-memory transport does not answer ${operation}.`);
@@ -356,6 +365,18 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     save(message, { isUnread: false, openedAt });
     return { openedAt };
   }
+  async function reopenEmailInQueue(id: string, queue: "needs_reply" | "to_do") {
+    await answer({ area: "mailMessages", operation: "reopenEmailInQueue", args: [id, queue] });
+    const message = store.get(id);
+    if (!message) throw new ApiError(404, "Could not restore the email.");
+    save(message, {}, { disposition: "inbox", queue });
+  }
+  async function listDoneEmailConversations(limit: number, fallback: string, init: { signal?: AbortSignal }) {
+    await answer({ area: "mailMessages", operation: "listDoneEmailConversations", args: [limit, fallback] }, init.signal);
+    const messages = [...store.values()].filter(message => mailStatusFor(message.triage) === "done" && !snoozed(message))
+      .sort((left, right) => compareInboxMessages(left, right, "newest")).slice(0, limit).map(copy);
+    return { messages };
+  }
   async function getInboxCountSnapshot(query: InboxQuery, signal?: AbortSignal) {
     await answer({ area: "mailInbox", operation: "getInboxCountSnapshot", args: [copy(query)] }, signal);
     return countsFor(query);
@@ -381,7 +402,9 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     for (const id of messageIds) store.delete(id);
   }
 
-  const mailMessages: Partial<Area<"mailMessages">> = { queryEmailMessages, runEmailMessageCommand, runBulkMessageAction, markEmailMessageOpened };
+  const mailMessages: Partial<Area<"mailMessages">> = {
+    queryEmailMessages, runEmailMessageCommand, runBulkMessageAction, markEmailMessageOpened, reopenEmailInQueue, listDoneEmailConversations,
+  };
   const mailInbox: Partial<Area<"mailInbox">> = {
     getInboxCountSnapshot,
     getInboxUnreadCounts,
@@ -390,6 +413,32 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     getInboxStartupPreferences: async () => null,
   };
   const mailGmail: Partial<Area<"mailGmail">> = { getGmailSyncHealth, requestGmailSync, permanentDeleteMessages };
+  const proposalById = new Map((options.proposals ?? []).map(packet => [packet.id, copy(packet)]));
+  const proposalStore: InMemoryProposals = {
+    list: () => [...proposalById.values()].map(copy),
+    get: id => { const packet = proposalById.get(id); return packet ? copy(packet) : undefined; },
+  };
+  const settledProposal = ["approved", "rejected", "superseded"];
+  async function decide(proposalId: string, body: Record<string, unknown>) {
+    await answer({ area: "proposals", operation: "decide", args: [proposalId, copy(body)] });
+    const packet = proposalById.get(proposalId);
+    if (!packet) throw new ApiError(404, "Proposal not found.");
+    if (settledProposal.includes(packet.status) || body.expectedUpdatedAt !== packet.updatedAt) {
+      throw new ApiError(409, "This proposal changed. Reopen it and try again.");
+    }
+    const action = String(body.action);
+    const selected = new Set(Array.isArray(body.selectedMutationIds) ? body.selectedMutationIds as string[] : packet.mutations.map(mutation => mutation.id));
+    const rest = packet.mutations.filter(mutation => !selected.has(mutation.id));
+    let next: ReviewPacketSummary;
+    if (action === "supersede") next = { ...packet, status: "superseded" };
+    else if (action === "approve" || action === "approve_selected") next = { ...packet, mutations: rest, status: rest.length ? "partially_approved" : "approved" };
+    else if (action === "reject" || action === "reject_selected" || action === "suppress_similar") next = rest.length ? { ...packet, mutations: rest } : { ...packet, status: "rejected" };
+    else throw new MemoryTransportUnsupportedError(`proposals.decide ${action}`);
+    next = { ...next, updatedAt: isoNow() };
+    proposalById.set(proposalId, next);
+    return { proposal: copy(next) };
+  }
+  const proposals: Partial<Area<"proposals">> = { decide };
   // Optional reads: without a history service an item has no history and no email is related to another.
   const todayActions: Partial<Area<"todayActions">> = {
     threadHistory: async () => null,
@@ -409,7 +458,7 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     mailAccounts: area("mailAccounts"),
     emailTools: area("emailTools"),
     updateActions: area("updateActions"),
-    proposals: area("proposals"),
+    proposals: area("proposals", proposals),
     memory: area("memory"),
     workspaceOps: area("workspaceOps"),
     relationships: area("relationships"),
@@ -431,5 +480,5 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     calendarReview: area("calendarReview"),
     ...options.overrides,
   };
-  return Object.assign(transport, { mailbox });
+  return Object.assign(transport, { mailbox, proposalStore });
 }

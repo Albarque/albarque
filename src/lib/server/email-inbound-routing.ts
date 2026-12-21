@@ -1,203 +1,282 @@
-import { smtpSenderCheckPendingReason } from "@/lib/smtp-sender-check";
-import { isSmtpSenderCheck, smtpSenderCheckTriage } from "./smtp-sender-check-triage";
-import { prepareEmailInsert } from "./email-persistence-json";
-import { mailDatabaseFailureMetadata } from "./mail-sync-diagnostics";
-import { createHash } from "crypto";
+import { MAX_INBOUND_ATTACHMENTS } from "@/lib/email-attachments";
 import { buildEmailCardPreview } from "@/lib/email-card-preview";
-import { MAX_INBOUND_ATTACHMENTS, decodeMimeAttachmentHeaderFilename, isDegradedAttachmentFilename, resolveAttachmentFilename } from "@/lib/email-attachments";
-import type { EmailAttachmentSummary, InboundEmailEvent } from "@/lib/types";
+import type { InboundEmailEvent } from "@/lib/types";
+import { parseGmailForwardingConfirmation } from "./email-forwarding";
+import { prepareEmailInsert } from "./email-persistence-json";
 import { extractEmailAddress } from "./email-routing";
-import { createSupabaseAdmin } from "./supabase-admin";
+import { searchImportInsertFields, type SearchImport } from "./email-search-import";
+import { displayNameFromAddress, normalizeAddress } from "./email-service-types";
 import { fallbackEmailTriageV2 } from "./email-triage-classification";
 import { deterministicAutoCategoryLabelIds } from "./email-triage-label-policy";
-import { ensureDefaultEmailLabels, getEmailLabelIdsForSlugs, hydrateEmailLabelsForMessages, listEmailLabels } from "./email-triage-label-store";
-import { settleEmailTriage, triageInsertFields, writeEmailTriage } from "./email-triage-settlement";
-import { isOwnSentCrossAccountCopy } from "./email-triage-message";
-import type { EmailMessageTriageRow } from "./email-triage-types";
-import { displayNameFromAddress, normalizeAddress, normalizeEmailContentId } from "./email-service-types";
-import type { EmailAttachmentRow, EmailMessageRow } from "./email-service-types";
-import { findRouteByKey, getFirstConfiguredConnector } from "./email-connectors";
-import { parseGmailForwardingConfirmation } from "./email-forwarding";
+import { triageInsertFields } from "./email-triage-settlement";
+import type { EmailTriageClassification } from "./email-triage-types";
+import {
+  openSupabaseInboundAdmissionStore,
+  type AdmissionMailbox,
+  type AdmissionRoute,
+  type InboundAdmissionStore,
+  type ParticipantRow,
+  type StoredInboundMessage,
+} from "./inbound-admission-store";
+import { recordInboundAttachments, sanitizedAttachmentSummaries } from "./inbound-attachments";
+import { mailDatabaseFailureMetadata } from "./mail-sync-diagnostics";
+import type { ProviderPlacement } from "./provider-placement";
+import { smtpSenderCheckTriage } from "./smtp-sender-check-triage";
 import { isSupportVerificationForward } from "./support-verification-mail";
-import { persistEmailCalendarInvites } from "./email-calendar-invites";
-import { routeMutedConversationArrival } from "./email-mute";
-import { finishSearchImport, searchImportInsertFields, type SearchImport } from "./email-search-import";
-import { attachmentAlreadyRecorded } from "./email-attachment-identity";
-const ATTACHMENT_WORK_BUDGET_MS = 10_000;
-const NO_STORED_CONTENT = { storagePath: null, contentSha256: null };
-type RouteInboundEmailOptions = {
-  sentReceipt?: string;
+
+/** A message fetched from a known mailbox, as its provider edge describes it. */
+export type InboundMessage = Omit<InboundEmailEvent, "userId" | "provider" | "verificationMatched"> & {
+  /** Where the provider had already filed it, computed at the provider edge (see provider-placement.ts). */
+  providerPlacement?: ProviderPlacement;
+};
+export type InboundAdmissionOptions = {
+  /** The mailbox a sync holds a lease on; the message is attributed to it. */
+  account?: AdmissionMailbox;
+  /** The pre-account Gmail connector importing for its owner. */
   legacyGmailConnector?: { id: string; userId: string };
-  onTriageJobEnqueued?: (job: { userId: string; messageId: string }) => void | Promise<void>;
   attachmentBytesById?: Map<string, Buffer>;
-  account?: { id: string; userId: string; provider: import("@/lib/email-accounts").MailProvider; generation: number; leaseId: string };
   /** Older mail fetched by a whole-mailbox search: stored in its provider mailbox state, never triaged. */
   searchImport?: SearchImport;
 };
+type Admitted = {
+  routed: true;
+  duplicate: boolean;
+  excluded?: undefined;
+  searchImport?: true;
+  providerConfirmation?: true;
+  verificationMatched?: true;
+  muted?: true;
+  triageRuleMatched?: true;
+  triageRuleId?: string;
+  organizationRuleMatched?: true;
+  organizationRuleIds?: string[];
+};
+export type InboundAdmissionOutcome = { routed: false; excluded?: "support_verification"; duplicate?: undefined } | Admitted;
+
+/** What every stage of one admission works on. */
+type Admission = {
+  store: InboundAdmissionStore;
+  userId: string;
+  message: InboundMessage;
+  direction: "incoming" | "outgoing";
+  attachments: InboundMessage["attachments"];
+  options: InboundAdmissionOptions;
+};
+type Classification = {
+  triage: EmailTriageClassification;
+  senderCheck: boolean;
+  ownSentCrossAccountCopy: boolean;
+  placement: ProviderPlacement | undefined;
+};
+
+/**
+ * Inbound admission: the one way a message fetched from a known mailbox enters Albarque.
+ * It checks the mailbox (route, owner, lease) and admits a duplicate by recording its parts
+ * again. Otherwise it confirms forwarding, attributes the message to an account, classifies its
+ * arrival, stores it (a lost insert race is admitted as a duplicate), and records participants,
+ * attachments and invites. Unless it is a search import or a sender check, it then applies
+ * categories and settles the message. Every read and write goes through the store, which is
+ * Supabase unless a test opens another.
+ */
 export async function routeInboundEmail(
-  event: Omit<InboundEmailEvent, "userId" | "provider" | "verificationMatched">,
-  options: RouteInboundEmailOptions = {}
-) {
-  if (event.direction !== "outgoing" && isSupportVerificationForward(event)) {
-    return { routed: false as const, excluded: "support_verification" as const };
+  message: InboundMessage,
+  options: InboundAdmissionOptions = {},
+  openStore: () => InboundAdmissionStore = openSupabaseInboundAdmissionStore,
+): Promise<InboundAdmissionOutcome> {
+  if (message.direction !== "outgoing" && isSupportVerificationForward(message)) {
+    return { routed: false, excluded: "support_verification" };
   }
-  const attachments = event.attachments.slice(0, MAX_INBOUND_ATTACHMENTS);
-  const supabase = createSupabaseAdmin();
-  const route = await findRouteByKey(event.routeKey);
+  const attachments = message.attachments.slice(0, MAX_INBOUND_ATTACHMENTS);
+  const store = openStore();
+  const route = await store.findRoute(message.routeKey);
+  if (!route) return { routed: false };
+  await checkMailbox(store, route.user_id, options);
 
-  if (!route) {
-    return { routed: false as const };
+  const admission: Admission = { store, userId: route.user_id, message, direction: message.direction ?? "incoming", attachments, options };
+  const duplicate = await store.findStoredMessage(route.user_id, message.resendEmailId);
+  if (duplicate) return admitDuplicate(admission, duplicate);
+
+  const verificationMatched = await confirmForwarding(store, route, message);
+  const { provider, accountId } = await attributeAccount(store, route.user_id, options);
+  const classification = await classifyArrival(admission, verificationMatched);
+  const row = newMessageRow(admission, { provider, accountId, verificationMatched, classification });
+  const stored = await storeMessage(admission, row, accountId);
+  if ("outcome" in stored) return stored.outcome;
+
+  await recordParticipants(admission, stored.message.id);
+  await recordAttachmentsAndInvites(admission, stored.message.id, accountId);
+  // Older mail fetched by search skips sent-mail learning, rules, triage, work extraction, Updates and Today.
+  if (options.searchImport) {
+    await store.finishSearchImport(route.user_id, stored.message.id);
+    return { routed: true, duplicate: false, searchImport: true };
   }
+  // A delivery check stays reviewable and is not a sent-mail writing sample or a conversation obligation.
+  if (classification.senderCheck) return { routed: true, duplicate: false };
+  return settleArrival(admission, stored.message, classification, verificationMatched);
+}
 
+/** The route's owner must own the mailbox, and a sync must still hold its lease. */
+async function checkMailbox(store: InboundAdmissionStore, ownerId: string, options: InboundAdmissionOptions) {
   if (options.account) {
-    if (options.account.userId !== route.user_id) throw new Error("Mailbox owner mismatch.");
-    const { data, error } = await supabase.from("email_accounts").select("id").eq("id",options.account.id).eq("user_id",route.user_id).eq("status","connected").eq("enabled",true).eq("generation",options.account.generation).eq("lease_id",options.account.leaseId).gt("lease_until",new Date().toISOString()).maybeSingle();
-    if(error || !data) throw new Error("Mailbox lease expired.");
+    if (options.account.userId !== ownerId) throw new Error("Mailbox owner mismatch.");
+    if (!await store.holdsMailboxLease(options.account, ownerId)) throw new Error("Mailbox lease expired.");
   }
-  if (options.legacyGmailConnector && options.legacyGmailConnector.userId !== route.user_id) {
+  if (options.legacyGmailConnector && options.legacyGmailConnector.userId !== ownerId) {
     throw new Error("Mailbox owner mismatch.");
   }
-  const svixOrEmailId = event.resendEmailId;
-  const direction = event.direction ?? "incoming";
-  const duplicate = await supabase
-    .from("email_messages")
-    .select("id,account_id,direction,classifier_source,triage_decision_evidence,triage_reason")
-    .eq("user_id", route.user_id)
-    .eq("resend_email_id", event.resendEmailId)
-    .maybeSingle();
+}
 
-  if (duplicate.data) {
-    if (duplicate.data.direction !== direction) throw new Error("Message direction mismatch.");
-    if(options.account) {
-      if(duplicate.data.account_id && duplicate.data.account_id !== options.account.id) throw new Error("Message belongs to another mailbox.");
-      if(!duplicate.data.account_id) {const {error}=await supabase.from("email_messages").update({account_id:options.account.id}).eq("user_id",route.user_id).eq("id",duplicate.data.id).is("account_id",null);if(error)throw new Error("Unable to associate imported message.");}
+/** A message stored before: claim it for this mailbox if unattributed, and record its parts again. */
+async function admitDuplicate(
+  admission: Admission,
+  duplicate: { id: string; account_id?: string | null; direction?: string | null },
+): Promise<InboundAdmissionOutcome> {
+  const { store, userId, message, options } = admission;
+  if (duplicate.direction !== admission.direction) throw new Error("Message direction mismatch.");
+  if (options.account) {
+    if (duplicate.account_id && duplicate.account_id !== options.account.id) throw new Error("Message belongs to another mailbox.");
+    if (!duplicate.account_id && !await store.attachToMailbox(userId, duplicate.id, options.account.id)) {
+      throw new Error("Unable to associate imported message.");
     }
-    await persistEmailAttachmentRows(route.user_id, duplicate.data.id, attachments, supabase, options.attachmentBytesById);
-    await persistEmailCalendarInvites({ db: supabase, userId: route.user_id, messageId: duplicate.data.id, accountId: duplicate.data.account_id ?? options.account?.id, attachments, bytesById: options.attachmentBytesById });
-    // Gmail supplies the real transport headers for our confirmed sent snapshot.
-    if (event.direction === "outgoing") await supabase.from("email_messages").update({ message_id: event.messageId, ...(event.gmailMessageId ? {gmail_message_id:event.gmailMessageId} : {}), gmail_thread_id: event.gmailThreadId ?? null, references_header: event.references, in_reply_to: event.inReplyTo ?? null }).eq("user_id", route.user_id).eq("id", duplicate.data.id).like("message_id", "<albarque-review-%");
-    if (duplicate.data.triage_reason === smtpSenderCheckPendingReason || options.searchImport) return { routed: true as const, duplicate: true as const };
-
-
-    return { routed: true as const, duplicate: true as const };
   }
-
-  const verificationMatched = Boolean(route.verification_token && bodyContains(event, route.verification_token));
-
-  if (verificationMatched && !route.forwarding_verified) {
-    await supabase
-      .from("email_routes")
-      .update({
-        forwarding_verified: true,
-        verified_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      })
-      .eq("user_id", route.user_id);
+  await recordAttachmentsAndInvites(admission, duplicate.id, duplicate.account_id ?? options.account?.id);
+  // Gmail supplies the real transport headers for our confirmed sent snapshot.
+  if (message.direction === "outgoing") {
+    await store.fillSentSnapshotHeaders(userId, duplicate.id, {
+      message_id: message.messageId,
+      ...(message.gmailMessageId ? { gmail_message_id: message.gmailMessageId } : {}),
+      gmail_thread_id: message.gmailThreadId ?? null,
+      references_header: message.references,
+      in_reply_to: message.inReplyTo ?? null,
+    });
   }
+  return { routed: true, duplicate: true };
+}
 
+/** Whether the message carries the route's verification token; the first one verifies forwarding. */
+async function confirmForwarding(store: InboundAdmissionStore, route: AdmissionRoute, message: InboundMessage) {
+  const verificationMatched = Boolean(route.verification_token && bodyContains(message, route.verification_token));
+  if (verificationMatched && !route.forwarding_verified) await store.markForwardingVerified(route.user_id);
+  return verificationMatched;
+}
+
+/**
+ * The provider and account the message is stored under. A sync names its mailbox. With
+ * multi-account mail on, a legacy import goes to the account made from its connector.
+ */
+async function attributeAccount(store: InboundAdmissionStore, userId: string, options: InboundAdmissionOptions) {
   const connector = options.account || options.legacyGmailConnector
     ? null
-    : await getFirstConfiguredConnector(route.user_id);
+    : await store.firstConfiguredConnector(userId);
   const provider = options.account?.provider ?? (options.legacyGmailConnector ? "gmail" : connector?.provider ?? null);
-  let attributedAccountId = options.account?.id;
+  let accountId = options.account?.id;
   if (!options.account && process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL === "true") {
-    const accounts = supabase.from("email_accounts")
-      .select("id,enabled")
-      .eq("user_id", route.user_id)
-      .eq("provider", provider);
-    const legacy = await (options.legacyGmailConnector
-      ? accounts.eq("legacy_connector_id", options.legacyGmailConnector.id)
-      : accounts.not("legacy_connector_id", "is", null)).maybeSingle();
-    if (legacy.error) throw new Error("Could not resolve the legacy mailbox account.");
-    if (legacy.data?.enabled === false) throw new Error("Email account is paused.");
-    if (legacy.data) attributedAccountId = legacy.data.id;
+    const legacy = await store.findLegacyAccount(userId, provider, options.legacyGmailConnector ? options.legacyGmailConnector.id : null);
+    if (legacy.failed) throw new Error("Could not resolve the legacy mailbox account.");
+    if (legacy.account?.enabled === false) throw new Error("Email account is paused.");
+    if (legacy.account) accountId = legacy.account.id;
   }
+  return { provider, accountId };
+}
 
+/** The first placement: a sender check, a copy of the user's own sent mail, provider Trash or Spam, or the fallback. */
+async function classifyArrival({ store, userId, message }: Admission, verificationMatched: boolean): Promise<Classification> {
   const senderCheck = !verificationMatched && process.env.ALBARQUE_INDEPENDENT_SMTP === "true" &&
-    await isSmtpSenderCheck(route.user_id, {
-      sender: event.from, subject: event.subject, textBody: event.text, htmlBody: event.html, recipients: event.to,
-      direction: event.direction, gmailLabels: event.gmailLabels,
-    }, supabase);
-  const fallback = fallbackEmailTriageV2(event, {
+    await store.isSenderCheck(userId, {
+      sender: message.from, subject: message.subject, textBody: message.text, htmlBody: message.html, recipients: message.to,
+      direction: message.direction, gmailLabels: message.gmailLabels,
+    });
+  const fallback = fallbackEmailTriageV2(message, {
     verificationMatched,
     providerConfirmation: false,
   });
-  const providerTrash = event.gmailLabels?.includes("TRASH");
-  const providerPlacement = !verificationMatched &&
-    (providerTrash || event.gmailLabels?.includes("SPAM"));
-  const ownSentCrossAccountCopy = event.direction !== "outgoing" && !verificationMatched && !providerPlacement &&
-    await isOwnSentCrossAccountCopy(route.user_id, {
-      sender: event.from,
-      normalized_from_email: event.normalizedFromEmail ?? extractEmailAddress(event.from).toLowerCase(),
-      recipients: event.to,
-      cc: event.cc,
-    }, supabase);
+  // The verification token wins over where the provider filed the message.
+  const placement = verificationMatched ? undefined : message.providerPlacement;
+  const ownSentCrossAccountCopy = message.direction !== "outgoing" && !verificationMatched && !placement &&
+    await store.isOwnSentCrossAccountCopy(userId, {
+      sender: message.from,
+      normalized_from_email: normalizedFromEmail(message),
+      recipients: message.to,
+      cc: message.cc,
+    });
 
   const triage = senderCheck ? smtpSenderCheckTriage : ownSentCrossAccountCopy ? {
     ...fallback, queue: "fyi" as const, priority: "low" as const,
     disposition: "inbox" as const, flags: [], labelSlugs: [], dueAt: undefined,
     confidence: undefined, reason: "Copy of an email sent from another of your connected accounts.",
-    source: "system" as const, summary: event.subject, suggestedAction: "No action needed; sent from another connected account.",
-
-  } : providerPlacement && providerTrash ? {
+    source: "system" as const, summary: message.subject, suggestedAction: "No action needed; sent from another connected account.",
+  } : placement === "trash" ? {
+    // Only Gmail reports Trash placement today, so the stored reason and source name it.
     ...fallback, disposition: "trash" as const, queue: "fyi" as const, priority: "low" as const,
     reason: "Gmail moved this message to Trash.", source: "gmail_label" as const,
-    flags: [], labelSlugs: [], dueAt: undefined, summary: event.subject, suggestedAction: "",
-  } : fallback;
+    flags: [], labelSlugs: [], dueAt: undefined, summary: message.subject, suggestedAction: "",
+  } : placement === "spam" ? { ...fallback, disposition: "spam" as const } : fallback;
+  return { triage, senderCheck, ownSentCrossAccountCopy, placement };
+}
 
+function newMessageRow(
+  { userId, message, direction, attachments, options }: Admission,
+  { provider, accountId, verificationMatched, classification }: {
+    provider: string | null;
+    accountId: string | undefined;
+    verificationMatched: boolean;
+    classification: Classification;
+  },
+) {
+  const { triage } = classification;
   const now = new Date().toISOString();
   const card = buildEmailCardPreview({
-    subject: event.subject,
-    textBody: event.text,
-    htmlBody: event.html
+    subject: message.subject,
+    textBody: message.text,
+    htmlBody: message.html
   });
-  const { payload: messageInsert, repairedFields } = prepareEmailInsert({
-      user_id: route.user_id,
-      route_key: event.routeKey,
-      resend_email_id: svixOrEmailId,
-      provider,
-      ...(attributedAccountId ? {account_id:attributedAccountId} : {}),
-      sender: event.from,
-      recipients: event.to,
-      cc: event.cc,
-      bcc: event.bcc,
-      subject: event.subject,
-      text_body: event.text,
-      html_body: event.html,
-      message_id: event.messageId,
-      references_header: event.references,
-      ...(process.env.ALBARQUE_INDEPENDENT_SMTP === "true" && attributedAccountId && event.originalRecipientHints?.length
-        ? {original_recipient_hints: event.originalRecipientHints} : {}),
-      in_reply_to: event.inReplyTo,
-      attachment_summaries: sanitizedAttachmentSummaries(attachments),
-      verification_matched: verificationMatched,
-      normalized_from_email: event.normalizedFromEmail ?? extractEmailAddress(event.from).toLowerCase(),
-      return_path: event.returnPath ?? null,
-      dkim_domain: event.dkimDomain ?? null,
-      spf_result: event.spfResult ?? null,
-      dmarc_result: event.dmarcResult ?? null,
-      list_id: event.listId ?? null,
-      list_unsubscribe: event.listUnsubscribe ?? null,
-      ...(event.mailingListMetadata ? {mailing_list_metadata:event.mailingListMetadata} : {}),
-      bulk_indicators: event.bulkIndicators ?? [],
-      forwarding_source: event.forwardingSource ?? "unknown",
-      gmail_labels: event.gmailLabels ?? [],
-      gmail_thread_id: event.gmailThreadId ?? null,
-      gmail_message_id: event.gmailMessageId ?? null,
-      direction,
-      classifier_source: ownSentCrossAccountCopy ? "policy_guard" : triage.source,
-      matched_rule_id: null,
-      llm_called: false,
-      triage_decision_evidence: { source: triage.source, skippedLlm: true },
-      ...triageInsertFields(triage, now),
-      card_preview: card.preview,
-      card_content_flags: card.flags,
-      card_updated_at: now,
-      received_at: event.receivedAt,
-      // Mail already read in the provider arrives read. The receive time stands in for the
-      // unknown read time so imports do not look like reads that happened today.
-      ...(event.providerRead ? { opened_at: event.receivedAt } : {}),
-      ...(options.searchImport ? searchImportInsertFields(event, options.searchImport, now) : {})
+  const { payload, repairedFields } = prepareEmailInsert({
+    user_id: userId,
+    route_key: message.routeKey,
+    resend_email_id: message.resendEmailId,
+    provider,
+    ...(accountId ? { account_id: accountId } : {}),
+    sender: message.from,
+    recipients: message.to,
+    cc: message.cc,
+    bcc: message.bcc,
+    subject: message.subject,
+    text_body: message.text,
+    html_body: message.html,
+    message_id: message.messageId,
+    references_header: message.references,
+    ...(process.env.ALBARQUE_INDEPENDENT_SMTP === "true" && accountId && message.originalRecipientHints?.length
+      ? { original_recipient_hints: message.originalRecipientHints } : {}),
+    in_reply_to: message.inReplyTo,
+    attachment_summaries: sanitizedAttachmentSummaries(attachments),
+    verification_matched: verificationMatched,
+    normalized_from_email: normalizedFromEmail(message),
+    return_path: message.returnPath ?? null,
+    dkim_domain: message.dkimDomain ?? null,
+    spf_result: message.spfResult ?? null,
+    dmarc_result: message.dmarcResult ?? null,
+    list_id: message.listId ?? null,
+    list_unsubscribe: message.listUnsubscribe ?? null,
+    ...(message.mailingListMetadata ? { mailing_list_metadata: message.mailingListMetadata } : {}),
+    bulk_indicators: message.bulkIndicators ?? [],
+    forwarding_source: message.forwardingSource ?? "unknown",
+    gmail_labels: message.gmailLabels ?? [],
+    gmail_thread_id: message.gmailThreadId ?? null,
+    gmail_message_id: message.gmailMessageId ?? null,
+    direction,
+    classifier_source: classification.ownSentCrossAccountCopy ? "policy_guard" : triage.source,
+    matched_rule_id: null,
+    llm_called: false,
+    triage_decision_evidence: { source: triage.source, skippedLlm: true },
+    ...triageInsertFields(triage, now),
+    card_preview: card.preview,
+    card_content_flags: card.flags,
+    card_updated_at: now,
+    received_at: message.receivedAt,
+    // Mail already read in the provider arrives read. The receive time stands in for the
+    // unknown read time so imports do not look like reads that happened today.
+    ...(message.providerRead ? { opened_at: message.receivedAt } : {}),
+    ...(options.searchImport ? searchImportInsertFields(message, options.searchImport, now) : {})
   });
   if (card.unicodeBoundaryAdjusted || repairedFields.length) {
     console.warn("[mail-import] repaired unicode", {
@@ -208,403 +287,161 @@ export async function routeInboundEmail(
       metadataRepaired: repairedFields.some(field => !["text_body", "html_body", "card_preview"].includes(field)),
     });
   }
-  const { data: message, error: messageError } = await supabase
-    .from("email_messages")
-    .insert(messageInsert)
-    .select("*")
-    .single();
+  return payload;
+}
 
-  if (messageError) {
-    if (messageError.code === "23505" && messageError.message.includes("email_messages_user_id_resend_email_id_key")) {
-      const recovered = await supabase
-        .from("email_messages")
-        .select("id,direction,classifier_source,triage_decision_evidence")
-        .eq("user_id", route.user_id)
-        .eq("resend_email_id", event.resendEmailId)
-        .maybeSingle();
-      if (recovered.data) {
-        if (recovered.data.direction !== direction) throw new Error("Message direction mismatch.");
-        await persistEmailAttachmentRows(route.user_id, recovered.data.id, attachments, supabase, options.attachmentBytesById);
-        await persistEmailCalendarInvites({ db: supabase, userId: route.user_id, messageId: recovered.data.id, accountId: attributedAccountId, attachments, bytesById: options.attachmentBytesById });
-
-        return { routed: true as const, duplicate: true as const };
-      }
-    }
-    if (options.legacyGmailConnector && event.gmailMessageId &&
-        messageError.code === "23505" && messageError.message.includes("email_messages_gmail_message_idx")) {
-      // Native sync may already have stored this Gmail ID under a different
-      // import key. The index is owner-wide, so leave that mailbox's copy intact.
-      const stored = await supabase.from("email_messages")
-        .select("id")
-        .eq("user_id", route.user_id)
-        .eq("gmail_message_id", event.gmailMessageId)
-        .maybeSingle();
-      if (!stored.error && stored.data) return { routed: true as const, duplicate: true as const };
-    }
-    console.error("[mail-import-store] failed", { ...mailDatabaseFailureMetadata(messageError) });
-    throw new Error(messageError.message);
-  }
-
-  await persistEmailMessageParticipants(route.user_id, message.id, event, supabase);
-  await persistEmailAttachmentRows(route.user_id, message.id, attachments, supabase, options.attachmentBytesById);
-  await persistEmailCalendarInvites({ db: supabase, userId: route.user_id, messageId: message.id, accountId: attributedAccountId, attachments, bytesById: options.attachmentBytesById });
-  // Older mail fetched by search skips sent-mail learning, rules, triage, work extraction, Updates and Today.
-  if (options.searchImport) {
-    await finishSearchImport(route.user_id, message.id, supabase);
-    return { routed: true as const, duplicate: false as const, searchImport: true as const };
-  }
-  // A delivery check stays reviewable and is not a sent-mail writing sample or a conversation obligation.
-  if (senderCheck) return { routed: true as const, duplicate: false as const };
-
-  await applyDeterministicInboundCategoryMatches(route.user_id, message as EmailMessageTriageRow, supabase);
-
-  const providerConfirmation = parseGmailForwardingConfirmation(message as EmailMessageRow);
-  if (providerConfirmation) {
-    const setupTriage = fallbackEmailTriageV2(event, {
-      verificationMatched: false,
-      providerConfirmation: true
-    });
-    await writeEmailTriage(route.user_id, message.id, {
-      queue: setupTriage.queue, priority: setupTriage.priority, disposition: setupTriage.disposition,
-      flags: setupTriage.flags, dueAt: setupTriage.dueAt ?? null, confidence: setupTriage.confidence ?? null,
-      reason: setupTriage.reason,
-    }, setupTriage.source === "agent" || setupTriage.source === "fallback" ? setupTriage.source : "system", supabase, {
-      summary: setupTriage.summary, suggestedAction: setupTriage.suggestedAction, systemReason: setupTriage.systemReason ?? null,
-    });
-    return { routed: true as const, duplicate: false as const, providerConfirmation: true as const };
-  }
-
-  if (triage.labelSlugs.length > 0) {
-    try {
-      await ensureDefaultEmailLabels(route.user_id, supabase);
-      const labelIds = await getEmailLabelIdsForSlugs(route.user_id, triage.labelSlugs, supabase);
-      if (labelIds.length > 0) {
-        await supabase.from("email_message_labels").insert(labelIds.map((labelId) => ({
-          user_id: route.user_id,
-          message_id: message.id,
-          label_id: labelId,
-          source: triage.source,
-          confidence: triage.confidence ?? null,
-          reason: triage.reason
-        })));
-      }
-    } catch (error) {
-      console.error("[email-service] fallback label assignment failed:", error);
+/** Inserts the message. Losing a race to another writer of the same message admits it as a duplicate. */
+async function storeMessage(
+  admission: Admission,
+  row: Record<string, unknown>,
+  accountId: string | undefined,
+): Promise<{ message: StoredInboundMessage } | { outcome: InboundAdmissionOutcome }> {
+  const { store, userId, message, options } = admission;
+  const inserted = await store.insertMessage(row);
+  if (!inserted.failure) return { message: inserted.message };
+  const failure = inserted.failure;
+  if (failure.code === "23505" && failure.message.includes("email_messages_user_id_resend_email_id_key")) {
+    const raced = await store.findRacedMessage(userId, message.resendEmailId);
+    if (raced) {
+      if (raced.direction !== admission.direction) throw new Error("Message direction mismatch.");
+      await recordAttachmentsAndInvites(admission, raced.id, accountId);
+      return { outcome: { routed: true, duplicate: true } };
     }
   }
+  if (options.legacyGmailConnector && message.gmailMessageId &&
+      failure.code === "23505" && failure.message.includes("email_messages_gmail_message_idx")) {
+    // Native sync may already have stored this Gmail ID under a different
+    // import key. The index is owner-wide, so leave that mailbox's copy intact.
+    if (await store.hasGmailMessage(userId, message.gmailMessageId)) return { outcome: { routed: true, duplicate: true } };
+  }
+  console.error("[mail-import-store] failed", { ...mailDatabaseFailureMetadata(failure) });
+  throw new Error(failure.message);
+}
+
+async function recordParticipants({ store, userId, message }: Admission, messageId: string) {
+  const rows = [
+    ...participantRows(userId, messageId, "from", [message.from]),
+    ...participantRows(userId, messageId, "to", message.to),
+    ...participantRows(userId, messageId, "cc", message.cc),
+    ...participantRows(userId, messageId, "bcc", message.bcc)
+  ];
+  if (rows.length === 0) return;
+  const failure = await store.upsertParticipants(rows);
+  if (failure) {
+    console.error("[email-service] email participant persistence failed:", failure.message);
+  }
+}
+
+async function recordAttachmentsAndInvites(
+  { store, userId, attachments, options }: Admission,
+  messageId: string,
+  accountId: string | null | undefined,
+) {
+  await recordInboundAttachments(store.attachments, userId, messageId, attachments, options.attachmentBytesById);
+  await store.recordCalendarInvites({ userId, messageId, accountId, attachments, bytesById: options.attachmentBytesById });
+}
+
+/** After storing: categories, then the first exit that applies, else rules and triage settlement. */
+async function settleArrival(
+  admission: Admission,
+  message: StoredInboundMessage,
+  { triage, placement }: Classification,
+  verificationMatched: boolean,
+): Promise<InboundAdmissionOutcome> {
+  const { store, userId } = admission;
+  await applyCategoryLabels(admission, message);
+
+  if (parseGmailForwardingConfirmation(message)) {
+    await recordForwardingSetup(admission, message.id);
+    return { routed: true, duplicate: false, providerConfirmation: true };
+  }
+
+  await applyClassifierLabels(admission, message.id, triage);
 
   if (verificationMatched) {
-    return { routed: true as const, duplicate: false as const, verificationMatched: true as const };
+    return { routed: true, duplicate: false, verificationMatched: true };
   }
-  if (providerPlacement) return { routed: true as const, duplicate: false as const };
+  // Mail the provider already filed in Trash or Spam stays where it was put.
+  if (placement) return { routed: true, duplicate: false };
 
   // A muted conversation keeps later mail out of the Inbox: it is stored archived and skips
   // rules, triage, work extraction and Updates. Being newly added to To unmutes it instead.
-  if (await routeMutedConversationArrival(route.user_id, message as EmailMessageRow, supabase) === "muted") {
-    return { routed: true as const, duplicate: false as const, muted: true as const };
+  if (await store.routeMutedArrival(userId, message) === "muted") {
+    return { routed: true, duplicate: false, muted: true };
   }
 
-
-  const settlement = await settleEmailTriage({ userId: route.user_id, messageId: message.id, db: supabase });
+  const settlement = await store.settleTriage(userId, message.id);
   const matchedRuleId = settlement?.personalRule?.ruleId;
   const ruleOutcome = matchedRuleId ? { triageRuleMatched: true as const, triageRuleId: matchedRuleId } : {};
 
-  if (settlement?.settledBy === "rules") {
-    return settlement.organizationRule
-      ? { routed: true as const, duplicate: false as const, organizationRuleMatched: true as const, organizationRuleIds: settlement.organizationRule.ruleIds }
-      : { routed: true as const, duplicate: false as const, ...ruleOutcome };
+  if (settlement?.settledBy === "rules" && settlement.organizationRule) {
+    return { routed: true, duplicate: false, organizationRuleMatched: true, organizationRuleIds: settlement.organizationRule.ruleIds };
   }
-
-  return { routed: true as const, duplicate: false as const, ...ruleOutcome };
+  return { routed: true, duplicate: false, ...ruleOutcome };
 }
-async function applyDeterministicInboundCategoryMatches(
-  userId: string,
-  message: EmailMessageTriageRow,
-  supabase: ReturnType<typeof createSupabaseAdmin>
-) {
+
+async function applyCategoryLabels({ store, userId }: Admission, message: StoredInboundMessage) {
   try {
-    const labels = await listEmailLabels(userId, { status: "active" }, supabase);
-    const currentAssignments = (await hydrateEmailLabelsForMessages(userId, [message.id], supabase)).get(message.id) ?? [];
+    const labels = await store.activeLabels(userId);
+    const currentAssignments = await store.labelAssignments(userId, message.id);
     const labelIds = deterministicAutoCategoryLabelIds(labels, currentAssignments, message);
     if (labelIds.length === 0) return;
-    const { error } = await supabase.from("email_message_labels").upsert(
-      labelIds.map((labelId) => ({
-        user_id: userId,
-        message_id: message.id,
-        label_id: labelId,
-        source: "system",
-        confidence: 1,
-        reason: "Matched active automatic category by visible sender domain."
-      })),
-      { onConflict: "message_id,label_id", ignoreDuplicates: true }
-    );
-    if (error) throw new Error(error.message);
+    const failure = await store.addCategoryLabels(labelIds.map((labelId) => ({
+      user_id: userId,
+      message_id: message.id,
+      label_id: labelId,
+      source: "system",
+      confidence: 1,
+      reason: "Matched active automatic category by visible sender domain."
+    })));
+    if (failure) throw new Error(failure.message);
   } catch (error) {
     console.error("[email-service] deterministic inbound category assignment failed:", error);
   }
 }
-async function persistEmailMessageParticipants(
-  userId: string,
-  messageId: string,
-  event: Pick<InboundEmailEvent, "from" | "to" | "cc" | "bcc">,
-  db: ReturnType<typeof createSupabaseAdmin>
-) {
-  const rows = [
-    ...emailParticipantRows(userId, messageId, "from", [event.from]),
-    ...emailParticipantRows(userId, messageId, "to", event.to),
-    ...emailParticipantRows(userId, messageId, "cc", event.cc),
-    ...emailParticipantRows(userId, messageId, "bcc", event.bcc)
-  ];
-  if (rows.length === 0) return;
-  const { error } = await db
-    .from("email_message_participants")
-    .upsert(rows, { onConflict: "user_id,message_id,role,email_normalized" });
-  if (error) {
-    console.error("[email-service] email participant persistence failed:", error.message);
-  }
+
+/** A provider's forwarding confirmation is mail setup, not mail to sort. */
+async function recordForwardingSetup({ store, userId, message }: Admission, messageId: string) {
+  const setupTriage = fallbackEmailTriageV2(message, {
+    verificationMatched: false,
+    providerConfirmation: true
+  });
+  await store.writeTriage(userId, messageId, {
+    queue: setupTriage.queue, priority: setupTriage.priority, disposition: setupTriage.disposition,
+    flags: setupTriage.flags, dueAt: setupTriage.dueAt ?? null, confidence: setupTriage.confidence ?? null,
+    reason: setupTriage.reason,
+  }, setupTriage.source === "agent" || setupTriage.source === "fallback" ? setupTriage.source : "system", {
+    summary: setupTriage.summary, suggestedAction: setupTriage.suggestedAction, systemReason: setupTriage.systemReason ?? null,
+  });
 }
-async function persistEmailAttachmentRows(
-  userId: string,
-  messageId: string,
-  attachments: EmailAttachmentSummary[],
-  db: ReturnType<typeof createSupabaseAdmin>,
-  bytesByAttachmentId?: Map<string, Buffer>
-) {
-  if (!Array.isArray(attachments) || attachments.length === 0) return;
-  const deadline = Date.now() + ATTACHMENT_WORK_BUDGET_MS;
-  const signal = AbortSignal.timeout(ATTACHMENT_WORK_BUDGET_MS);
-  const expired = () => signal.aborted || Date.now() >= deadline;
-  const { data: existingData } = await db
-    .from("email_attachments")
-    .select("id, filename, content_id, content_sha256, provider_attachment_id, storage_path")
-    .eq("user_id", userId)
-    .eq("message_id", messageId);
-  const existingRows = (existingData ?? []) as Array<Pick<EmailAttachmentRow, "id" | "filename" | "content_id" | "content_sha256" | "provider_attachment_id" | "storage_path">>;
 
-  // Seed only from stored rows for this owner and message. Cache failed attempts
-  // as well, so repeated parts cannot multiply writes during a storage failure.
-  const storedPathsByHash = new Map<string, string | null>();
-  for (const row of existingRows) {
-    if (row.content_sha256 && row.storage_path) storedPathsByHash.set(row.content_sha256, row.storage_path);
-  }
-  let storage: ReturnType<typeof createSupabaseAdmin>["storage"] | undefined;
-  const rows = [];
-  // Past the time budget, still record each attachment without its content so
-  // the message never silently loses attachments; a later resync can fill them in.
-  let withoutContent = 0;
-  for (const attachment of attachments) {
-    const overBudget = expired();
-    let filename = resolveAttachmentFilename(
-      attachment.filename,
-      decodeMimeAttachmentHeaderFilename(attachment.disposition, ["filename", "name"]),
-    );
-    const contentType = attachment.contentType || "application/octet-stream";
-    const bytes = attachment.id ? bytesByAttachmentId?.get(attachment.id) : undefined;
-    const storedContent = overBudget ? NO_STORED_CONTENT : await storeInboundAttachmentContent({
-      userId,
-      messageId,
-      contentType,
-      downloadUrl: attachment.downloadUrl,
-      bytes,
-      storedPathsByHash,
-      signal,
-      expired,
-      storage: () => storage ??= createSupabaseAdmin({ signal }).storage,
-    });
-    const contentId = normalizeEmailContentId(attachment.contentId) ?? null;
-    const providerAttachmentId = attachment.id ?? null;
-
-    const matchingExisting = existingRows.filter(
-      (existing) =>
-        (storedContent.contentSha256 && existing.content_sha256 === storedContent.contentSha256) ||
-        (providerAttachmentId && existing.provider_attachment_id === providerAttachmentId),
-    );
-    // Already recorded; never replace a stored row with an empty one.
-    if (overBudget && attachmentAlreadyRecorded(existingRows, { providerAttachmentId, filename, contentId })) continue;
-    if (isDegradedAttachmentFilename(filename)) {
-      const cleanExisting = matchingExisting.find(
-        (existing) => !isDegradedAttachmentFilename(existing.filename),
-      );
-      if (cleanExisting) {
-        filename = cleanExisting.filename;
-      } else if (storedContent.contentSha256) {
-        const { data: sameHashRows } = await db
-          .from("email_attachments")
-          .select("filename,content_sha256")
-          .eq("user_id", userId)
-          .eq("content_sha256", storedContent.contentSha256)
-          .limit(10);
-        const cleanMatch = ((sameHashRows ?? []) as Array<{ filename?: string | null }>).find(
-          (row) => !isDegradedAttachmentFilename(row.filename),
-        );
-        if (cleanMatch?.filename) {
-          filename = cleanMatch.filename;
-        }
-      }
-    } else {
-      for (const existing of matchingExisting) {
-        const isStalePlaceholder = Boolean(storedContent.storagePath && !existing.storage_path);
-        if (!isStalePlaceholder && isDegradedAttachmentFilename(existing.filename)) {
-          await db
-            .from("email_attachments")
-            .update({ filename })
-            .eq("user_id", userId)
-            .eq("id", existing.id);
-          existing.filename = filename;
-        }
-      }
-    }
-
-    if (storedContent.storagePath) {
-      const stalePlaceholders = existingRows.filter(
-        (existing) =>
-          !existing.storage_path &&
-          ((providerAttachmentId && existing.provider_attachment_id === providerAttachmentId) ||
-           (existing.filename === filename && (existing.content_id ?? null) === contentId))
-      );
-      if (stalePlaceholders.length > 0) {
-        await db
-          .from("email_attachments")
-          .delete()
-          .eq("user_id", userId)
-          .in("id", stalePlaceholders.map((p) => p.id));
-      }
-    } else {
-      const hasStoredMatch = existingRows.some(
-        (existing) =>
-          Boolean(existing.storage_path) &&
-          existing.filename === filename &&
-          (existing.content_id ?? null) === contentId
-      );
-      if (hasStoredMatch) continue;
-
-      const hasExistingPlaceholder = existingRows.some(
-        (existing) =>
-          !existing.storage_path &&
-          ((providerAttachmentId && existing.provider_attachment_id === providerAttachmentId) ||
-           (existing.filename === filename && (existing.content_id ?? null) === contentId))
-      );
-      if (hasExistingPlaceholder) continue;
-    }
-
-    if (overBudget) withoutContent += 1;
-    rows.push({
-      user_id: userId,
-      message_id: messageId,
-      filename,
-      content_type: contentType,
-      size_bytes: typeof attachment.size === "number" ? attachment.size : null,
-      disposition: attachment.disposition ?? null,
-      content_id: contentId,
-      provider_attachment_id: providerAttachmentId,
-      storage_bucket: "email-attachments",
-      storage_path: storedContent.storagePath,
-      content_sha256: storedContent.contentSha256
-    });
-  }
-  if (withoutContent > 0) {
-    console.warn(
-      `[email-service] attachment time budget ran out; ${withoutContent} attachment(s) recorded without stored content`,
-    );
-  }
-  // Gmail can give a replayed byte stream a fresh attachment id. A verified
-  // content hash is therefore the primary identity whenever bytes are stored.
-  const fingerprintedRows = rows.filter((row) => row.content_sha256);
-  const identifiedRows = rows.filter((row) => !row.content_sha256 && row.provider_attachment_id);
-  const unidentifiedRows = rows.filter((row) => !row.content_sha256 && !row.provider_attachment_id);
-  const results = await Promise.all([
-    fingerprintedRows.length > 0
-      ? db.from("email_attachments").upsert(fingerprintedRows, {
-        onConflict: "user_id,message_id,content_sha256",
-        ignoreDuplicates: true
-      })
-      : Promise.resolve({ error: null }),
-    identifiedRows.length > 0
-      ? db.from("email_attachments").upsert(identifiedRows, { onConflict: "user_id,message_id,provider_attachment_id" })
-      : Promise.resolve({ error: null }),
-    unidentifiedRows.length > 0
-      ? db.from("email_attachments").upsert(unidentifiedRows, { onConflict: "user_id,message_id,filename,content_id" })
-      : Promise.resolve({ error: null })
-  ]);
-  for (const result of results) {
-    if (result.error) {
-      console.error("[email-service] email attachment metadata persistence failed:", result.error.message);
-    }
-  }
-}
-function sanitizedAttachmentSummaries(attachments: EmailAttachmentSummary[]) {
-  return attachments.map(({ downloadUrl: _downloadUrl, ...attachment }) => ({
-    ...attachment,
-    filename: resolveAttachmentFilename(
-      attachment.filename,
-      decodeMimeAttachmentHeaderFilename(attachment.disposition, ["filename", "name"]),
-    ),
-  }));
-}
-async function storeInboundAttachmentContent({
-  userId,
-  messageId,
-  contentType,
-  downloadUrl,
-  bytes,
-  storedPathsByHash,
-  signal,
-  expired,
-  storage,
-}: {
-  userId: string;
-  messageId: string;
-  contentType: string;
-  downloadUrl?: string;
-  bytes?: Buffer;
-  storedPathsByHash: Map<string, string | null>;
-  signal: AbortSignal;
-  expired: () => boolean;
-  storage: () => ReturnType<typeof createSupabaseAdmin>["storage"];
-}) {
+/** Labels the first classification asks for. */
+async function applyClassifierLabels({ store, userId }: Admission, messageId: string, triage: EmailTriageClassification) {
+  if (triage.labelSlugs.length === 0) return;
   try {
-    let buffer: Buffer | undefined = bytes;
-    if (!buffer && downloadUrl) {
-      const response = await fetch(downloadUrl, { signal });
-      if (!response.ok) return NO_STORED_CONTENT;
-      buffer = Buffer.from(await response.arrayBuffer());
+    await store.ensureDefaultLabels(userId);
+    const labelIds = await store.labelIdsForSlugs(userId, triage.labelSlugs);
+    if (labelIds.length > 0) {
+      await store.addClassifierLabels(labelIds.map((labelId) => ({
+        user_id: userId,
+        message_id: messageId,
+        label_id: labelId,
+        source: triage.source,
+        confidence: triage.confidence ?? null,
+        reason: triage.reason
+      })));
     }
-    if (!buffer || expired()) return NO_STORED_CONTENT;
-    const contentSha256 = createHash("sha256").update(buffer).digest("hex");
-    // The fingerprint is intentionally independent of Gmail's mutable
-    // attachment id and filename, which may both differ across replayed API
-    // deliveries of the same message bytes.
-    const path = `${userId}/${messageId}/${contentSha256}`;
-    const storedPath = storedPathsByHash.get(contentSha256);
-    if (storedPath !== undefined) {
-      return storedPath ? { storagePath: storedPath, contentSha256 } : NO_STORED_CONTENT;
-    }
-    if (expired()) return NO_STORED_CONTENT;
-    storedPathsByHash.set(contentSha256, null);
-    const { error } = await storage().from("email-attachments").upload(path, buffer, {
-      contentType,
-      upsert: true
-    });
-    if (error) {
-      console.error("[email-service] email attachment content persistence failed:", error.message);
-      return NO_STORED_CONTENT;
-    }
-    storedPathsByHash.set(contentSha256, path);
-    return { storagePath: path, contentSha256 };
   } catch (error) {
-    console.error(
-      "[email-service] email attachment content persistence failed:",
-      error instanceof Error ? error.message : "unknown error"
-    );
-    return NO_STORED_CONTENT;
+    console.error("[email-service] fallback label assignment failed:", error);
   }
 }
-function emailParticipantRows(
+
+function participantRows(
   userId: string,
   messageId: string,
-  role: "from" | "to" | "cc" | "bcc",
+  role: ParticipantRow["role"],
   values: string[]
-) {
+): ParticipantRow[] {
   const seen = new Set<string>();
   return values.flatMap((value) => {
     const email = normalizeAddress(extractEmailAddress(value) || value);
@@ -621,6 +458,11 @@ function emailParticipantRows(
     }];
   });
 }
-function bodyContains(event: Omit<InboundEmailEvent, "userId" | "provider" | "verificationMatched">, token: string) {
-  return event.subject.includes(token) || event.text.includes(token) || Boolean(event.html?.includes(token));
+
+function normalizedFromEmail(message: InboundMessage) {
+  return message.normalizedFromEmail ?? extractEmailAddress(message.from).toLowerCase();
+}
+
+function bodyContains(message: InboundMessage, token: string) {
+  return message.subject.includes(token) || message.text.includes(token) || Boolean(message.html?.includes(token));
 }

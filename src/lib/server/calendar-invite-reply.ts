@@ -352,26 +352,18 @@ export function calendarItemFromInvite(invite: Pick<CalendarReplyInvite, "summar
   };
 }
 async function defaultCalendarItemWriter(db: Db): Promise<CalendarItemWriter> {
-  const { applyWorkspaceMutationAction } = await import("./workspace-mutation-store");
-  const { syncAlbarqueCalendarItemToGoogle } = await import("./google-calendar");
-  const sync = async (userId: string, refs: Array<{ objectType: string; objectId: string }>) => {
-    for (const ref of refs) if (ref.objectType === "calendar_item") {
-      await syncAlbarqueCalendarItemToGoogle(userId, ref.objectId).catch(error => {
-        console.error("[calendar-reply] Google sync failed:", error instanceof Error ? error.message.slice(0, 200) : "unknown");
-      });
-    }
-  };
+  const { settleWorkspaceAction } = await import("./workspace-settlement");
+  // The reply was already sent, so a failed mirror to Google is logged, not raised.
+  const options = { provenance: "invite_reply" as const, db };
   return {
     async create(userId, item, inviteId) {
-      const result = await applyWorkspaceMutationAction(userId, { action: "apply", mutation: { kind: "create_calendar_item", calendarItem: item } }, db, { calendarInviteId: inviteId });
-      await sync(userId, result.appliedRefs);
+      await settleWorkspaceAction(userId, { action: "apply", mutation: { kind: "create_calendar_item", calendarItem: item } }, { ...options, calendarInviteId: inviteId });
     },
     async update(userId, calendarItemId, item) {
-      const result = await applyWorkspaceMutationAction(userId, { action: "apply", mutation: { kind: "update_calendar_item", calendarItemId, patch: item } }, db);
-      await sync(userId, result.appliedRefs);
+      await settleWorkspaceAction(userId, { action: "apply", mutation: { kind: "update_calendar_item", calendarItemId, patch: item } }, options);
     },
     async remove(userId, calendarItemId) {
-      await applyWorkspaceMutationAction(userId, { action: "delete_calendar_item", calendarItemId }, db);
+      await settleWorkspaceAction(userId, { action: "delete_calendar_item", calendarItemId }, options);
     },
   };
 }

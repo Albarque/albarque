@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { createSupabaseAdmin } from "./supabase-admin";
 import { ensureEmailRoute } from "./email-connectors";
 import { routeInboundEmail } from "./email-inbound-routing";
+import { gmailProviderPlacement } from "./provider-placement";
 import { closeMailRemovedFromProviderInbox, reopenMailBackInProviderInbox } from "./email-gmail-archive";
 import { notifyNewMail, type ArrivedMail } from "./mail-notifications";
 import { drainQueuedMailboxActions } from "./mail-actions";
@@ -238,12 +239,12 @@ export async function importAccountMail(
               gmailMessageId: item.id,
               gmailThreadId: item.threadId ?? null,
               gmailLabels: item.flags,
+              providerPlacement: gmailProviderPlacement(item.flags),
             }
           : {}),
       },
       {
         attachmentBytesById: bytes,
-        sentReceipt: accountSendReceipt(account.id, item.id),
         ...(importOptions.searchImport ? { searchImport: importOptions.searchImport } : {}),
         account: {
           id: account.id,

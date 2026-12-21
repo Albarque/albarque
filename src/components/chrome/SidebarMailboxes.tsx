@@ -3,7 +3,9 @@ import { useId, type ReactNode } from "react";
 import { BellOff, ChevronDown, Clock, FilePen, OctagonAlert, Send, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { navigateClient } from "@/lib/client-navigation";
-import { requestInboxMailbox, setSidebarSectionOpen, useSidebarMailbox, useSidebarSectionOpen } from "./sidebar-inbox-slot";
+import { requestInboxMailbox } from "@/lib/inbox-view-selection";
+import { useSidebarMailbox } from "@/lib/use-inbox-view-selection";
+import { setSidebarSectionOpen, useSidebarSectionOpen } from "./sidebar-inbox-slot";
 type Mailbox = "drafts" | "sent" | "snoozed" | "muted" | "spam" | "trash";
 const MAILBOXES: Array<{ id: Mailbox; icon: ReactNode }> = [
   { id: "drafts", icon: <FilePen size={14} /> },

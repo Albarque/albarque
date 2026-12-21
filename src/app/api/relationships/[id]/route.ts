@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRelationshipDetail } from "@/lib/server/workspace-domain-store";
-import { applyWorkspaceMutationAction } from "@/lib/server/workspace-mutation-store";
+import { settleWorkspaceAction } from "@/lib/server/workspace-settlement";
 import { withRouteAuth } from "@/lib/server/route-envelope";
 import { createSupabaseAdmin } from "@/lib/server/supabase-admin";
 import { contactEmails, normalizeContactEmail } from "@/lib/contact-emails";
@@ -26,10 +26,10 @@ export const PATCH = withRouteAuth(async (user, request: NextRequest, context: {
     } catch {
       return NextResponse.json({ error: "Follow-up must be a valid date in YYYY-MM-DD format." }, { status: 400 });
     }
-    const result = await applyWorkspaceMutationAction(user.id, {
+    const { result } = await settleWorkspaceAction(user.id, {
       action: "apply",
       mutation: { kind: "update_contact", contactId: id, patch: { nextFollowUpAt } }
-    });
+    }, { provenance: "manual" });
     return NextResponse.json(result);
   }
   if(payload.emailAction!==undefined) {
@@ -47,7 +47,7 @@ export const PATCH = withRouteAuth(async (user, request: NextRequest, context: {
         const primary=payload.emailAction==="primary"||!(contact.primaryEmailNormalized??contact.email)?email:(contact.primaryEmailNormalized??contact.email)!;
         const identityValues=new Set((contact.identities??[]).filter(i=>i.type==="email").map(i=>i.value.toLowerCase()));
         const added=[...new Set([...addresses,email])].filter(value=>!identityValues.has(value));
-        await applyWorkspaceMutationAction(user.id,{action:"apply",mutation:{kind:"update_contact",contactId:id,patch:{email:primary,primaryEmailNormalized:primary,identities:added.map(value=>({type:"email",value,source:"user_explicit",verified:true}))}}},db);
+        await settleWorkspaceAction(user.id,{action:"apply",mutation:{kind:"update_contact",contactId:id,patch:{email:primary,primaryEmailNormalized:primary,identities:added.map(value=>({type:"email",value,source:"user_explicit",verified:true}))}}},{provenance:"manual",db});
       }
       return NextResponse.json(await getRelationshipDetail(user.id,id));
     }catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Could not save email addresses."},{status:409});}
@@ -62,10 +62,10 @@ export const PATCH = withRouteAuth(async (user, request: NextRequest, context: {
     return NextResponse.json({ error: "color must be a hex code (#abc, #aabbcc, #aabbccdd) or a palette token like --green" }, { status: 400 });
   }
   const patch: { color?: string | null } = { color: storedColor };
-  const result = await applyWorkspaceMutationAction(user.id, {
+  const { result } = await settleWorkspaceAction(user.id, {
     action: "update_contact",
     contactId: id,
     patch
-  });
+  }, { provenance: "manual" });
   return NextResponse.json(result);
 });

@@ -371,6 +371,20 @@ export type MailAdapterFactory = (
   fromEmail?: string,
   imapSignal?: AbortSignal,
 ) => Promise<MailAdapter>;
+/**
+ * The legacy Gmail connector (email_connectors), which predates mail accounts, behind the same
+ * seam: it changes a message's Gmail labels by Gmail message id, with the connector's own sign-in
+ * and audit rows. Only the mailbox mirror's changes go through it.
+ */
+export interface LegacyGmailConnectorAdapter {
+  /** Whether the person turned on sending their changes back to Gmail. */
+  mirrorsActions(userId: string): Promise<boolean>;
+  action(
+    userId: string,
+    action: MailAction,
+    targets: Array<{ emailMessageId: string | null; gmailMessageId: string }>,
+  ): Promise<{ successful: string[]; failed: Array<{ gmailMessageId: string; error: string }> }>;
+}
 export async function createMailAdapter(
   account: StoredMailAccount,
   fromEmail = account.email,

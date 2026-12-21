@@ -8,6 +8,7 @@ import { decryptSecret, encryptSecret } from "./secret-crypto";
 import { createSupabaseAdmin } from "./supabase-admin";
 import { routeInboundEmail } from "./email-inbound-routing";
 import { gmailLabelsRead } from "./mail-read-state";
+import { gmailProviderPlacement } from "./provider-placement";
 import { closeMailArchivedInGmail, messagesLeftInbox, type GmailHistoryLabelEntry } from "./email-gmail-archive";
 import { getAttachmentTextLimit } from "./email-config";
 import { extractEmailAddress, parseReferencesHeader } from "./email-routing";
@@ -499,6 +500,7 @@ function buildInboundEvent({
     references,
     receivedAt,
     gmailLabels,
+    providerPlacement: gmailProviderPlacement(gmailLabels),
     gmailThreadId,
     ...(gmailLabelsRead(message.labelIds) !== undefined ? { providerRead: gmailLabelsRead(message.labelIds) } : {}),
     ...(() => {
@@ -1094,8 +1096,7 @@ async function syncClaimedGmailInboundForUser(
 
       const result = await routeInboundEmail(event, {
         legacyGmailConnector: { id: connector.id, userId },
-        attachmentBytesById: bytesByAttachmentId,
-        onTriageJobEnqueued: options.onTriageJobEnqueued
+        attachmentBytesById: bytesByAttachmentId
       });
       if (result.excluded === "support_verification") {
         skipped += 1;

@@ -1,6 +1,7 @@
 import { loadInboxCategorySettings, type InboxApis } from "../inbox-cache";
 import type { ProductTransport } from "@/lib/product-transport/types";
 import type { InboxMessageListResponse } from "@/lib/types";
+import { hasInboxFilterParams, readInboxChipSelections } from "@/lib/inbox-view-selection";
 type InboxStartup = {
   filters: string[] | null;
   migratedCategories?: string[];
@@ -11,41 +12,6 @@ const startupPreferences = new Map<string, {
   includesFirstPage: boolean;
   result: Promise<InboxStartup>;
 }>();
-export function hasInboxFilterParams(params: { has: (key: string) => boolean }) {
-  return ["mailView", "workflow", "excludeWorkflow", "view", "category", "label"]
-    .some((key) => params.has(key));
-}
-export function inboxChipStorageKey(userId: string, accountKey: string) {
-  return "om-inbox-chips:" + userId + ":" + accountKey;
-}
-export function readInboxChipSelections(userId: string, accountKey: string) {
-  try {
-    const raw = window.localStorage.getItem(inboxChipStorageKey(userId, accountKey));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { statuses?: unknown; categories?: unknown; categoryDefaultsMigrated?: unknown };
-    if (Array.isArray(parsed.statuses) && Array.isArray(parsed.categories)) {
-      return {
-        categoryDefaultsMigrated: parsed.categoryDefaultsMigrated === true,
-        statuses: parsed.statuses.filter((value: unknown): value is string => typeof value === "string"),
-        categories: parsed.categories.filter((value: unknown): value is string => typeof value === "string"),
-      };
-    }
-  } catch {
-    // Browser storage may be unavailable.
-  }
-  return null;
-}
-export function saveInboxChipSelections(userId: string, accountKey: string, statuses: string[], categories: string[]) {
-  try {
-    window.localStorage.setItem(inboxChipStorageKey(userId, accountKey), JSON.stringify({
-      statuses: statuses.filter(value => value !== "spam" && value !== "trash"),
-      categories,
-      categoryDefaultsMigrated: true,
-    }));
-  } catch {
-    // Selections still work for the current session.
-  }
-}
 async function requestPreferences(apis: InboxStartupApis, controller: AbortController, ownerId?: string): Promise<InboxStartup> {
   if (ownerId) {
     const startupController = new AbortController();
