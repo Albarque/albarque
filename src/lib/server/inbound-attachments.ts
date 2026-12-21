@@ -6,7 +6,6 @@ import {
   attachmentRowIdentity,
   recordsSameAttachment,
   rowsWithSameContent,
-  sameAttachmentName,
   type AttachmentRowIdentity,
 } from "./email-attachment-identity";
 import { normalizeEmailContentId } from "./email-service-types";
@@ -85,15 +84,15 @@ export async function recordInboundAttachments(
         }
       }
     }
-    // Placeholder and name checks below use the final filename.
+    // Placeholder and identity checks below use the final filename.
     const recorded = { providerAttachmentId, filename, contentId };
-    const placeholders = existingRows.filter((existing) => !existing.storage_path && recordsSameAttachment(existing, recorded));
-
     if (storedContent.storagePath) {
+      const placeholders = existingRows.filter((existing) => !existing.storage_path && recordsSameAttachment(existing, recorded));
       if (placeholders.length > 0) await store.delete(userId, placeholders.map((placeholder) => placeholder.id));
-    } else {
-      if (existingRows.some((existing) => Boolean(existing.storage_path) && sameAttachmentName(existing, recorded))) continue;
-      if (placeholders.length > 0) continue;
+    } else if (attachmentAlreadyRecorded(existingRows, recorded)) {
+      // Without content, never write over a row that already records this attachment: a stored
+      // row with the same provider id or name keeps its content, and a placeholder is enough.
+      continue;
     }
 
     if (overBudget) withoutContent += 1;
