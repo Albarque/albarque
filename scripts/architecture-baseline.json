@@ -47,10 +47,6 @@
       "src/components/today/today-projection-provider.tsx"
     ],
     [
-      "src/lib/server/email-connectors.ts",
-      "src/lib/server/mail-accounts.ts"
-    ],
-    [
       "src/lib/server/extensions/media.ts",
       "src/lib/server/extensions/store.ts"
     ],
