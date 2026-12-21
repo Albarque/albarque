@@ -58,11 +58,6 @@
       "src/lib/server/independent-smtp.ts",
       "src/lib/server/mail-adapters.ts",
       "src/lib/server/mail-senders.ts"
-    ],
-    [
-      "src/lib/server/relationship-tag-approval.ts",
-      "src/lib/server/review-store.ts",
-      "src/lib/server/workspace-mutation-store.ts"
     ]
   ]
 }
