@@ -21,18 +21,18 @@ const mailRow = (email: InboxMessageListItem | undefined = invoice): TodayItemTa
   ({ card: "mail", key: "email:delivery:d1", title: "Pay invoice 4411", email, pinned: false, chat: false });
 const settled = () => new Promise(resolve => setTimeout(resolve, 0));
 
-function harness(input: { proposals?: ReviewPacketSummary[]; actOnProposal?: (id: string, body: Record<string, unknown>) => Promise<{ proposal: ReviewPacketSummary }>; saveTaskStatus?: () => Promise<unknown> } = {}) {
-  const transport = createMemoryTransport({ messages: [invoice, copy] });
+function harness(input: { proposals?: ReviewPacketSummary[]; decide?: (id: string, body: Record<string, unknown>) => Promise<{ proposal: ReviewPacketSummary }>; saveTaskStatus?: () => Promise<unknown> } = {}) {
+  const transport = createMemoryTransport({ messages: [invoice, copy], proposals: input.proposals, now: () => now.getTime() });
   let state: TodayState = { done: {}, dismissed: {}, cards: { mail: { day, ids: ["email:delivery:d1"], unseen: ["email:delivery:d1"] }, work: { day, ids: ["task:t1"], unseen: ["task:t1"] } } };
   const toasts: Array<{ id: string; body: string; durationMs?: number; actions?: Array<{ label: string; onClick: () => void }> }> = [];
   const dismissedToasts: string[] = [];
   let proposals = input.proposals ?? [];
-  const actOnProposal = vi.fn(input.actOnProposal ?? (async (id: string) => ({ proposal: { ...proposals.find(packet => packet.id === id)!, status: "rejected" as const, updatedAt: now.toISOString() } })));
+  const decide = vi.fn(input.decide ?? transport.proposals.decide);
   const saveTaskStatus = vi.fn(input.saveTaskStatus ?? (async () => undefined));
   const commands = createTodayItemCommands({
     changeToday: update => { state = update(state); },
     mail: transport.mailMessages,
-    approvals: { actOnProposal: actOnProposal as never },
+    decisions: { decide },
     saveTaskStatus,
     proposals,
     setProposals: update => { proposals = update(proposals); },
@@ -42,7 +42,7 @@ function harness(input: { proposals?: ReviewPacketSummary[]; actOnProposal?: (id
     pending: { tasks: new Set(), proposals: new Set() },
     now: () => now,
   });
-  return { commands, transport, toasts, dismissedToasts, actOnProposal, saveTaskStatus, state: () => state, proposals: () => proposals };
+  return { commands, transport, toasts, dismissedToasts, decide, saveTaskStatus, state: () => state, proposals: () => proposals };
 }
 const queueOf = (transport: ReturnType<typeof createMemoryTransport>, id: string) => {
   const message = transport.mailbox.get(id)!;
@@ -152,16 +152,17 @@ describe("dismissing a Proposal", () => {
     const reviewed: unknown[] = [];
     const stop = onChange("review", () => reviewed.push(true));
     const first = event("p1", "v1"), second = event("p2", "v2");
-    const { commands, actOnProposal, proposals, toasts } = harness({ proposals: [first, second, other] });
+    const { commands, decide, proposals, toasts, transport } = harness({ proposals: [first, second, other] });
     commands.dismiss(proposalRow(first));
     commands.dismiss(proposalRow(first));
     await settled();
     stop();
-    expect(actOnProposal.mock.calls).toEqual([
+    expect(decide.mock.calls).toEqual([
       ["p1", { action: "reject_selected", selectedMutationIds: ["mu-p1"], expectedUpdatedAt: "v1", mutationOnly: true }],
       ["p2", { action: "reject_selected", selectedMutationIds: ["mu-p2"], expectedUpdatedAt: "v2", mutationOnly: true }],
     ]);
     expect(proposals().map(packet => packet.id)).toEqual(["p-other"]);
+    expect(transport.proposalStore.list().map(packet => packet.status)).toEqual(["rejected", "rejected", "pending"]);
     expect(JSON.parse(window.localStorage.getItem("albarque:today-state:v1:owner-1")!).dismissed).toEqual({
       "proposal:p1": { key: "proposal:p1", card: "mail", title: "Invitation: Design review", dismissedAt: now.toISOString() },
       "proposal:p2": { key: "proposal:p2", card: "mail", title: "Invitation: Design review", dismissedAt: now.toISOString() },
@@ -173,16 +174,16 @@ describe("dismissing a Proposal", () => {
   it("keeps a Proposal the server left pending, and says so only when nothing was rejected", async () => {
     const { commands, proposals, toasts } = harness({
       proposals: [other],
-      actOnProposal: async () => ({ proposal: { ...other, status: "partially_approved", updatedAt: "u2" } }),
+      decide: async () => ({ proposal: { ...other, status: "partially_approved", updatedAt: "u2" } }),
     });
     await commands.dismissProposal(other);
     expect(proposals()).toEqual([{ ...other, status: "partially_approved", updatedAt: "u2" }]);
     expect(toasts).toEqual([]);
 
-    const failing = harness({ proposals: [other], actOnProposal: () => Promise.reject(new Error("conflict")) });
+    const failing = harness({ proposals: [{ ...other, updatedAt: "changed since" }] });
     await failing.commands.dismissProposal(other);
     await failing.commands.dismissProposal(other);
-    expect(failing.actOnProposal).toHaveBeenCalledTimes(2);
+    expect(failing.decide).toHaveBeenCalledTimes(2);
     expect(failing.toasts.map(toast => toast.body)).toEqual(["Could not dismiss the proposal.", "Could not dismiss the proposal."]);
   });
 });

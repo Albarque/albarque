@@ -82,7 +82,6 @@ function HostedTodaySurface(props: { active?: boolean }) {
 function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolean; aiReady: boolean }) {
   const productTransport = useProductTransport();
   const navigateApp = useAppNavigation();
-  const { approvalsApi } = useProductTransport();
   const { todayActions } = useProductTransport();
   const { workspaceOps } = useProductTransport();
   const { email } = useProductTransport();
@@ -221,7 +220,7 @@ function GlobalTodaySurfaceContent({ active = true, aiReady }: { active?: boolea
   }, feedWords);
   const projectAction = (project: TodayProjectAttention) => todayProjectAction(project, feedWords);
   const commands = createTodayItemCommands({
-    changeToday, mail: mailMessages, approvals: approvalsApi,
+    changeToday, mail: mailMessages, decisions: productTransport.proposals,
     saveTaskStatus: (task, patch) => manager.persistWorkspaceMutation(patchTaskCommand(task.id, patch)),
     proposals, setProposals, ownerId: manager.userId,
     toasts: { toast, dismiss: dismissToast },

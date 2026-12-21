@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { RelationshipTagSuggestion } from "@/lib/types";
+import { decideProposal } from "../today/proposal-decisions";
 import { notifyRelationshipTagsChanged } from "./useRelationshipTags";
 export function RelationshipTagSuggestionChip({
   suggestion,
@@ -12,7 +13,7 @@ export function RelationshipTagSuggestionChip({
   suggestion: RelationshipTagSuggestion;
   onResolved?: () => Promise<void> | void;
 }) {
-  const { approvalsApi } = useProductTransport();
+  const { proposals } = useProductTransport();
   const t = useTranslations("route.relationships.tags");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -23,14 +24,15 @@ export function RelationshipTagSuggestionChip({
     setBusy(true);
     setError(null);
     try {
-      await approvalsApi.actOnProposal(suggestion.proposalId, {
+      // A tag decision tells tag lists (and so review projections); it records no Today outcome
+      // and does not reload the workspace.
+      await decideProposal(proposals, {
         action,
+        target: { id: suggestion.proposalId, updatedAt: suggestion.updatedAt },
         selectedMutationIds: [suggestion.id],
-        expectedUpdatedAt: suggestion.updatedAt,
         mutationOnly: true,
         destination: "relationships",
-      });
-      notifyRelationshipTagsChanged();
+      }, { onDecided: () => notifyRelationshipTagsChanged() });
       await onResolved?.();
       setOpen(false);
     } catch (cause) {
