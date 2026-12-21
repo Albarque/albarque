@@ -132,9 +132,9 @@ export function openSupabaseInboundAdmissionStore(): InboundAdmissionStore {
       await db.from("email_attachments").delete().eq("user_id", userId).in("id", attachmentIds);
     },
     async upsert(rows, identity) {
-      const { error } = await db.from("email_attachments").upsert(rows, identity === "content"
-        ? { onConflict: ATTACHMENT_CONFLICT_KEYS.content, ignoreDuplicates: true }
-        : { onConflict: ATTACHMENT_CONFLICT_KEYS[identity] });
+      // Never update on conflict: a row written meanwhile (for example by a concurrent sync that
+      // stored the content) must not be replaced by this one.
+      const { error } = await db.from("email_attachments").upsert(rows, { onConflict: ATTACHMENT_CONFLICT_KEYS[identity], ignoreDuplicates: true });
       return error;
     },
     async download(url, signal) {

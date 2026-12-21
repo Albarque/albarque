@@ -312,7 +312,7 @@ describe("routeInboundEmail admits a duplicate", () => {
       "findRouteByKey route-1",
       duplicateLookup,
       `email_attachments select [id, filename, content_id, content_sha256, provider_attachment_id, storage_path] where user_id="user-1" message_id="msg-old"`,
-      `email_attachments upsert [{"user_id":"user-1","message_id":"msg-old","filename":"a.txt","content_type":"application/pdf","size_bytes":3,"disposition":null,"content_id":null,"provider_attachment_id":"","storage_bucket":"email-attachments","storage_path":null,"content_sha256":null}] options={"onConflict":"user_id,message_id,filename,content_id"}`,
+      `email_attachments upsert [{"user_id":"user-1","message_id":"msg-old","filename":"a.txt","content_type":"application/pdf","size_bytes":3,"disposition":null,"content_id":null,"provider_attachment_id":"","storage_bucket":"email-attachments","storage_path":null,"content_sha256":null}] options={"onConflict":"user_id,message_id,filename,content_id","ignoreDuplicates":true}`,
       "persistEmailCalendarInvites user=user-1 message=msg-old account=undefined attachments= bytes=given db=admin",
     ]);
   });
@@ -824,7 +824,7 @@ describe("routeInboundEmail records attachments", () => {
     await routeInboundEmail(event({ attachments: [attachment({ downloadUrl: "https://files.example.com/a" })] }));
     expect(attachmentTrace()).toEqual([
       existingLookup,
-      `email_attachments upsert [{"user_id":"user-1","message_id":"msg-1","filename":"report.pdf","content_type":"application/pdf","size_bytes":3,"disposition":null,"content_id":null,"provider_attachment_id":"att-1","storage_bucket":"email-attachments","storage_path":null,"content_sha256":null}] options={"onConflict":"user_id,message_id,provider_attachment_id"}`,
+      `email_attachments upsert [{"user_id":"user-1","message_id":"msg-1","filename":"report.pdf","content_type":"application/pdf","size_bytes":3,"disposition":null,"content_id":null,"provider_attachment_id":"att-1","storage_bucket":"email-attachments","storage_path":null,"content_sha256":null}] options={"onConflict":"user_id,message_id,provider_attachment_id","ignoreDuplicates":true}`,
     ]);
   });
 
@@ -833,7 +833,7 @@ describe("routeInboundEmail records attachments", () => {
     const hash = sha("abc");
     h.state.uploadError = { [`user-1/msg-1/${hash}`]: "bucket full" };
     await routeInboundEmail(event({ attachments: [attachment()] }), { attachmentBytesById: new Map([["att-1", Buffer.from("abc")]]) });
-    expect(attachmentTrace().at(-1)).toContain(`"storage_path":null,"content_sha256":null}] options={"onConflict":"user_id,message_id,provider_attachment_id"}`);
+    expect(attachmentTrace().at(-1)).toContain(`"storage_path":null,"content_sha256":null}] options={"onConflict":"user_id,message_id,provider_attachment_id","ignoreDuplicates":true}`);
     expect(console.error).toHaveBeenCalledWith("[email-service] email attachment content persistence failed:", "bucket full");
   });
 
@@ -902,6 +902,12 @@ describe("routeInboundEmail records attachments", () => {
     expect(attachmentTrace()).toEqual([existingLookup]);
   });
 
+  it("keeps a stored row when an attachment without content has its provider id under another name", async () => {
+    withExisting([{ id: "row-1", filename: "old-name.pdf", content_id: null, content_sha256: "h", provider_attachment_id: "att-1", storage_path: "stored/path" }]);
+    await routeInboundEmail(event({ attachments: [attachment()] }));
+    expect(attachmentTrace()).toEqual([existingLookup]);
+  });
+
   it("skips an attachment without content when a placeholder already records it", async () => {
     withExisting([{ id: "row-1", filename: "other.pdf", content_id: null, content_sha256: null, provider_attachment_id: "att-1", storage_path: null }]);
     await routeInboundEmail(event({ attachments: [attachment()] }));
@@ -918,7 +924,7 @@ describe("routeInboundEmail records attachments", () => {
       "createSupabaseAdmin(signal)",
       `storage upload email-attachments user-1/msg-1/${sha("abc")} abc options={"contentType":"application/pdf","upsert":true}`,
       expect.stringContaining(`options={"onConflict":"user_id,message_id,content_sha256","ignoreDuplicates":true}`),
-      `email_attachments upsert [{"user_id":"user-1","message_id":"msg-1","filename":"three.pdf","content_type":"application/pdf","size_bytes":3,"disposition":null,"content_id":null,"provider_attachment_id":"att-3","storage_bucket":"email-attachments","storage_path":null,"content_sha256":null}] options={"onConflict":"user_id,message_id,provider_attachment_id"}`,
+      `email_attachments upsert [{"user_id":"user-1","message_id":"msg-1","filename":"three.pdf","content_type":"application/pdf","size_bytes":3,"disposition":null,"content_id":null,"provider_attachment_id":"att-3","storage_bucket":"email-attachments","storage_path":null,"content_sha256":null}] options={"onConflict":"user_id,message_id,provider_attachment_id","ignoreDuplicates":true}`,
     ]);
     expect(console.warn).toHaveBeenCalledWith("[email-service] attachment time budget ran out; 1 attachment(s) recorded without stored content");
   });
