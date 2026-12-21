@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isPrimaryWorkspaceHref, navigateClient, useAppNavigation } from "./client-navigation";
 import { useGo } from "@/components/extensions/extensions-client";
 import { PrimarySurfaceHost } from "@/components/manager-workspace/PrimarySurfaceHost";
+import { hrefForNavTarget, mapPathToNav, primarySurfaceForPath } from "./route-table";
 
 const loaded: string[] = [];
 const CHUNKS = ["manager-workspace/ChatRouteSurface", "manager-workspace/ProjectsSurface", "manager-workspace/CalendarRouteSurface", "manager-workspace/InboxRouteSurface", "today/GlobalTodaySurface", "manager-workspace/LegacyReviewRedirect", "manager-workspace/route-surfaces"];
@@ -106,6 +107,38 @@ afterEach(() => {
 describe("isPrimaryWorkspaceHref", () => {
   it.each(ROWS)("%s", (href, primary) => {
     expect(isPrimaryWorkspaceHref(href)).toBe(primary);
+  });
+});
+
+describe("primarySurfaceForPath", () => {
+  it.each(ROWS)("%s", (href, _primary, surface) => {
+    expect(primarySurfaceForPath(href)).toBe(surface);
+  });
+  it("shows the framework page without a pathname", () => {
+    expect(primarySurfaceForPath(null)).toBeNull();
+  });
+});
+
+describe("mapPathToNav (AppShell's active nav item)", () => {
+  it.each(ROWS)("%s", (href, _primary, _surface, _chunk, nav) => {
+    expect(mapPathToNav(href)).toBe(nav);
+  });
+  it("highlights the assistant without a pathname", () => {
+    expect(mapPathToNav(null)).toBe("manager");
+  });
+});
+
+describe("hrefForNavTarget (AppShell's nav item pages)", () => {
+  it.each([
+    ["manager", "/manager"], ["today", "/today"], ["updates", "/updates"], ["inbox", "/inbox"],
+    ["projects", "/projects"], ["proposals", "/proposals"], ["calendar", "/calendar"],
+    ["relationships", "/relationships"], ["knowledge", "/knowledge"],
+    ["settings-plan", "/settings/plan"], ["settings-account", "/settings/account"],
+    ["settings-email-categories", "/settings/email/categories"], ["feedback", "/feedback"],
+    ["extensions", "/extensions"], ["ext:expense-book", "/extensions/expense-book"],
+    ["ext:a b", "/extensions/a%20b"], ["ext:a/b", "/extensions/a%2Fb"], ["unknown", "/unknown"],
+  ])("%s", (target, href) => {
+    expect(hrefForNavTarget(target)).toBe(href);
   });
 });
 

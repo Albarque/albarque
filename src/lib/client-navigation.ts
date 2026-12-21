@@ -1,30 +1,21 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { hasClientNavigationPathMismatch, isClientSwitchableHref, navigationModeFor } from "./route-table";
+export { hasClientNavigationPathMismatch };
 const CLIENT_NAVIGATION_EVENT = "albarque:client-navigation";
-const PRIMARY_WORKSPACE_PATHS = new Set([
-  "/manager",
-  "/today",
-  "/updates",
-  "/inbox",
-  "/projects",
-  "/inbox/mailing-lists",
-  "/proposals",
-  "/review",
-  "/work",
-  "/calendar",
-  "/relationships",
-  "/knowledge"
-]);
-export function isPrimaryWorkspaceHref(href: string) {
-  const pathname = href.split("?", 1)[0]?.split("#", 1)[0] ?? href;
-  return PRIMARY_WORKSPACE_PATHS.has(pathname);
-}
+/** True for the primary workspace hrefs in the route table that navigation switches to in place. */
+export const isPrimaryWorkspaceHref = isClientSwitchableHref;
 export type ClientNavigationOptions = {
   preserveState?: boolean;
   replace?: boolean;
   state?: unknown;
 };
+/**
+ * Switches to href in place: the "client" mode of navigationModeFor. It pushes any href
+ * it is given, so pass only paths the surface host shows (route-table surfaces) or a
+ * query change on the current page; useAppNavigation picks the right mode for any href.
+ */
 export function navigateClient(href: string, options: ClientNavigationOptions = {}) {
   if (typeof window === "undefined") return;
   const method = options.replace ? "replaceState" : "pushState";
@@ -48,35 +39,29 @@ export function subscribeClientNavigation(listener: () => void) {
 export function useClientPathname(frameworkPathname: string | null) {
   return useSyncExternalStore(subscribeClientNavigation, () => window.location.pathname, () => frameworkPathname);
 }
-export function hasClientNavigationPathMismatch(
-  frameworkPathname: string | null,
-  clientPathname: string | null
-) {
-  return frameworkPathname != null
-    && clientPathname != null
-    && frameworkPathname !== clientPathname;
-}
 /**
  * Navigates to any app page. Primary workspace paths switch surfaces in place.
  * Every other route (Settings, Extensions, …) needs the framework router: pushState
  * alone would leave the last framework page on screen under the new URL.
+ * The route table decides which (navigationModeFor).
  */
 export function useAppNavigation() {
   const router = useRouter();
   const frameworkPathname = usePathname();
   const pathname = useClientPathname(frameworkPathname);
   return useCallback((href: string) => {
-    if (isPrimaryWorkspaceHref(href)) {
-      navigateClient(href);
-      return;
+    switch (navigationModeFor(href, { framework: frameworkPathname, client: pathname })) {
+      case "client":
+        navigateClient(href);
+        return;
+      case "document":
+        // After client-side surface switches the framework router still points at an
+        // older page, so a hard load is the only reliable way out.
+        window.location.assign(href);
+        return;
+      case "router":
+        router.push(href as never);
     }
-    // After client-side surface switches the framework router still points at an
-    // older page, so a hard load is the only reliable way out.
-    if (hasClientNavigationPathMismatch(frameworkPathname, pathname)) {
-      window.location.assign(href);
-      return;
-    }
-    router.push(href as never);
   }, [frameworkPathname, pathname, router]);
 }
 export function useClientSearchParams(frameworkSearchParams: { toString(): string }) {

@@ -1,3 +1,4 @@
+import { prefetchKeyForPath, type SurfacePrefetchKey } from "@/lib/route-table";
 const loadPromises = new Map<string, Promise<unknown>>();
 const prefetchQueue: Array<() => Promise<void>> = [];
 let activePrefetches = 0;
@@ -22,25 +23,20 @@ export function loadReviewRouteSurface() {
 export function loadWorkspaceRouteSurfaces() {
   return import("./route-surfaces");
 }
+const LOADERS: Record<SurfacePrefetchKey, () => Promise<unknown>> = {
+  manager: loadChatRouteSurface,
+  today: loadTodayRouteSurface,
+  projects: loadProjectsSurface,
+  calendar: loadCalendarRouteSurface,
+  inbox: loadInboxRouteSurface,
+  review: loadReviewRouteSurface,
+  "workspace-routes": loadWorkspaceRouteSurfaces,
+};
 export function prefetchPrimarySurface(href: string) {
-  const pathname = href.split("?", 1)[0];
-  const key = ["/manager", "/updates"].includes(pathname) ? "manager"
-    : pathname === "/today" ? "today"
-    : pathname === "/projects" ? "projects"
-    : pathname === "/calendar" ? "calendar"
-    : pathname === "/inbox" ? "inbox"
-    : ["/approvals", "/proposals", "/review"].includes(pathname) ? "review"
-    : "workspace-routes";
-  const loader = key === "today" ? loadTodayRouteSurface
-    : key === "calendar" ? loadCalendarRouteSurface
-    : key === "projects" ? loadProjectsSurface
-    : key === "manager" ? loadChatRouteSurface
-    : key === "inbox" ? loadInboxRouteSurface
-    : key === "review" ? loadReviewRouteSurface
-    : ["/relationships", "/knowledge"].includes(pathname)
-      ? loadWorkspaceRouteSurfaces
-      : null;
-  if (!loader || loadPromises.has(key)) return;
+  // Only the query is cut here, so an href with a hash prefetches nothing.
+  const key = prefetchKeyForPath(href.split("?", 1)[0]);
+  if (!key || loadPromises.has(key)) return;
+  const loader = LOADERS[key];
 
   const promise = new Promise<void>((resolve) => {
     prefetchQueue.push(async () => {

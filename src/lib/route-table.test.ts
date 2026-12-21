@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import {
+  hrefForNavTarget,
+  isClientSwitchableHref,
+  mapPathToNav,
+  navigationModeFor,
+  prefetchKeyForPath,
+  primarySurfaceForPath,
+} from "./route-table";
+
+const SURFACE_PATHS = [
+  "/manager", "/today", "/updates", "/inbox", "/inbox/mailing-lists", "/projects", "/proposals",
+  "/review", "/approvals", "/work", "/opportunities", "/calendar", "/relationships", "/knowledge",
+];
+
+describe("route table", () => {
+  it("client-switches only to paths the surface host shows", () => {
+    for (const path of SURFACE_PATHS) {
+      if (isClientSwitchableHref(path)) expect(primarySurfaceForPath(path), path).not.toBeNull();
+    }
+  });
+
+  it("prefetches only for paths the surface host shows", () => {
+    for (const path of [...SURFACE_PATHS, "/chat", "/tasks", "/people", "/settings"]) {
+      if (prefetchKeyForPath(path)) expect(primarySurfaceForPath(path), path).not.toBeNull();
+    }
+  });
+
+  it("gives every path under one first segment the same nav item", () => {
+    expect(mapPathToNav("/inbox/mailing-lists")).toBe(mapPathToNav("/inbox"));
+    expect(mapPathToNav("/relationships/abc")).toBe(mapPathToNav("/relationships"));
+  });
+
+  it("opens each primary nav item at a path that highlights it", () => {
+    for (const nav of ["manager", "today", "updates", "inbox", "projects", "proposals", "calendar", "relationships", "knowledge"]) {
+      const href = hrefForNavTarget(nav);
+      expect(mapPathToNav(href), href).toBe(nav);
+      expect(isClientSwitchableHref(href), href).toBe(true);
+    }
+  });
+});
+
+describe("navigationModeFor", () => {
+  const matching = { framework: "/inbox", client: "/inbox" };
+  const switched = { framework: "/extensions/expense-book", client: "/inbox" };
+
+  it("switches to primary workspace hrefs in place, whatever page the router is on", () => {
+    expect(navigationModeFor("/calendar?itemId=abc", switched)).toBe("client");
+    expect(navigationModeFor("/inbox/mailing-lists", matching)).toBe("client");
+    expect(navigationModeFor("/today")).toBe("client");
+  });
+
+  it("sends other app pages through the router while it is on the current page", () => {
+    expect(navigationModeFor("/settings/email/drafting", matching)).toBe("router");
+    expect(navigationModeFor("/relationships/abc", matching)).toBe("router");
+    expect(navigationModeFor("/settings/email", { framework: null, client: "/inbox" })).toBe("router");
+  });
+
+  it("loads other app pages as a document after a client-side switch left the router behind", () => {
+    expect(navigationModeFor("/settings/email/drafting", switched)).toBe("document");
+    expect(navigationModeFor("/approvals", switched)).toBe("document");
+  });
+
+  it("never asks for a document load without the pathnames to compare", () => {
+    expect(navigationModeFor("/settings/email/drafting")).toBe("router");
+  });
+});
