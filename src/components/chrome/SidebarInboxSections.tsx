@@ -8,20 +8,9 @@ import { getCachedInboxLabels, warmInboxLabels } from "../manager-workspace/inbo
 import { InboxFolderNav } from "../manager-workspace/inbox/inbox-folder-nav";
 import { ProviderFolderNav } from "../manager-workspace/inbox/provider-folder-nav";
 import { folderSearchQuery } from "@/lib/mail-folders-client";
-import { readInboxChipSelections, saveInboxChipSelections } from "../manager-workspace/inbox/inbox-startup";
-import { getInboxOnlyView, recentPicksBeforeClick, requestInboxSelection, setInboxOnlyView, setPicksBeforeClick, useInboxOnlyView, useSidebarMailbox } from "./sidebar-inbox-slot";
+import { backFromOnlyInboxCategory, inboxOnlyViewScope, inboxSelectionTarget, readInboxChipSelections, recentPicksBeforeClick, saveInboxChipSelections, setPicksBeforeClick, showOnlyInboxCategory } from "@/lib/inbox-view-selection";
+import { useInboxOnlyView, useSidebarMailbox } from "@/lib/use-inbox-view-selection";
 import { SidebarMailboxes } from "./SidebarMailboxes";
-/** The href that opens the Inbox on a mail status and category selection. */
-export function inboxSelectionHref(statuses: string[], categories: string[]) {
-  const params = new URLSearchParams();
-  for (const status of statuses) {
-    if (status.startsWith("!")) params.append("excludeWorkflow", status.slice(1));
-    else params.append("workflow", status);
-  }
-  for (const category of categories) params.append("category", category);
-  const query = params.toString();
-  return query ? `/inbox?${query}` : "/inbox";
-}
 /**
  * Mail status and categories in the sidebar while the Inbox page is not showing its own list.
  * Picking one opens the Inbox on it.
@@ -53,39 +42,31 @@ export function SidebarInboxSections({ userId, counts, unreadCounts }: {
     const saved = readInboxChipSelections(userId, "");
     setPicksBeforeClick({ statuses: saved?.statuses ?? [], categories: saved?.categories ?? [] });
     saveInboxChipSelections(userId, "", statuses, categories);
-    // A loaded Inbox takes the selection and writes it to the address itself.
-    if (otherMailbox) navigateClient(inboxSelectionHref(statuses, categories));
-    else navigateClient(requestInboxSelection({ statuses, categories }) ? "/inbox" : inboxSelectionHref(statuses, categories));
+    navigateClient(inboxSelectionTarget({ statuses, categories }, otherMailbox));
   }
 
   // Off the Inbox page the list shows no picks, so "only this" remembers the Inbox's own.
   const onlyView = useInboxOnlyView();
-  // The sidebar opens the Inbox on all accounts for this user.
-  const scope = `${userId}|`;
+  // The sidebar opens the Inbox on all accounts for this user, so only picks from that scope carry over.
+  const scope = inboxOnlyViewScope(userId, "");
   function showOnly(category: string, _before: unknown, doubleClick?: boolean) {
     // A double-click's first click already saved the category; the picks before it are the ones to keep.
     // A menu pick starts from the Inbox's saved picks; a double-click from those before its first click.
     const saved = (doubleClick ? recentPicksBeforeClick() : null) ?? readInboxChipSelections(userId, "");
-    // The sidebar opens the Inbox on all accounts, so only picks from that scope carry over.
-    const current = getInboxOnlyView();
-    const kept = current?.accountKey === scope ? current.before : null;
-    setInboxOnlyView({ category, before: kept ?? { statuses: saved?.statuses ?? [], categories: saved?.categories ?? [] }, accountKey: scope });
+    showOnlyInboxCategory(scope, category, { statuses: saved?.statuses ?? [], categories: saved?.categories ?? [] });
     open([], [category]);
   }
 
   function back() {
-    const view = getInboxOnlyView();
-    if (!view) return;
-    setInboxOnlyView(null);
-    if (view.accountKey === scope) open(view.before.statuses, view.before.categories);
+    const before = backFromOnlyInboxCategory(scope);
+    if (before) open(before.statuses, before.categories);
   }
 
   function openFolder(folderId: string | null) {
     if (!folderId) return;
     const q = folderSearchQuery(folderId);
     saveInboxChipSelections(userId, "", [], []);
-    if (otherMailbox) navigateClient(`/inbox?q=${encodeURIComponent(q)}`);
-    else navigateClient(requestInboxSelection({ statuses: [], categories: [], q }) ? "/inbox" : `/inbox?q=${encodeURIComponent(q)}`);
+    navigateClient(inboxSelectionTarget({ statuses: [], categories: [], q }, otherMailbox));
   }
 
   function manage(category?: string) {

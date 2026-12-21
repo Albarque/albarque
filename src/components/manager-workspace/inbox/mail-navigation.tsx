@@ -3,7 +3,6 @@ import { useLocale } from "next-intl";
 import { inboxQueueTotals } from "@/lib/inbox-queues";
 import type { InboxViewCounts, MailStatus } from "@/lib/types";
 export type MailView = "inbox" | "following" | "all";
-export const attentionWorkflows: MailStatus[] = ["suggestions", "important"];
 export function MailNavigation({ view, workflows, counts, onView, onSection }: {
  view: MailView; workflows: MailStatus[]; counts: InboxViewCounts | null;
  onView: (view: MailView) => void; onSection: (workflows: MailStatus[]) => void;
