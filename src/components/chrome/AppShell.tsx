@@ -36,7 +36,6 @@ export type AppShellProps = {
   children: ReactNode;
 };
 const commonPrefetchTargets = ["manager", "today", "inbox", "projects", "calendar", "relationships", "settings-email-categories"];
-export { hasClientNavigationPathMismatch } from "@/lib/client-navigation";
 type IdleWindow = Window & typeof globalThis & {
   requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number;
   cancelIdleCallback?: (id: number) => void;

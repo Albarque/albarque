@@ -124,7 +124,6 @@ export type GmailInboundSyncOptions = {
   prioritizeIncremental?: boolean;
   freshOnly?: boolean;
   sentLearningBackfill?: boolean;
-  onTriageJobEnqueued?: (job: { userId: string; messageId: string }) => void | Promise<void>;
 };
 type GmailReconciliation = {
   startedAt: string;

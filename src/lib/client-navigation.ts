@@ -1,8 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { hasClientNavigationPathMismatch, isClientSwitchableHref, navigationModeFor } from "./route-table";
-export { hasClientNavigationPathMismatch };
+import { isClientSwitchableHref, navigationModeFor } from "./route-table";
 const CLIENT_NAVIGATION_EVENT = "albarque:client-navigation";
 /** True for the primary workspace hrefs in the route table that navigation switches to in place. */
 export const isPrimaryWorkspaceHref = isClientSwitchableHref;
