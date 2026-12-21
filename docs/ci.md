@@ -70,7 +70,7 @@ For the pilot, compare **Fast PR checks** on the final PR head with the full nig
 - A `"use client"` file does not import `src/lib/server`.
 - `desktop/` does not import from `src/components` or `src/app`.
 
-It also finds import cycles. Problems that existed when the check was added are recorded in [architecture-baseline.json](../scripts/architecture-baseline.json): one boundary break and five cycles. A new problem fails the check. When you remove one, run `npm run check:architecture -- --update-baseline` and commit the smaller baseline.
+It also finds import cycles. Problems that existed when the check was added are recorded in [architecture-baseline.json](../scripts/architecture-baseline.json). It now holds one boundary break and three cycles. A new problem fails the check. When you remove one, run `npm run check:architecture -- --update-baseline` and commit the smaller baseline.
 
 ## End-to-end checks
 
