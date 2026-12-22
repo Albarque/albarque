@@ -3,7 +3,7 @@ import { announceChange, onChange } from "@/lib/change-events";
 import { createHttpTransport } from "@/lib/product-transport/http";
 import { createMemoryTransport } from "@/lib/product-transport/memory";
 import type { ReviewPacketSummary } from "@/lib/types";
-import { calendarSiblings, decideProposal, decideProposals, proposalDecisionBody, recordTodayProposalOutcome, rejectAllChanges, type DecidedProposal } from "./proposal-decisions";
+import { calendarSiblings, decideProposal, decideProposals, listedCalendarSiblings, proposalDecisionBody, recordTodayProposalOutcome, rejectAllChanges, type DecidedProposal } from "./proposal-decisions";
 
 afterEach(() => {
   window.localStorage.clear();
@@ -60,7 +60,40 @@ describe("calendar siblings", () => {
   });
 });
 
+describe("calendar siblings on a review list", () => {
+  const row = (packet: ReviewPacketSummary, input: { status?: string; item_type?: string; kind?: "proposal" | "email_reply" } = {}) =>
+    ({ kind: input.kind ?? "proposal", id: packet.id, item_type: input.item_type ?? packet.mutations[0].kind, status: input.status ?? "pending" });
+  it("reads the open calendar rows and keeps those for the same event; a row that cannot be read is left out", async () => {
+    const saved = [event("a"), event("b"), event("c", "2026-12-19"), packet("d"), event("e"), event("f"), event("g")];
+    const read = vi.fn(async (id: string) => { if (id === "f") throw new Error("offline"); return saved.find(item => item.id === id); });
+    const rows = [row(saved[0]), row(saved[1]), row(saved[2]), row(saved[3]), row(saved[4], { status: "rejected" }), row(saved[5]), row(saved[6], { kind: "email_reply" })];
+    expect((await listedCalendarSiblings(saved[0], rows, read)).map(item => item.id)).toEqual(["b"]);
+    expect(read.mock.calls.map(([id]) => id)).toEqual(["b", "c", "f"]);
+    read.mockClear();
+    expect(await listedCalendarSiblings(saved[3], rows, read)).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
 describe("deciding", () => {
+  it("decides others alongside once the first is saved, following up once; a refused one is left out", async () => {
+    const transport = createMemoryTransport({ proposals: [event("a"), event("b"), { ...event("c"), updatedAt: "v2" }] });
+    const onDecided = vi.fn<(decided: DecidedProposal[]) => void>();
+    const review = vi.fn();
+    const stop = onChange("review", review);
+    await decideProposal(transport.proposals, rejectAllChanges(event("a")), { onDecided, todayOwner: "owner-1", notifyReview: true }, [rejectAllChanges(event("b")), rejectAllChanges(event("c"))]);
+    expect(onDecided.mock.calls.map(([decided]) => decided.map(({ proposal }) => proposal.id))).toEqual([["a", "b"]]);
+    expect(Object.keys(JSON.parse(window.localStorage.getItem("albarque:today-state:v1:owner-1")!).dismissed)).toEqual(["proposal:a", "proposal:b"]);
+    expect(review).toHaveBeenCalledOnce();
+    const decide = vi.spyOn(transport.proposals, "decide");
+    await expect(decideProposal(transport.proposals, rejectAllChanges(event("a")), { onDecided }, [rejectAllChanges({ ...event("c"), updatedAt: "v2" })])).rejects.toMatchObject({ status: 409 });
+    stop();
+    expect(decide).toHaveBeenCalledOnce();
+    expect(transport.proposalStore.get("c")?.status).toBe("pending");
+    expect(onDecided).toHaveBeenCalledOnce();
+  });
+
+
   it("decides through the transport, then runs the caller's follow-ups in order", async () => {
     const transport = createMemoryTransport({ proposals: [packet("p1")], now: () => Date.parse("2026-12-16T09:00:00.000Z") });
     const steps: string[] = [];
