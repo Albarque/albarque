@@ -2,16 +2,13 @@ import type { CanonicalMemoryEntry } from "./types";
 export const memoryKinds = ["preference", "profile", "decision", "instruction", "temporary", "experience", "context"] as const;
 export type MemoryKind = (typeof memoryKinds)[number];
 export type MemoryRetention = { occurrenceId?: string; kind: MemoryKind; expiresOn?: string; confirmedOn?: string; reviewTiming?: boolean; observedOn?: string };
-export function isMemoryKind(value: unknown): value is MemoryKind {
-  return memoryKinds.some(kind => kind === value);
-}
-export function validMemoryDate(value: unknown): value is string {
+function validMemoryDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value);
   return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value;
 }
 // An observation date or a reservation date by itself is never an end date.
-export function statedEndDate(text: string) {
+function statedEndDate(text: string) {
   const match = text.match(/(?:\b(?:until|through|expires(?: on)?|valid to|ends on)\s+|(?:截至|有效期至|截止到|直到)\s*)(\d{4}-\d{2}-\d{2})(?![\dT])|(\d{4}-\d{2}-\d{2})\s*まで/iu);
   const day = match?.[1] ?? match?.[2];
   return validMemoryDate(day) ? day : undefined;

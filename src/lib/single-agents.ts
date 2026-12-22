@@ -29,11 +29,3 @@ export function isLegacyCanonicalRootTitle(title: string) {
   const lower = title.trim().toLowerCase();
   return LEGACY_CANONICAL_ROOT_TITLES.some((legacyTitle) => legacyTitle.toLowerCase() === lower);
 }
-export function normalizeCanonicalMemorySection(section: string): CanonicalMemorySection {
-  if (section === "about_you") return "user_profile";
-  if (section === "manager_instructions") return "operating_rules";
-  if (singleAgentsSections.some((item) => item.section === section)) {
-    return section as CanonicalMemorySection;
-  }
-  return "durable_memory";
-}
