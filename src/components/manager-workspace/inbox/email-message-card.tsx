@@ -687,16 +687,17 @@ export function EmailMessageCard({
           replyMode: draft.replyMode ?? "sender_only",
           suggestedReply: draft.suggestedReply, expectedUpdatedAt: draft.updatedAt,
         }) : true;
+        if (!confirmed) {
+          // Like a reply, the forward stays open with its fields so it can be reviewed and sent again.
+          setDraftingUnavailable(lc("Your forward was saved, but sending was not confirmed. Review the draft before trying again.", "转发已保存，但未能确认发送。请先检查草稿再重试。", "転送は保存されましたが、送信を確認できませんでした。もう一度送る前に下書きを確認してください。"));
+          return;
+        }
         forward.clearRecipients();
         setForwardNote("");
         forward.finish();
         setForwardDraftVersion(undefined);
         setForwardTarget(null);
         setActiveInlinePanel(null);
-        if (!confirmed) {
-          setDraftingUnavailable(lc("Your forward was saved. Check its delivery status before trying again.", "转发已保存。重试前请先查看投递状态。", "転送は保存されました。もう一度送る前に配信状況を確認してください。"));
-          return;
-        }
         if (send || targetedEarlier) void loadMessageDetail(false, true);
         toast({ tone: "success", body: send ? lc("Forward sent.", "转发已发送。", "転送しました。") : lc("Draft saved.", "草稿已保存。", "下書きを保存しました。"), durationMs: 4000 });
       } catch (error) {

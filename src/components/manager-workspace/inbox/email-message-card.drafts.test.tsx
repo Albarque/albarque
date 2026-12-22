@@ -227,16 +227,23 @@ describe("forward", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   });
 
-  it("closes the forward and asks to check delivery when the host does not confirm the send", async () => {
+  it("keeps the forward open with its fields when the host does not confirm the send", async () => {
     onSendDraft.answer = (async () => false);
     renderCard();
     openForward();
+    fireEvent.click(screen.getByRole("checkbox", { name: "High priority" }));
     await press("Send");
-    expect(calls.map(call => call[0])).toEqual(["saveForwardDraft", "onSendDraft"]);
+    expect(calls.map(call => call[0])).toEqual(["saveForwardDraft", "upsertComposeDraft", "onSendDraft"]);
     expect(onManualDraftSaved).toHaveBeenCalled();
-    expect(screen.getByText("Your forward was saved. Check its delivery status before trying again.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.getByText("Your forward was saved, but sending was not confirmed. Review the draft before trying again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove fwd@example.com" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "High priority" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
     expect(toast).not.toHaveBeenCalled();
+    // A retry saves over the same version, so a forward that did go out is not saved and sent again.
+    calls.length = 0;
+    await press("Send");
+    expect(calls[0]).toEqual(["saveForwardDraft", "m1", { toEmails: ["fwd@example.com"], ccEmails: [], bccEmails: [], note: "FYI", composeSignature: composedSignature, expectedUpdatedAt: "v2" }]);
   });
 
   it("stops before uploading when the priority write is not confirmed", async () => {
