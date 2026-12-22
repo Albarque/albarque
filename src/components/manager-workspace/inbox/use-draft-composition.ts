@@ -4,6 +4,7 @@ import { useProductTransport } from "@/lib/product-transport/context";
 import { useInputsChanged } from "@/lib/use-render-inputs";
 import { normalizeEmailDraftSignature } from "@/lib/email-drafting-preferences";
 import { flushRecipientEmails, saveComposition, sendComposition, type HostSendPolicy } from "@/lib/draft-composition";
+import type { DraftSendContext } from "@/lib/email-draft-recipients";
 import type { EmailDraftSignature, PendingEmailDraft } from "@/lib/types";
 import type { ComposeRecipient } from "./compose";
 import { useQueuedDraftAttachments } from "@/components/email/draft-attachments";
@@ -152,8 +153,8 @@ export function useDraftComposition<B>({ scope, initialTo, signature: signatureO
       return saved!;
     },
     /** Hands the saved draft to the host's send; resolves to whether the host confirmed it. */
-    async send(draftId: string, body: B) {
-      return (await sendComposition(draftId, body, sendPolicy)).confirmed;
+    async send(draftId: string, body: B, context?: DraftSendContext) {
+      return (await sendComposition(draftId, body, sendPolicy, context)).confirmed;
     },
     /** Clears what a finished save leaves behind: the priority and the saved copy. */
     finish() {

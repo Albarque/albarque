@@ -1,4 +1,4 @@
-import type { DraftRecipientUpdate } from "@/lib/email-draft-recipients";
+import type { DraftRecipientUpdate, DraftSendContext } from "@/lib/email-draft-recipients";
 import type { PendingEmailDraft } from "@/lib/types";
 import { inboxMessageDrafts } from "./inbox-fallback-projection";
 import { onceEmailSendSettled } from "@/lib/email-send-events";
@@ -9,7 +9,7 @@ export type InboxDraftActionPorts = {
   updatePendingReplyMode(draftId: string, replyMode: NonNullable<PendingEmailDraft["replyMode"]>): void;
   savePending(draftId: string, suggestedReply: string, recipients?: DraftRecipientUpdate): Promise<boolean>;
   rejectPending(draftId: string): Promise<boolean>;
-  sendPending(draftId: string, recipients?: DraftRecipientUpdate): Promise<boolean>;
+  sendPending(draftId: string, recipients?: DraftRecipientUpdate, context?: DraftSendContext): Promise<boolean>;
   /** Applies a change to a draft wherever the Inbox shows it: loaded pages, the open message and its cache. */
   updateShownDraft(draftId: string, updater: (draft: PendingEmailDraft) => PendingEmailDraft): void;
   /** Takes a draft out of the Inbox; `collapse` also closes the conversation row it sat under. */
@@ -57,9 +57,9 @@ export function createInboxDraftActions(ports: InboxDraftActionPorts) {
    * With delayed sending the draft is only queued here, so the list reloads again once the
    * send settles: a completed send shows in the conversation, an undone one returns as a draft.
    */
-  async function send(draftId: string, recipients?: DraftRecipientUpdate) {
+  async function send(draftId: string, recipients?: DraftRecipientUpdate, context?: DraftSendContext) {
     const stop = onceEmailSendSettled(draftId, () => { ports.clearCache(); ports.reload(); });
-    if (!await ports.sendPending(draftId, recipients)) { stop(); return false; }
+    if (!await ports.sendPending(draftId, recipients, context)) { stop(); return false; }
     ports.removeShownDraft(draftId, { collapse: false });
     ports.clearCache();
     ports.reload();

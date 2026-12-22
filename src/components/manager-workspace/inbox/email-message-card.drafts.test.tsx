@@ -113,7 +113,8 @@ describe("reply", () => {
       ["saveManualDraft", "m1", { suggestedReply: "Thanks", subject: "Re: Hello", expectedFromEmail: "owner@example.com", ...recipients, composeSignature: composedSignature }],
       ["upsertComposeDraft", "d1", { highPriority: true, expectedUpdatedAt: "v1" }],
       ["uploadDraftAttachment", "d1", file],
-      ["onSendDraft", "d1", { ...recipients, suggestedReply: "Thanks", expectedUpdatedAt: "v2" }],
+      // The card hands over the draft as it saved it, so the host can send it without saving it again.
+      ["onSendDraft", "d1", { ...recipients, suggestedReply: "Thanks", expectedUpdatedAt: "v2" }, { savedDraft: expect.objectContaining({ id: "d1", updatedAt: "v2", highPriority: true, attachments: [attachment] }) }],
     ]);
     expect(onManualDraftSaved).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
@@ -207,7 +208,7 @@ describe("forward", () => {
       ["saveForwardDraft", "m1", { toEmails: ["fwd@example.com"], ccEmails: [], bccEmails: [], note: "FYI", composeSignature: composedSignature }],
       ["upsertComposeDraft", "d2", { highPriority: true, expectedUpdatedAt: "v1" }],
       ["uploadDraftAttachment", "d2", file],
-      ["onSendDraft", "d2", { toEmails: ["sender@example.com"], ccEmails: [], bccEmails: [], replyMode: "sender_only", suggestedReply: "Thanks", expectedUpdatedAt: "v2" }],
+      ["onSendDraft", "d2", { toEmails: ["sender@example.com"], ccEmails: [], bccEmails: [], replyMode: "sender_only", suggestedReply: "Thanks", expectedUpdatedAt: "v2" }, { savedDraft: expect.objectContaining({ id: "d2", updatedAt: "v2", attachments: [attachment] }) }],
     ]);
     expect(onManualDraftSaved).toHaveBeenCalledWith(expect.objectContaining({ id: "d2", highPriority: true }));
     expect(toast).toHaveBeenCalledWith({ tone: "success", body: "Forward sent.", durationMs: 4000 });

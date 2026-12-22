@@ -16,7 +16,7 @@ import { smtpSenderCheckPendingReason } from "@/lib/smtp-sender-check";
 import { localDateKey } from "@/lib/today-model";
 import { AlarmClock, AlarmClockOff, ArrowDownUp, Check, ChevronDown, FileText, Flag, Forward, Inbox, MoreHorizontal, Pin, RefreshCw, ReplyAll, Send, Target, X } from "lucide-react";
 import { ReplyPresentationEditor } from "./reply-presentation-editor";
-import type { DraftRecipientUpdate } from "@/lib/email-draft-recipients";
+import type { DraftRecipientUpdate, DraftSendContext } from "@/lib/email-draft-recipients";
 import { DraftAttachments, useDraftFileInput } from "@/components/email/draft-attachments";
 import { useDraftComposition } from "./use-draft-composition";
 import { EmailDraftCard } from "@/components/manager-desk/email-draft-card";
@@ -171,7 +171,8 @@ export function EmailMessageCard({
     suggestedReply: string,
     recipients?: DraftRecipientUpdate,
   ) => Promise<unknown> | void;
-  onSendDraft: (draftId: string, recipients?: DraftRecipientUpdate) => Promise<unknown> | void;
+  /** `context.savedDraft` is the draft as the card just saved it, so the host can send it without saving it again. */
+  onSendDraft: (draftId: string, recipients?: DraftRecipientUpdate, context?: DraftSendContext) => Promise<unknown> | void;
   onManualDraftSaved: (draft: PendingEmailDraft) => void;
   onTriageChange: (update: EmailTriagePatch) => Promise<RoutedEmailMessage | void>;
   replyExcludedEmails?: string[];
@@ -297,8 +298,8 @@ export function EmailMessageCard({
   // Drafts this card sent. With delayed sending a send is only queued when
   // `onSendDraft` resolves; the card shows "Sending…" until the queue settles.
   const [sentDraftIds, setSentDraftIds] = useState<string[]>([]);
-  const sendDraft = useCallback(async (draftId: string, recipients?: DraftRecipientUpdate) => {
-    const result = await onSendDraft(draftId, recipients);
+  const sendDraft = useCallback(async (draftId: string, recipients?: DraftRecipientUpdate, context?: DraftSendContext) => {
+    const result = context ? await onSendDraft(draftId, recipients, context) : await onSendDraft(draftId, recipients);
     if (result !== false) setSentDraftIds(ids => ids.includes(draftId) ? ids : [...ids, draftId]);
     return result;
   }, [onSendDraft]);
@@ -631,7 +632,7 @@ export function EmailMessageCard({
             ...recipients,
             suggestedReply: saved.suggestedReply,
             expectedUpdatedAt: saved.updatedAt,
-          });
+          }, { savedDraft: saved });
           if (!confirmed) {
             setManualError(lc("Your reply was saved, but sending was not confirmed. Review the draft before trying again.", "回复已保存，但未能确认发送。请先检查草稿再重试。", "返信は保存されましたが、送信を確認できませんでした。もう一度送る前に下書きを確認してください。"));
             return;
@@ -686,7 +687,7 @@ export function EmailMessageCard({
           bccEmails: draft.bccEmails ?? input.bccEmails,
           replyMode: draft.replyMode ?? "sender_only",
           suggestedReply: draft.suggestedReply, expectedUpdatedAt: draft.updatedAt,
-        }) : true;
+        }, { savedDraft: draft }) : true;
         if (!confirmed) {
           // Like a reply, the forward stays open with its fields so it can be reviewed and sent again.
           setDraftingUnavailable(lc("Your forward was saved, but sending was not confirmed. Review the draft before trying again.", "转发已保存，但未能确认发送。请先检查草稿再重试。", "転送は保存されましたが、送信を確認できませんでした。もう一度送る前に下書きを確認してください。"));
