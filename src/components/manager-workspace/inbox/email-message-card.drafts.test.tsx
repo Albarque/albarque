@@ -166,7 +166,7 @@ describe("reply", () => {
 });
 
 describe("another message", () => {
-  it("starts the reply afresh but keeps the priority setting", async () => {
+  it("starts the reply afresh, with the priority setting cleared", async () => {
     const { show } = renderCard();
     openReply();
     fireEvent.click(screen.getByRole("checkbox", { name: "High priority" }));
@@ -177,7 +177,7 @@ describe("another message", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reply" }));
     expect(screen.getByRole("button", { name: "Remove Other Sender" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cc" })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("checkbox", { name: "High priority" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "High priority" })).not.toBeChecked();
     expect(screen.queryByText("notes.txt")).toBeNull();
   });
 });

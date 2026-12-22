@@ -14,7 +14,8 @@ export type DraftComposition<B> = ReturnType<typeof useDraftComposition<B>>;
 /**
  * One reply, forward or new email being written in an editor: its recipients, signature,
  * priority, queued files and saved copy, saved and sent through `draft-composition`.
- * Changing `scope` (the message it answers) starts a new composition.
+ * Changing `scope` (the message it answers) starts a new composition: recipients,
+ * priority, queued files and the saved copy all start afresh.
  */
 export function useDraftComposition<B>({ scope, initialTo, signature: signatureOptions, send: sendPolicy }: {
   scope: string;
@@ -68,6 +69,7 @@ export function useDraftComposition<B>({ scope, initialTo, signature: signatureO
     setBcc([]);
     setCcVisible(false);
     setBccVisible(false);
+    setHighPriority(false);
     setAttachmentDraft(undefined);
   }
 
