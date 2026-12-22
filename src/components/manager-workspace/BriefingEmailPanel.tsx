@@ -138,7 +138,7 @@ export default function BriefingEmailPanel({ messageId, open, onClose, requested
         onDraftReplyModeChange={(id, mode) => { manager.updatePendingEmailDraftReplyMode(id, mode); updateDraft(id, draft => ({ ...draft, replyMode: mode })); }}
         onRejectDraft={async id => { const result = await manager.rejectPendingEmailDraft(id); if (result) await refresh(message.id); return result; }}
         onSaveDraft={async (id, text, recipients) => { const result = await manager.savePendingEmailDraft(id, text, recipients); if (result) await refresh(message.id); return result; }}
-        onSendDraft={async (id, recipients) => { const result = await manager.sendPendingEmailDraft(id, recipients); if (result) await refresh(message.id); return result; }}
+        onSendDraft={async (id, recipients, context) => { const result = await manager.sendPendingEmailDraft(id, recipients, context); if (result) await refresh(message.id); return result; }}
         onManualDraftSaved={() => { void refresh(message.id); }}
         onTriageChange={async patch => {
           const saved = await manager.updateEmailMessageTriage(message.id, patch);

@@ -17,7 +17,7 @@ import { ProviderFolderNav, ProviderFolderSelect } from "./inbox/provider-folder
 import { MoveToFolderDialog, moveTargets } from "./inbox/move-to-folder-dialog";
 import { folderSearchQuery, moveMessagesToFolder, refreshMailFolders, requestMailRefresh, searchFolderId, useMailFolders, type MailFolderSummary } from "@/lib/mail-folders-client";
 import { setSidebarInboxClaimed, useSidebarInboxSlot } from "@/components/chrome/sidebar-inbox-slot";
-import { accountInboxPicks, backFromOnlyInboxCategory, canonicalInboxHref, categoryPicksAsSlugs, cycleInboxChip, hasInboxFilterParams, inboxEffectivePicks, inboxMailboxParams, inboxMailStatuses, inboxOnlyViewScope, inboxQueryForChipSelections, inboxSearchToolsQuery, inboxSelectionParams, inboxViewQuery, initialInboxPicks, legacyInboxMailbox, migratedInboxPicks, onInboxMailboxRequest, onInboxSelectionRequest, readInboxChipSelections, saveInboxChipSelections, setInboxOnlyView, setSidebarMailbox, showOnlyInboxCategory, startupInboxPicks, withInboxLeaveOuts, withoutMailFolders } from "@/lib/inbox-view-selection";
+import { accountInboxPicks, backFromOnlyInboxCategory, canonicalInboxHref, categoryPicksAsSlugs, cycleInboxChip, hasInboxFilterParams, inboxEffectivePicks, inboxMailboxParams, inboxMailStatuses, inboxOnlyViewScope, inboxQueryForChipSelections, inboxSearchToolsQuery, inboxSelectionParams, inboxViewQuery, initialInboxPicks, legacyInboxMailbox, migratedInboxPicks, onInboxMailboxRequest, onInboxSelectionRequest, readInboxChipSelections, saveInboxChipSelections, setInboxOnlyView, setSidebarInboxAccounts, setSidebarMailbox, showOnlyInboxCategory, startupInboxPicks, withInboxLeaveOuts, withoutMailFolders } from "@/lib/inbox-view-selection";
 import { useInboxLeftOut, useInboxOnlyView } from "@/lib/use-inbox-view-selection";
 import { MAX_INBOX_CATEGORIES, visibleInboxSelection, visibleMailStatuses, resolveInboxCategorySelection, resolveInboxStatusSelection, inboxAccountIds, readInboxQueryParams } from "@/lib/inbox-query";
 import { ApprovalInbox } from "./ApprovalInbox";
@@ -871,6 +871,12 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     setSidebarMailbox(shownMailbox === "inbox" ? null : shownMailbox);
     return () => setSidebarMailbox(null);
   }, [shownMailbox]);
+  // Picks made in the sidebar here belong to this account filter; off this page the Inbox opens on all accounts.
+  const shownAccountKey = active ? mailAccountFilterKey : "";
+  useEffect(() => {
+    setSidebarInboxAccounts(shownAccountKey);
+    return () => setSidebarInboxAccounts("");
+  }, [shownAccountKey]);
   const changeMailboxRef = useRef<(view: InboxMailbox) => Promise<void>>(async () => undefined);
   useEffect(() => active ? onInboxMailboxRequest(view => {
     if (view in inboxMailboxLabels) void changeMailboxRef.current(view as InboxMailbox);

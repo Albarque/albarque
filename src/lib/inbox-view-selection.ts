@@ -215,23 +215,29 @@ export function inboxMailboxParams(view: InboxMailboxView, legacyMailbox: string
     refine: null,
   };
 }
-/**
- * The address that opens the Inbox on picks, as the sidebar writes it off the Inbox page. Unlike
- * `canonicalInboxHref`, statuses keep the order given (an exclusion may come first) and repeats stay.
- */
-export function inboxSelectionHref(statuses: string[], categories: string[]) {
-  const params = new URLSearchParams();
-  for (const status of statuses) {
-    if (status.startsWith("!")) params.append("excludeWorkflow", status.slice(1));
-    else params.append("workflow", status);
-  }
-  for (const category of categories) params.append("category", category);
-  const query = params.toString();
-  return query ? `/inbox?${query}` : "/inbox";
+/** The address updates of an Inbox account filter (`inboxChipStorageKey`'s account key; "" for all). */
+function inboxAccountParams(accountKey: string): InboxParamUpdates {
+  return accountKey ? { accountId: accountKey.split(",") } : {};
 }
-/** The address that opens the Inbox on a search, as the sidebar writes it for a mailbox folder. */
-export function inboxSearchHref(q: string) {
-  return `/inbox?q=${encodeURIComponent(q)}`;
+/**
+ * The address that opens the Inbox on picks, as the sidebar writes it off the Inbox page: the same
+ * canonical form the Inbox page writes (`canonicalInboxHref`), so each view has one address. The
+ * account filter (`accountKey`, "" for all accounts) stays in the address.
+ */
+export function inboxSelectionHref(statuses: string[], categories: string[], accountKey = "") {
+  return canonicalInboxHref("/inbox", "", {
+    workflow: statuses.filter(value => !value.startsWith("!")),
+    excludeWorkflow: statuses.filter(value => value.startsWith("!")).map(value => value.slice(1)),
+    category: categories,
+    ...inboxAccountParams(accountKey),
+  });
+}
+/**
+ * The address that opens the Inbox on a search, as the sidebar writes it for a mailbox folder,
+ * with `q` encoded as the Inbox page writes it (form encoding, `+` for spaces).
+ */
+export function inboxSearchHref(q: string, accountKey = "") {
+  return canonicalInboxHref("/inbox", "", { q, ...inboxAccountParams(accountKey) });
 }
 /** Whether an address picks statuses or categories itself, so saved picks don't apply. */
 export function hasInboxFilterParams(params: { has: (key: string) => boolean }) {
@@ -500,6 +506,15 @@ const shownMailbox = sessionValue<string | null>(null);
 export const getSidebarMailbox = shownMailbox.get;
 export const setSidebarMailbox = shownMailbox.set;
 export const subscribeSidebarMailbox = shownMailbox.subscribe;
+/**
+ * The account filter of the Inbox page while it is showing (`inboxChipStorageKey`'s account key),
+ * and "" (all accounts) off it, where the Inbox opens on all accounts. The sidebar's picks, saved
+ * picks and "only this" use it as their account scope, as the Inbox page does. The Inbox page publishes it.
+ */
+const shownAccounts = sessionValue("");
+export const getSidebarInboxAccounts = shownAccounts.get;
+export const setSidebarInboxAccounts = shownAccounts.set;
+export const subscribeSidebarInboxAccounts = shownAccounts.subscribe;
 
 /**
  * A mail status and category selection picked in the sidebar outside the Inbox page. `q`, when
@@ -513,10 +528,10 @@ export const onInboxSelectionRequest = selectionRequests.listen;
 /**
  * Where the sidebar sends the user for a selection: a loaded Inbox takes it and writes it to the
  * address itself, so the sidebar only opens the Inbox; otherwise, and always while the Inbox page
- * shows another mailbox, the selection goes by address.
+ * shows another mailbox, the selection goes by address, within the account filter `accountKey`.
  */
-export function inboxSelectionTarget(request: InboxSelectionRequest, otherMailbox: boolean) {
-  const href = request.q !== undefined ? inboxSearchHref(request.q) : inboxSelectionHref(request.statuses, request.categories);
+export function inboxSelectionTarget(request: InboxSelectionRequest, otherMailbox: boolean, accountKey = "") {
+  const href = request.q !== undefined ? inboxSearchHref(request.q, accountKey) : inboxSelectionHref(request.statuses, request.categories, accountKey);
   if (otherMailbox) return href;
   return requestInboxSelection(request) ? "/inbox" : href;
 }
@@ -531,4 +546,5 @@ export function resetInboxViewSelectionForTests() {
   inboxLeftOut.reset();
   onlyView.reset();
   shownMailbox.reset();
+  shownAccounts.reset();
 }

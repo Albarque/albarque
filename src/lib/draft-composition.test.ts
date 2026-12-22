@@ -147,6 +147,13 @@ describe("sendComposition", () => {
     expect(send).toHaveBeenCalledWith("d1", { note: "ok" });
   });
 
+  it("hands the host the draft as the caller saved it", async () => {
+    const send = vi.fn(async () => undefined);
+    const saved = draft({});
+    await sendComposition("d1", { note: "ok" }, { recovery: "host", send }, { savedDraft: saved });
+    expect(send).toHaveBeenCalledWith("d1", { note: "ok" }, { savedDraft: saved });
+  });
+
   it("reads the draft back after a failed request when it confirms the send itself", async () => {
     const sendEmailDraft = vi.fn(async () => { throw new Error("Network down."); });
     const readDraft = vi.fn(async () => draft({ state: "sent", ownerId: "u1" }));

@@ -26,3 +26,33 @@ export function validateRecipientAddresses(values: unknown, label: string): stri
     return [email];
   });
 }
+/** What a caller can tell a host's send about the draft it hands over. */
+export type DraftSendContext = {
+  /** The draft exactly as the caller's own save just returned it. */
+  savedDraft?: PendingEmailDraft;
+};
+const savedDraftPatchKeys = new Set(["suggestedReply", "expectedUpdatedAt", "toEmails", "ccEmails", "bccEmails", "replyMode", "smtpIdentityId"]);
+/**
+ * Whether `saved` already holds everything a save of `patch` would write, at the version the
+ * patch expects, so saving it again before the send would change nothing the send reads.
+ * Anything it cannot compare (an unknown field, an address that does not validate) counts as
+ * a change, so the caller saves as before.
+ */
+export function savedDraftHolds(saved: PendingEmailDraft, patch: Record<string, unknown>): boolean {
+  if (Object.entries(patch).some(([key, value]) => value !== undefined && !savedDraftPatchKeys.has(key))) return false;
+  if (typeof patch.expectedUpdatedAt !== "string" || !patch.expectedUpdatedAt || patch.expectedUpdatedAt !== saved.updatedAt) return false;
+  if (saved.state !== "draft" || patch.suggestedReply !== saved.suggestedReply) return false;
+  if (patch.replyMode !== undefined && patch.replyMode !== saved.replyMode) return false;
+  if (patch.smtpIdentityId !== undefined && patch.smtpIdentityId !== saved.smtpIdentityId) return false;
+  const savedLists = { toEmails: saved.toEmails?.length ? saved.toEmails : saved.toEmail ? [saved.toEmail] : [], ccEmails: saved.ccEmails ?? [], bccEmails: saved.bccEmails ?? [] };
+  try {
+    return (["toEmails", "ccEmails", "bccEmails"] as const).every(key => {
+      if (patch[key] === undefined) return true;
+      const written = validateRecipientAddresses(patch[key], key);
+      const held = validateRecipientAddresses(savedLists[key], key);
+      return written.length === held.length && written.every((email, index) => email === held[index]);
+    });
+  } catch {
+    return false;
+  }
+}

@@ -1307,9 +1307,9 @@ export async function sendEmailDraft(
   });
   if (calendarReply) {
     // An RSVP is not a written reply: it teaches no writing style and changes no follow-up state.
-    await applySentCalendarReply(userId, calendarReply, supabase);
+    const { calendarSync } = await applySentCalendarReply(userId, calendarReply, supabase);
     const done = performance.now();
-    return { sentAt, timing: {
+    return { sentAt, calendarSync, timing: {
       claimMs: roundEmailSendTiming(claimedAt - startedAt),
       preparationMs: roundEmailSendTiming(preparedAt - claimedAt),
       providerMs: roundEmailSendTiming(providerAcceptedAt - preparedAt),
