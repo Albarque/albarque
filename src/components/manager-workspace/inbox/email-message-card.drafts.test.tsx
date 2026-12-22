@@ -113,7 +113,8 @@ describe("reply", () => {
       ["saveManualDraft", "m1", { suggestedReply: "Thanks", subject: "Re: Hello", expectedFromEmail: "owner@example.com", ...recipients, composeSignature: composedSignature }],
       ["upsertComposeDraft", "d1", { highPriority: true, expectedUpdatedAt: "v1" }],
       ["uploadDraftAttachment", "d1", file],
-      ["onSendDraft", "d1", { ...recipients, suggestedReply: "Thanks", expectedUpdatedAt: "v2" }],
+      // The card hands over the draft as it saved it, so the host can send it without saving it again.
+      ["onSendDraft", "d1", { ...recipients, suggestedReply: "Thanks", expectedUpdatedAt: "v2" }, { savedDraft: expect.objectContaining({ id: "d1", updatedAt: "v2", highPriority: true, attachments: [attachment] }) }],
     ]);
     expect(onManualDraftSaved).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
@@ -166,7 +167,7 @@ describe("reply", () => {
 });
 
 describe("another message", () => {
-  it("starts the reply afresh but keeps the priority setting", async () => {
+  it("starts the reply afresh, with the priority setting cleared", async () => {
     const { show } = renderCard();
     openReply();
     fireEvent.click(screen.getByRole("checkbox", { name: "High priority" }));
@@ -177,7 +178,7 @@ describe("another message", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reply" }));
     expect(screen.getByRole("button", { name: "Remove Other Sender" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cc" })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("checkbox", { name: "High priority" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "High priority" })).not.toBeChecked();
     expect(screen.queryByText("notes.txt")).toBeNull();
   });
 });
@@ -207,7 +208,7 @@ describe("forward", () => {
       ["saveForwardDraft", "m1", { toEmails: ["fwd@example.com"], ccEmails: [], bccEmails: [], note: "FYI", composeSignature: composedSignature }],
       ["upsertComposeDraft", "d2", { highPriority: true, expectedUpdatedAt: "v1" }],
       ["uploadDraftAttachment", "d2", file],
-      ["onSendDraft", "d2", { toEmails: ["sender@example.com"], ccEmails: [], bccEmails: [], replyMode: "sender_only", suggestedReply: "Thanks", expectedUpdatedAt: "v2" }],
+      ["onSendDraft", "d2", { toEmails: ["sender@example.com"], ccEmails: [], bccEmails: [], replyMode: "sender_only", suggestedReply: "Thanks", expectedUpdatedAt: "v2" }, { savedDraft: expect.objectContaining({ id: "d2", updatedAt: "v2", attachments: [attachment] }) }],
     ]);
     expect(onManualDraftSaved).toHaveBeenCalledWith(expect.objectContaining({ id: "d2", highPriority: true }));
     expect(toast).toHaveBeenCalledWith({ tone: "success", body: "Forward sent.", durationMs: 4000 });
@@ -227,16 +228,23 @@ describe("forward", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   });
 
-  it("closes the forward and asks to check delivery when the host does not confirm the send", async () => {
+  it("keeps the forward open with its fields when the host does not confirm the send", async () => {
     onSendDraft.answer = (async () => false);
     renderCard();
     openForward();
+    fireEvent.click(screen.getByRole("checkbox", { name: "High priority" }));
     await press("Send");
-    expect(calls.map(call => call[0])).toEqual(["saveForwardDraft", "onSendDraft"]);
+    expect(calls.map(call => call[0])).toEqual(["saveForwardDraft", "upsertComposeDraft", "onSendDraft"]);
     expect(onManualDraftSaved).toHaveBeenCalled();
-    expect(screen.getByText("Your forward was saved. Check its delivery status before trying again.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.getByText("Your forward was saved, but sending was not confirmed. Review the draft before trying again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove fwd@example.com" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "High priority" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
     expect(toast).not.toHaveBeenCalled();
+    // A retry saves over the same version, so a forward that did go out is not saved and sent again.
+    calls.length = 0;
+    await press("Send");
+    expect(calls[0]).toEqual(["saveForwardDraft", "m1", { toEmails: ["fwd@example.com"], ccEmails: [], bccEmails: [], note: "FYI", composeSignature: composedSignature, expectedUpdatedAt: "v2" }]);
   });
 
   it("stops before uploading when the priority write is not confirmed", async () => {

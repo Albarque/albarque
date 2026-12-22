@@ -4,6 +4,7 @@ import { useProductTransport } from "@/lib/product-transport/context";
 import { useInputsChanged } from "@/lib/use-render-inputs";
 import { normalizeEmailDraftSignature } from "@/lib/email-drafting-preferences";
 import { flushRecipientEmails, saveComposition, sendComposition, type HostSendPolicy } from "@/lib/draft-composition";
+import type { DraftSendContext } from "@/lib/email-draft-recipients";
 import type { EmailDraftSignature, PendingEmailDraft } from "@/lib/types";
 import type { ComposeRecipient } from "./compose";
 import { useQueuedDraftAttachments } from "@/components/email/draft-attachments";
@@ -14,7 +15,8 @@ export type DraftComposition<B> = ReturnType<typeof useDraftComposition<B>>;
 /**
  * One reply, forward or new email being written in an editor: its recipients, signature,
  * priority, queued files and saved copy, saved and sent through `draft-composition`.
- * Changing `scope` (the message it answers) starts a new composition.
+ * Changing `scope` (the message it answers) starts a new composition: recipients,
+ * priority, queued files and the saved copy all start afresh.
  */
 export function useDraftComposition<B>({ scope, initialTo, signature: signatureOptions, send: sendPolicy }: {
   scope: string;
@@ -68,6 +70,7 @@ export function useDraftComposition<B>({ scope, initialTo, signature: signatureO
     setBcc([]);
     setCcVisible(false);
     setBccVisible(false);
+    setHighPriority(false);
     setAttachmentDraft(undefined);
   }
 
@@ -150,8 +153,8 @@ export function useDraftComposition<B>({ scope, initialTo, signature: signatureO
       return saved!;
     },
     /** Hands the saved draft to the host's send; resolves to whether the host confirmed it. */
-    async send(draftId: string, body: B) {
-      return (await sendComposition(draftId, body, sendPolicy)).confirmed;
+    async send(draftId: string, body: B, context?: DraftSendContext) {
+      return (await sendComposition(draftId, body, sendPolicy, context)).confirmed;
     },
     /** Clears what a finished save leaves behind: the priority and the saved copy. */
     finish() {

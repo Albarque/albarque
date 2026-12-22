@@ -2,6 +2,7 @@ import type { ProductTransport } from "./product-transport/types";
 import type { PendingEmailDraft } from "./types";
 import type { QueuedDraftSendOptions } from "./email-send-events";
 import { sendDraftWithOutcome } from "./draft-send-outcome";
+import type { DraftSendContext } from "./email-draft-recipients";
 
 /**
  * One outgoing draft (a reply, a forward or a new email) on its way out: its recipients,
@@ -84,7 +85,7 @@ export async function saveComposition<E>(mailDrafts: DraftCompositionTransport, 
  * this module sends, and on a failed request reads the draft back to tell a send that
  * went through from one that did not.
  */
-export type HostSendPolicy<B> = { recovery: "host"; send: (draftId: string, body: B) => Promise<unknown> | unknown };
+export type HostSendPolicy<B> = { recovery: "host"; send: (draftId: string, body: B, context?: DraftSendContext) => Promise<unknown> | unknown };
 export type OutcomeSendPolicy = {
   recovery: "outcome";
   mailDrafts: Pick<ProductTransport["mailDrafts"], "sendEmailDraft">;
@@ -96,11 +97,12 @@ export type OutcomeSendPolicy = {
 export type HostSendResult = { kind: "host"; confirmed: boolean; result: unknown };
 export type OutcomeSendResult = Awaited<ReturnType<typeof sendDraftWithOutcome>>;
 
-export function sendComposition<B>(draftId: string, body: B, policy: HostSendPolicy<B>): Promise<HostSendResult>;
+/** `context` goes to a host send only: the draft as the caller just saved it, so the host need not save it again. */
+export function sendComposition<B>(draftId: string, body: B, policy: HostSendPolicy<B>, context?: DraftSendContext): Promise<HostSendResult>;
 export function sendComposition(draftId: string, body: Record<string, unknown>, policy: OutcomeSendPolicy): Promise<OutcomeSendResult>;
-export async function sendComposition<B>(draftId: string, body: B, policy: HostSendPolicy<B> | OutcomeSendPolicy): Promise<HostSendResult | OutcomeSendResult> {
+export async function sendComposition<B>(draftId: string, body: B, policy: HostSendPolicy<B> | OutcomeSendPolicy, context?: DraftSendContext): Promise<HostSendResult | OutcomeSendResult> {
   if (policy.recovery === "host") {
-    const result = await policy.send(draftId, body);
+    const result = context ? await policy.send(draftId, body, context) : await policy.send(draftId, body);
     return { kind: "host", confirmed: result !== false, result };
   }
   return sendDraftWithOutcome(policy.mailDrafts, draftId, policy.readDraft, policy.ownerId, policy.fallbackMessage, body as Record<string, unknown>, policy.sendOptions);

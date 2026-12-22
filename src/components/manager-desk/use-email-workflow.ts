@@ -6,7 +6,7 @@ import { isConfirmedDraftSend, needsDraftSendConfirmation, readDraftSendOutcome,
 import { onceEmailSendSettled } from "@/lib/email-send-events";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOptionalToast } from "@/components/primitives/Toast";
-import type { DraftRecipientUpdate } from "@/lib/email-draft-recipients";
+import { savedDraftHolds, type DraftRecipientUpdate, type DraftSendContext } from "@/lib/email-draft-recipients";
 import { normalizeEmailAppPassword } from "@/lib/email-app-password";
 import type { EmailForwardingConfirmationSummary, EmailProvider, EmailSettingsSummary, EmailSummaryReport, EmailTriagePatch, GenerateDraftResult, PendingEmailDraft, RoutedEmailMessage } from "@/lib/types";
 import { emptyEmailForms, workspaceWithEmailState, usesMailForwarding, type EmailConnectorForm } from "./shared";
@@ -363,10 +363,15 @@ export function useEmailWorkflow(core: WorkspaceCore, userId: string) {
     notifyEmail(replyMode === "reply_all" ? "Draft will reply all." : "Draft will reply only to the sender.", "success");
   }
 
+  /** What a save of the draft writes: its text and recipients, at the version the caller expects. */
+  function pendingDraftPatch(currentDraft: PendingEmailDraft | undefined, suggestedReply: string, recipients?: DraftRecipientUpdate) {
+    return { suggestedReply, ...(currentDraft?.updatedAt ? { expectedUpdatedAt: currentDraft.updatedAt } : {}), ...recipients };
+  }
+
   async function savePendingEmailDraft(draftId: string, suggestedReply: string, recipients?: DraftRecipientUpdate): Promise<boolean> {
     const currentDraft = core.loadedWorkspace?.emailDrafts.find(item => item.id === draftId) ?? core.loadedWorkspace?.emailMessages.flatMap(message => message.drafts?.length ? message.drafts : message.draft ? [message.draft] : []).find(item => item.id === draftId);
     try {
-      const response = await desk.emailSetup.drafts.patch(draftId, { suggestedReply, ...(currentDraft?.updatedAt ? { expectedUpdatedAt: currentDraft.updatedAt } : {}), ...recipients });
+      const response = await desk.emailSetup.drafts.patch(draftId, pendingDraftPatch(currentDraft, suggestedReply, recipients));
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => ({}))) as { error?: string };
@@ -431,7 +436,12 @@ export function useEmailWorkflow(core: WorkspaceCore, userId: string) {
     }));
   }
 
-  async function sendPendingEmailDraft(draftId: string, recipients?: DraftRecipientUpdate): Promise<boolean> {
+  /**
+   * Sends a pending draft. A caller that has just saved the draft passes it as
+   * `context.savedDraft`; when it already holds what this send would save, at the
+   * version the send expects, the draft is sent as saved instead of saved again.
+   */
+  async function sendPendingEmailDraft(draftId: string, recipients?: DraftRecipientUpdate, context?: DraftSendContext): Promise<boolean> {
     const draft = core.loadedWorkspace?.emailDrafts.find((item) => item.id === draftId) ??
       core.loadedWorkspace?.emailMessages.flatMap((message) => message.drafts?.length ? message.drafts : message.draft ? [message.draft] : []).find((item) => item.id === draftId);
 
@@ -457,8 +467,14 @@ export function useEmailWorkflow(core: WorkspaceCore, userId: string) {
           notifyEmail("Draft unavailable. Refresh and review before sending.");
           return false;
         }
-        const saved = await savePendingEmailDraft(draftId, recipients?.suggestedReply ?? draft!.suggestedReply, recipients);
-        if (!saved || !scope.active) return false;
+        const suggestedReply = recipients?.suggestedReply ?? draft!.suggestedReply;
+        const savedDraft = context?.savedDraft?.id === draftId ? context.savedDraft : undefined;
+        if (savedDraft && savedDraftHolds(savedDraft, pendingDraftPatch(draft, suggestedReply, recipients))) {
+          savedDraftVersions.current[draftId] = savedDraft.updatedAt;
+        } else {
+          const saved = await savePendingEmailDraft(draftId, suggestedReply, recipients);
+          if (!saved || !scope.active) return false;
+        }
 
         const expectedUpdatedAt = savedDraftVersions.current[draftId];
         const outcome = await sendDraftWithOutcome(mailDrafts,
