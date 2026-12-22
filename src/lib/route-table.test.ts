@@ -4,6 +4,7 @@ import {
   isClientSwitchableHref,
   mapPathToNav,
   navigationModeFor,
+  prefetchKeyForHref,
   prefetchKeyForPath,
   primarySurfaceForPath,
 } from "./route-table";
@@ -33,6 +34,13 @@ describe("route table", () => {
       expect(isClientSwitchableHref(path), path).toBe(false);
       expect(mapPathToNav(path), path).toBe(path.slice(1));
     }
+  });
+
+  it("prefetches for an href by its pathname, without its query or fragment", () => {
+    expect(prefetchKeyForHref("/inbox#thread")).toBe("inbox");
+    expect(prefetchKeyForHref("/calendar?itemId=abc#top")).toBe("calendar");
+    expect(prefetchKeyForHref("/today#x?y")).toBe("today");
+    expect(prefetchKeyForHref("/relationships/abc#x")).toBeNull();
   });
 
   it("gives every path under one first segment the same nav item", () => {

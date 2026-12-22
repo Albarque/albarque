@@ -101,6 +101,11 @@ export function prefetchKeyForPath(pathname: string): SurfacePrefetchKey | null 
   return ROUTE_BY_PATH.get(pathname)?.prefetch ?? null;
 }
 
+/** The chunk to prefetch for an href, read from its pathname alone (no query or fragment). */
+export function prefetchKeyForHref(href: string): SurfacePrefetchKey | null {
+  return prefetchKeyForPath(pathnameOfHref(href));
+}
+
 /** The nav item to highlight for the current pathname. */
 export function mapPathToNav(path: string | null): string {
   if (!path || path === "/") return "manager";
