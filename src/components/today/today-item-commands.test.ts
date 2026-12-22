@@ -171,7 +171,19 @@ describe("dismissing a Proposal", () => {
     expect(toasts).toEqual([]);
   });
 
-  it("keeps a Proposal the server left pending, and says so only when nothing was rejected", async () => {
+  it("says so when one of the Proposals for the same calendar event could not be rejected", async () => {
+    const first = event("p1", "v1"), second = event("p2", "v2");
+    const { commands, decide, proposals, toasts } = harness({
+      proposals: [first, second, other],
+      decide: async id => id === "p2" ? Promise.reject(new Error("This proposal changed.")) : { proposal: { ...first, status: "rejected", updatedAt: "v1b" } },
+    });
+    await commands.dismissProposal(first);
+    expect(decide.mock.calls.map(([id]) => id)).toEqual(["p1", "p2"]);
+    expect(proposals().map(packet => packet.id)).toEqual(["p2", "p-other"]);
+    expect(toasts.map(toast => toast.body)).toEqual(["Could not dismiss the proposal."]);
+  });
+
+  it("keeps a Proposal the server left pending, and says so when it was not rejected", async () => {
     const { commands, proposals, toasts } = harness({
       proposals: [other],
       decide: async () => ({ proposal: { ...other, status: "partially_approved", updatedAt: "u2" } }),

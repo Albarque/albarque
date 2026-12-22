@@ -93,7 +93,7 @@ export function createTodayItemCommands(deps: TodayItemCommandDeps) {
   /**
    * Reject a Proposal, and every Proposal for the same calendar event. Those rejected leave Today's
    * list, are recorded as Dismissed and the review projections are told; Today does not reload the
-   * workspace. Says so only when none could be rejected.
+   * workspace. Says so when any of them could not be rejected; those stay in the list.
    */
   function dismissProposal(proposal: ReviewPacketSummary): Promise<void> {
     if (pending.proposals.has(proposal.id)) return Promise.resolve();
@@ -107,7 +107,7 @@ export function createTodayItemCommands(deps: TodayItemCommandDeps) {
       todayOwner: deps.ownerId,
       notifyReview: true,
     }).then(decided => {
-      if (!decided.length) toasts.toast({ body: words.couldNotDismissProposal });
+      if (decided.length < targets.length) toasts.toast({ body: words.couldNotDismissProposal });
     }).finally(() => { for (const target of targets) pending.proposals.delete(target.id); });
   }
   /** Dismiss: a Proposal is rejected; anything else is recorded as Dismissed, its emails settled, with Undo. */

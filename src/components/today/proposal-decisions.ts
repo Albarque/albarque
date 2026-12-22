@@ -1,5 +1,6 @@
 import { announceChange } from "@/lib/change-events";
 import { notifyContextualReviewChanged } from "@/lib/contextual-review-events";
+import type { ApprovalItem } from "@/lib/approval-inbox";
 import type { ProposalsTransport } from "@/lib/proposals-client";
 import { calendarProposalEventKey } from "@/lib/today-activity";
 import type { ReviewPacketSummary } from "@/lib/types";
@@ -64,6 +65,22 @@ export function calendarSiblings<Packet extends ReviewPacketSummary>(proposal: P
   const eventKey = calendarProposalEventKey(proposal);
   return eventKey ? loaded.filter(packet => packet.id === proposal.id || calendarProposalEventKey(packet) === eventKey) : [proposal];
 }
+/**
+ * The other calendar Proposals for the same event as `proposal` among the rows of a review list.
+ * A row does not hold its changes, so each open calendar row is read; one that cannot be read is
+ * left out.
+ */
+export async function listedCalendarSiblings<Packet extends ReviewPacketSummary>(
+  proposal: Packet,
+  rows: Array<Pick<ApprovalItem, "kind" | "id" | "item_type" | "status">>,
+  read: (id: string) => Promise<Packet | undefined>,
+): Promise<Packet[]> {
+  if (!calendarProposalEventKey(proposal)) return [];
+  const candidates = rows.filter(row => row.kind === "proposal" && row.id !== proposal.id && row.item_type === "create_calendar_item" && ["pending", "partially_approved"].includes(row.status));
+  const reads = await Promise.allSettled(candidates.map(row => read(row.id)));
+  const loaded = reads.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);
+  return calendarSiblings(proposal, loaded).filter(packet => packet.id !== proposal.id);
+}
 /** A decision that rejects every change a Proposal holds. */
 export function rejectAllChanges(proposal: Pick<ReviewPacketSummary, "id" | "updatedAt" | "mutations">): ProposalDecision {
   return { action: "reject_selected", target: proposal, selectedMutationIds: proposal.mutations.map(mutation => mutation.id), mutationOnly: true };
@@ -79,11 +96,19 @@ async function followUp(decided: DecidedProposal[], followUps: ProposalFollowUps
   if (followUps.refreshWorkspace) await followUps.refreshWorkspace();
   if (followUps.notifyReview) notifyContextualReviewChanged();
 }
-/** Decide one Proposal and run the follow-ups. Throws the transport's error, and then runs none. */
-export async function decideProposal(proposals: Decide, decision: ProposalDecision, followUps: ProposalFollowUps = {}): Promise<DecidedProposal> {
+/**
+ * Decide one Proposal and run the follow-ups. Throws the transport's error, and then runs none.
+ * Once it is saved, the decisions `alongside` it are sent too, those refused left out, and the
+ * follow-ups run once for all that were decided, this Proposal first.
+ */
+export async function decideProposal(proposals: Decide, decision: ProposalDecision, followUps: ProposalFollowUps = {}, alongside: ProposalDecision[] = []): Promise<DecidedProposal> {
   const decided = await proposals.decide(decision.target.id, proposalDecisionBody(decision));
-  await followUp([decided], followUps);
+  await followUp([decided, ...await decideEach(proposals, alongside)], followUps);
   return decided;
+}
+async function decideEach(proposals: Decide, decisions: ProposalDecision[]) {
+  const results = await Promise.allSettled(decisions.map(decision => proposals.decide(decision.target.id, proposalDecisionBody(decision))));
+  return results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
 }
 /**
  * Decide several Proposals together. Each is sent at once; those refused are left out. The
@@ -91,8 +116,7 @@ export async function decideProposal(proposals: Decide, decision: ProposalDecisi
  * refused decision.
  */
 export async function decideProposals(proposals: Decide, decisions: ProposalDecision[], followUps: ProposalFollowUps = {}): Promise<DecidedProposal[]> {
-  const results = await Promise.allSettled(decisions.map(decision => proposals.decide(decision.target.id, proposalDecisionBody(decision))));
-  const decided = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+  const decided = await decideEach(proposals, decisions);
   if (decided.length) await followUp(decided, followUps);
   return decided;
 }
