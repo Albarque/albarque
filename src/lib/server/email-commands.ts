@@ -452,8 +452,9 @@ export async function updateEmailMessageTriage(
     const head = await supabase.rpc("om_conversation_head_for_message", { p_user: userId, p_message: messageId });
     const current = Array.isArray(head?.data) ? head.data[0] as EmailMessageRow | undefined : undefined;
     if (head?.error || !current || current.id !== input.expectedConversationHeadId || current.triage_updated_at !== input.expectedUpdatedAt) throw new EmailServiceConflictError("Conversation changed. Review the latest status.");
+    let reverse: EmailMessageCommand | undefined;
     if (input.disposition && input.disposition !== current.triage_disposition) {
-      const reverse: EmailMessageCommand = input.disposition === "archived" ? "archive" : input.disposition === "spam" ? "mark_spam" : input.disposition === "trash" ? "mark_trash" : current.triage_disposition === "spam" ? "not_spam" : "restore";
+      reverse = input.disposition === "archived" ? "archive" : input.disposition === "spam" ? "mark_spam" : input.disposition === "trash" ? "mark_trash" : current.triage_disposition === "spam" ? "not_spam" : "restore";
       await mirrorMessageCommand(userId, current, reverse);
     }
     // The restore RPC expects normalized fields, built only from the user-editable copy above.
@@ -464,6 +465,9 @@ export async function updateEmailMessageTriage(
     });
     if (restored.error || !restored.data) throw new EmailServiceConflictError(restored.error?.message ?? "Conversation changed.");
     row = restored.data as EmailMessageRow;
+    // The conversation action reached the other incoming messages too; once the undo has reverted
+    // the conversation here, they follow best effort, as they did then.
+    if (reverse) await mirrorConversationCommand(userId, current, reverse);
   } else row = await writeEmailTriage(userId, messageId, patch, "user", supabase);
   const labels = await hydrateEmailLabelsForMessages(userId, [messageId], supabase);
   return mapEmailMessageRow(row as EmailMessageRow, undefined, labels.get(messageId) ?? []);

@@ -66,7 +66,8 @@ export function mailboxWorldOf(message: MailboxMirrorMessage): MailboxWorld {
  *   busy or the provider fails for now. Any other failure stops the command (it throws), so
  *   Albarque is left unchanged. Reaches accounts and the legacy Gmail connector.
  * - conversation: the other incoming messages of a conversation, best effort. Queue them all, then
- *   flush each account once. Reaches accounts only.
+ *   flush each account once. Undoing a conversation's status sends the reverse the same way. Reaches
+ *   accounts only, so the legacy Gmail connector changes the head alone, both ways.
  * - read: a bulk read change. Batched per account where the provider can, else message by message
  *   as `message` does. A message whose change failed keeps its local read state. Accounts only.
  * - open: opening a message marks it read after the response, as `message` does, unless a newer
@@ -116,6 +117,8 @@ export async function mirrorMessageCommand(
  * Policy `conversation`: a conversation action reaches every incoming message of the conversation
  * in the mailbox, not only its newest, so the thread leaves the provider's Inbox as a whole. The
  * head goes through `mirrorMessageCommand`, which surfaces its failure; the others are best effort.
+ * Undoing the conversation's status calls this again with the reverse command, after the undo has
+ * reverted the conversation in Albarque.
  */
 export async function mirrorConversationCommand(
   userId: string,
