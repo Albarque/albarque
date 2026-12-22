@@ -3,7 +3,7 @@ import { useId, type ReactNode } from "react";
 import { BellOff, ChevronDown, Clock, FilePen, OctagonAlert, Send, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { navigateClient } from "@/lib/client-navigation";
-import { requestInboxMailbox } from "@/lib/inbox-view-selection";
+import { canonicalInboxHref, requestInboxMailbox } from "@/lib/inbox-view-selection";
 import { useSidebarMailbox } from "@/lib/use-inbox-view-selection";
 import { setSidebarSectionOpen, useSidebarSectionOpen } from "./sidebar-inbox-slot";
 type Mailbox = "drafts" | "sent" | "snoozed" | "muted" | "spam" | "trash";
@@ -18,7 +18,7 @@ const MAILBOXES: Array<{ id: Mailbox; icon: ReactNode }> = [
 /** Opens a mailbox on the Inbox page, or goes there with it. */
 export function openMailbox(mailbox: string) {
   if (requestInboxMailbox(mailbox)) return;
-  navigateClient(mailbox === "inbox" ? "/inbox" : `/inbox?mailbox=${encodeURIComponent(mailbox)}`);
+  navigateClient(canonicalInboxHref("/inbox", "", { mailbox: mailbox === "inbox" ? null : mailbox }));
 }
 /**
  * The mailbox's standard places (Drafts, Sent, Snoozed, Muted, Spam, Trash) in the sidebar, below
