@@ -28,7 +28,7 @@ function chip(updatedAt = "v1") {
   return { transport, onResolved };
 }
 
-it("confirms the one tag as a Proposal decision, tells tag lists, and records nothing in Today", async () => {
+it("confirms the one tag as a Proposal decision and tells tag lists; outside the workspace it records nothing in Today", async () => {
   const reviewed = vi.fn();
   const stop = onChange("review", reviewed);
   const { transport, onResolved } = chip();
@@ -75,6 +75,28 @@ describe("inside the workspace", () => {
     await waitFor(() => expect(onResolved).toHaveBeenCalledOnce());
     expect(get).toHaveBeenCalledOnce();
     expect(workspace()).toBe(saved);
+  });
+
+  it("records the decided Proposal's outcome in the owner's Today, as the review inbox does", async () => {
+    const only = [{ id: "mu-tag", kind: "add_relationship_tag" }] as ReviewPacketSummary["mutations"];
+    const confirmed = chipInWorkspace(only);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Client" }));
+    await waitFor(() => expect(confirmed.onResolved).toHaveBeenCalledOnce());
+    const today = () => JSON.parse(window.localStorage.getItem("albarque:today-state:v1:owner-1")!);
+    expect(Object.keys(today().done)).toEqual(["proposal:p-tags"]);
+    cleanup();
+    window.localStorage.clear();
+    const dismissed = chipInWorkspace(only);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Client suggestion" }));
+    await waitFor(() => expect(dismissed.onResolved).toHaveBeenCalledOnce());
+    expect(Object.keys(today().dismissed)).toEqual(["proposal:p-tags"]);
+  });
+
+  it("records nothing in Today while the Proposal still holds other tags", async () => {
+    const { onResolved } = chipInWorkspace();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Client" }));
+    await waitFor(() => expect(onResolved).toHaveBeenCalledOnce());
+    expect(window.localStorage.length).toBe(0);
   });
 
   it("does not reload the workspace after dismissing a tag", async () => {

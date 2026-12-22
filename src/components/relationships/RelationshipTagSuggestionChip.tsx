@@ -26,9 +26,9 @@ export function RelationshipTagSuggestionChip({
     setBusy(true);
     setError(null);
     try {
-      // A tag decision tells tag lists (and so review projections); it records no Today outcome.
-      // A confirmed tag reloads the workspace, as the review inbox does after an approve; the tag
-      // is saved by then, so a reload that fails is not reported.
+      // A tag decision tells tag lists (and so review projections) and records the outcome in the
+      // owner's Today. A confirmed tag reloads the workspace, as the review inbox does after an
+      // approve; the tag is saved by then, so a reload that fails is not reported.
       await decideProposal(proposals, {
         action,
         target: { id: suggestion.proposalId, updatedAt: suggestion.updatedAt },
@@ -37,6 +37,7 @@ export function RelationshipTagSuggestionChip({
         destination: "relationships",
       }, {
         onDecided: () => notifyRelationshipTagsChanged(),
+        todayOwner: manager?.userId,
         refreshWorkspace: manager && action === "approve_selected" ? async () => {
           const { workspace } = await workspaceOps.workspace.get<typeof manager.workspace>().catch(() => ({ workspace: undefined }));
           if (workspace) manager.updateWorkspaceState(() => workspace);
