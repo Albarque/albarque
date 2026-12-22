@@ -236,7 +236,15 @@ describe("useAppNavigation", () => {
   });
 });
 
-describe("useGo (extension pages) never falls back to a document load", () => {
+describe("useGo (extension pages) navigates like useAppNavigation", () => {
+  it.each(ROWS)("%s while the framework page matches the URL", (href, primary) => {
+    window.history.replaceState(null, "", "/extensions/expense-book");
+    router.pathname = "/extensions/expense-book";
+    const { result } = renderHook(() => useGo());
+    const stop = observeNavigation();
+    act(() => result.current(href));
+    expect([stop(), router.push.mock.calls]).toEqual(primary ? [1, []] : [0, [[href]]]);
+  });
   it.each(ROWS)("%s after a client-side surface switch", (href, primary) => {
     const assign = vi.fn();
     vi.stubGlobal("location", { pathname: "/inbox", search: "", hash: "", assign });
@@ -245,6 +253,6 @@ describe("useGo (extension pages) never falls back to a document load", () => {
     const pushState = vi.spyOn(window.history, "pushState").mockImplementation(() => undefined);
     act(() => result.current(href));
     expect([pushState.mock.calls.map((call) => call[2]), assign.mock.calls, router.push.mock.calls])
-      .toEqual(primary ? [[href], [], []] : [[], [], [[href]]]);
+      .toEqual(primary ? [[href], [], []] : [[], [[href]], []]);
   });
 });
