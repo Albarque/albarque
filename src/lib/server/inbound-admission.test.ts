@@ -118,6 +118,10 @@ function memoryStore({ raceOnInsert = false, racedAccountId = undefined as strin
       if (findByKey(row.user_id as string, row.resend_email_id as string)) {
         return { failure: { code: "23505", message: "violates \"email_messages_user_id_resend_email_id_key\"" } };
       }
+      // email_messages_gmail_message_idx is unique per owner, across mailboxes and import keys.
+      if (row.gmail_message_id && messages.some((stored) => stored.user_id === row.user_id && stored.gmail_message_id === row.gmail_message_id)) {
+        return { failure: { code: "23505", message: "violates \"email_messages_gmail_message_idx\"" } };
+      }
       const stored = { ...row, id: `msg-${nextId++}` };
       messages.push(stored);
       return { message: stored as unknown as StoredInboundMessage };
@@ -130,6 +134,11 @@ function memoryStore({ raceOnInsert = false, racedAccountId = undefined as strin
     async hasGmailMessage() {
       call("hasGmailMessage");
       return false;
+    },
+    async findMailboxGmailMessage(userId, mailboxId, gmailMessageId) {
+      call("findMailboxGmailMessage");
+      const row = messages.find((stored) => stored.user_id === userId && stored.account_id === mailboxId && stored.gmail_message_id === gmailMessageId);
+      return row ? { id: row.id, direction: row.direction as string } : null;
     },
     async upsertParticipants() {
       call("upsertParticipants");
@@ -276,6 +285,22 @@ describe("inbound admission", () => {
     const unowned = memoryStore({ raceOnInsert: true });
     await routeInboundEmail(inbound(), { account }, () => unowned.store);
     expect(unowned.inviteAccounts).toEqual(["acct-1"]);
+  });
+
+  it("admits a Gmail message the syncing mailbox stored under another import key as that copy", async () => {
+    const memory = memoryStore();
+    await routeInboundEmail(inbound({ resendEmailId: "automatic-sent:1", gmailMessageId: "g-1" }), { account }, () => memory.store);
+    memory.calls.length = 0;
+    const result = await routeInboundEmail(inbound({ gmailMessageId: "g-1" }), { account }, () => memory.store);
+    expect(result).toEqual({ routed: true, duplicate: true });
+    expect(memory.calls.slice(memory.calls.indexOf("insertMessage"))).toEqual(["insertMessage", "findMailboxGmailMessage"]);
+    expect(memory.messages).toHaveLength(1);
+  });
+
+  it("does not take another mailbox's copy of the same Gmail message id", async () => {
+    const memory = memoryStore();
+    await routeInboundEmail(inbound({ resendEmailId: "other:1", gmailMessageId: "g-1" }), { account: { ...account, id: "acct-2" } }, () => memory.store);
+    await expect(routeInboundEmail(inbound({ gmailMessageId: "g-1" }), { account }, () => memory.store)).rejects.toThrow("email_messages_gmail_message_idx");
   });
 
   it.each([

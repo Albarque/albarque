@@ -308,11 +308,18 @@ async function storeMessage(
       return { outcome: { routed: true, duplicate: true } };
     }
   }
-  if (options.legacyGmailConnector && message.gmailMessageId &&
-      failure.code === "23505" && failure.message.includes("email_messages_gmail_message_idx")) {
-    // Native sync may already have stored this Gmail ID under a different
-    // import key. The index is owner-wide, so leave that mailbox's copy intact.
-    if (await store.hasGmailMessage(userId, message.gmailMessageId)) return { outcome: { routed: true, duplicate: true } };
+  if (message.gmailMessageId && failure.code === "23505" && failure.message.includes("email_messages_gmail_message_idx")) {
+    // The Gmail ID may already be stored under a different import key (by native sync, or as
+    // Albarque's own sent copy). The index is owner-wide, so leave that copy intact.
+    if (options.legacyGmailConnector && await store.hasGmailMessage(userId, message.gmailMessageId)) {
+      return { outcome: { routed: true, duplicate: true } };
+    }
+    // A sync admits only its own mailbox's copy: another mailbox's row is not this message.
+    const copy = options.account && await store.findMailboxGmailMessage(userId, options.account.id, message.gmailMessageId);
+    if (copy) {
+      if (copy.direction !== admission.direction) throw new Error("Message direction mismatch.");
+      return { outcome: { routed: true, duplicate: true } };
+    }
   }
   console.error("[mail-import-store] failed", { ...mailDatabaseFailureMetadata(failure) });
   throw new Error(failure.message);

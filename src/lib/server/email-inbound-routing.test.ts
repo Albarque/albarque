@@ -777,7 +777,32 @@ describe("routeInboundEmail recovers from a racing insert", () => {
     expect(h.trace.at(-1)).toBe(`email_messages select [id] where user_id="user-1" gmail_message_id="g-1" maybeSingle`);
   });
 
-  it("fails on the Gmail index conflict outside a legacy import", async () => {
+  it("treats a Gmail message this mailbox already stored under another import key as a duplicate", async () => {
+    respondWith({
+      ...leaseHeld,
+      "email_messages insert single": { error: { code: "23505", message: "violates \"email_messages_gmail_message_idx\"" } },
+      "email_messages select maybeSingle": (query) => (query.columns === "id,direction" ? { data: { id: "msg-sent", direction: "incoming" } } : undefined),
+    });
+    await expect(routeInboundEmail(event({ gmailMessageId: "g-1" }), { account })).resolves.toEqual({ routed: true, duplicate: true });
+    expect(h.trace.at(-1)).toBe(`email_messages select [id,direction] where user_id="user-1" account_id="acct-1" gmail_message_id="g-1" maybeSingle`);
+  });
+
+  it("fails on the Gmail index conflict when no copy in the syncing mailbox holds it", async () => {
+    respondWith({ ...leaseHeld, "email_messages insert single": { error: { code: "23505", message: "violates \"email_messages_gmail_message_idx\"" } } });
+    await expect(routeInboundEmail(event({ gmailMessageId: "g-1" }), { account })).rejects.toThrow("email_messages_gmail_message_idx");
+    expect(h.trace.at(-1)).toBe(`email_messages select [id,direction] where user_id="user-1" account_id="acct-1" gmail_message_id="g-1" maybeSingle`);
+  });
+
+  it("refuses the syncing mailbox's Gmail copy stored in the other direction", async () => {
+    respondWith({
+      ...leaseHeld,
+      "email_messages insert single": { error: { code: "23505", message: "violates \"email_messages_gmail_message_idx\"" } },
+      "email_messages select maybeSingle": (query) => (query.columns === "id,direction" ? { data: { id: "msg-sent", direction: "outgoing" } } : undefined),
+    });
+    await expect(routeInboundEmail(event({ gmailMessageId: "g-1" }), { account })).rejects.toThrow("Message direction mismatch.");
+  });
+
+  it("fails on the Gmail index conflict for forwarded mail", async () => {
     respondWith({ "email_messages insert single": { error: { code: "23505", message: "violates \"email_messages_gmail_message_idx\"" } } });
     await expect(routeInboundEmail(event({ gmailMessageId: "g-1" }))).rejects.toThrow("email_messages_gmail_message_idx");
     expect(h.trace.at(-1)).toMatch(/^email_messages insert /);

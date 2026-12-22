@@ -83,6 +83,8 @@ export interface InboundAdmissionStore {
   /** The row another writer stored under the same import key while this one was inserting. */
   findRacedMessage(userId: string, importKey: string): Promise<{ id: string; account_id?: string | null; direction?: string | null } | null>;
   hasGmailMessage(userId: string, gmailMessageId: string): Promise<boolean>;
+  /** This mailbox's stored copy of a Gmail message, whatever import key it was stored under. */
+  findMailboxGmailMessage(userId: string, mailboxId: string, gmailMessageId: string): Promise<{ id: string; direction?: string | null } | null>;
   upsertParticipants(rows: ParticipantRow[]): Promise<StoreFailure | null>;
   recordCalendarInvites(input: { userId: string; messageId: string; accountId: string | null | undefined; attachments: EmailAttachmentSummary[]; bytesById: Map<string, Buffer> | undefined }): Promise<void>;
   finishSearchImport(userId: string, messageId: string): Promise<void>;
@@ -222,6 +224,17 @@ export function openSupabaseInboundAdmissionStore(): InboundAdmissionStore {
         .eq("gmail_message_id", gmailMessageId)
         .maybeSingle();
       return !error && Boolean(data);
+    },
+    async findMailboxGmailMessage(userId, mailboxId, gmailMessageId) {
+      // email_messages_gmail_message_idx is unique on (user_id, gmail_message_id), so this finds
+      // the one row that blocks the insert, and only when it is this mailbox's.
+      const { data, error } = await db.from("email_messages")
+        .select("id,direction")
+        .eq("user_id", userId)
+        .eq("account_id", mailboxId)
+        .eq("gmail_message_id", gmailMessageId)
+        .maybeSingle();
+      return error ? null : data;
     },
     async upsertParticipants(rows) {
       const { error } = await db.from("email_message_participants").upsert(rows, { onConflict: "user_id,message_id,role,email_normalized" });
