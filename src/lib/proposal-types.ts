@@ -72,16 +72,6 @@ export type ProposalMatchCandidate = {
   confidence?: number;
   candidateTitle?: string;
 };
-export type ProposalConversationSummary = {
-  conversationKey: string;
-  sender: string;
-  subject: string;
-  messageCount: number;
-  proposalCount: number;
-  proposalIds: string[];
-  sourceIds: string[];
-  latestReceivedAt?: string;
-};
 export type ProposalSummary = WorkspaceProposalBatch & {
   primaryItemKind?: string;
   topicKey?: string;
