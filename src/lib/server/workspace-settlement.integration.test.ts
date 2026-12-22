@@ -238,15 +238,15 @@ describe("an email's follow-up task", () => {
     await expect(clearEmailFollowUpTask(user, messageId, db, mirror)).resolves.toEqual({ taskId, taskSync: synced });
     expect(await rows("select status, deadline_date, dismissed_at is not null as dismissed from public.workspace_tasks where id = $1", [taskId]))
       .toEqual([{ status: "dismissed", deadline_date: null, dismissed: true }]);
-    // Clearing again changes nothing, so it records and mirrors nothing.
-    await expect(clearEmailFollowUpTask(user, messageId, db, mirror)).resolves.toEqual({ taskId, taskSync: [] });
+    // Clearing again changes nothing, so it records nothing, but it mirrors again so a failed copy can be retried.
+    await expect(clearEmailFollowUpTask(user, messageId, db, mirror)).resolves.toEqual({ taskId, taskSync: synced });
 
     const reopened = await saveEmailFollowUpTask(user, messageId, { title: "Chase once more", deadlineDate: "2027-01-05" }, db, mirror);
     expect(reopened).not.toHaveProperty("undoToken");
     expect(await rows<Record<string, unknown>>(
       "select title, owner, status, priority, category_key, completed_at, dismissed_at, google_task_id, calendar_item_id from public.workspace_tasks where id = $1", [taskId]))
       .toEqual([{ title: "Chase once more", owner: "user", status: "open", priority: "medium", category_key: "work", completed_at: null, dismissed_at: null, google_task_id: null, calendar_item_id: null }]);
-    expect(calls).toEqual(Array.from({ length: 4 }, () => ({ method: "syncTask", id: taskId })));
+    expect(calls).toEqual(Array.from({ length: 5 }, () => ({ method: "syncTask", id: taskId })));
 
     const ref = (kind: string, operation: string) => [expect.objectContaining({ kind, operation, objectType: "task", objectId: taskId, table: "workspace_tasks" })];
     expect(await audits(taskId)).toEqual([
@@ -255,6 +255,24 @@ describe("an email's follow-up task", () => {
       { command_text: "Clear email follow-up", source_type: "manual", source_id: messageId, refs: ref("update_task", "update"), undo: [] },
       { command_text: "Set email follow-up", source_type: "manual", source_id: messageId, refs: ref("update_task", "update"), undo: [] },
     ]);
+  });
+
+  it("retries a follow-up's Google cleanup when clearing it again after a failed copy", async () => {
+    const otherMessage = "00000000-0000-4000-8000-0000000000ac";
+    await database.pg.query(
+      `insert into public.email_messages(id, user_id, route_key, resend_email_id, sender, subject, message_id, received_at)
+       values ($1, $2, 'route', 'follow-up-mail-3', 'Cy <cy@example.com>', 'Contract', '<contract@example.com>', now())`, [otherMessage, user]);
+    const taskId = emailFollowUpTaskId(user, otherMessage);
+    const working = createFakeWorkspaceMirror();
+    await saveEmailFollowUpTask(user, otherMessage, { title: "Sign the contract", deadlineDate: "2026-12-31" }, db, working.mirror);
+    const failing = createFakeWorkspaceMirror({ fail: [taskId] });
+    await expect(clearEmailFollowUpTask(user, otherMessage, db, failing.mirror))
+      .resolves.toEqual({ taskId, taskSync: [{ taskId, status: "failed", error: `Mirror failed for ${taskId}` }] });
+
+    await expect(clearEmailFollowUpTask(user, otherMessage, db, working.mirror)).resolves.toEqual({ taskId, taskSync: [expect.objectContaining({ taskId })] });
+    expect(working.calls).toEqual([{ method: "syncTask", id: taskId }, { method: "syncTask", id: taskId }]);
+    // The retry is not a new change, so only the first clear is recorded.
+    expect((await audits(taskId)).map(event => event.command_text)).toEqual(["Set email follow-up", "Clear email follow-up"]);
   });
 
   it("keeps a new follow-up when Google cannot be reached", async () => {

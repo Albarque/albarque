@@ -403,7 +403,11 @@ export async function saveEmailFollowUpTask(
     taskSync: await mirrorTasks(userId, [ref], mirror),
   };
 }
-/** Dismisses an email's open follow-up task, if there is one, recording and mirroring the change. */
+/**
+ * Dismisses an email's open follow-up task, if there is one, recording and mirroring the change.
+ * Clearing one that is already dismissed records nothing but mirrors it again, so a copy that
+ * failed to clear in Google can be retried.
+ */
 export async function clearEmailFollowUpTask(
   userId: string,
   messageId: string,
@@ -416,8 +420,13 @@ export async function clearEmailFollowUpTask(
     .update({ status: "dismissed", dismissed_at: now, updated_at: now, deadline_date: null })
     .eq("user_id", userId).eq("id", taskId).in("status", ["open", "in_progress", "waiting"]).select("id");
   if (error) throw new Error("Could not clear follow-up.");
-  if (!(data as unknown[] | null)?.length) return { taskId, taskSync: [] as TaskMirrorOutcome[] };
   const ref = followUpRef(taskId, "update");
+  if (!(data as unknown[] | null)?.length) {
+    const { data: dismissed, error: readError } = await db.from("workspace_tasks").select("id")
+      .eq("user_id", userId).eq("id", taskId).eq("status", "dismissed").maybeSingle();
+    if (readError) throw new Error("Could not clear follow-up.");
+    return { taskId, taskSync: dismissed ? await mirrorTasks(userId, [ref], mirror) : [] as TaskMirrorOutcome[] };
+  }
   await auditFollowUp(userId, messageId, ref, "Clear email follow-up", db);
   return { taskId, taskSync: await mirrorTasks(userId, [ref], mirror) };
 }
