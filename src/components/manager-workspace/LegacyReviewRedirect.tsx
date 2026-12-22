@@ -15,7 +15,7 @@ export function LegacyReviewRedirect() {
 
   if (useInputsChanged(params, pathname, approvalsApi)) { setWorkReview(false); setError(""); }
   useEffect(() => {
-    if (!["/approvals", "/proposals", "/review"].includes(pathname ?? "")) return;
+    if (!["/proposals", "/review"].includes(pathname ?? "")) return;
     let live = true;
     const id = params.get("proposal") ?? params.get("packet") ?? params.get("reply") ?? params.get("review") ?? params.get("id");
     if (!id) {

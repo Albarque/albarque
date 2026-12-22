@@ -1,4 +1,4 @@
-import { prefetchKeyForPath, type SurfacePrefetchKey } from "@/lib/route-table";
+import { prefetchKeyForHref, type SurfacePrefetchKey } from "@/lib/route-table";
 const loadPromises = new Map<string, Promise<unknown>>();
 const prefetchQueue: Array<() => Promise<void>> = [];
 let activePrefetches = 0;
@@ -33,8 +33,7 @@ const LOADERS: Record<SurfacePrefetchKey, () => Promise<unknown>> = {
   "workspace-routes": loadWorkspaceRouteSurfaces,
 };
 export function prefetchPrimarySurface(href: string) {
-  // Only the query is cut here, so an href with a hash prefetches nothing.
-  const key = prefetchKeyForPath(href.split("?", 1)[0]);
+  const key = prefetchKeyForHref(href);
   if (!key || loadPromises.has(key)) return;
   const loader = LOADERS[key];
 

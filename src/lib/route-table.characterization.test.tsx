@@ -37,18 +37,18 @@ const ROWS: Row[] = [
   ["/calendar", true, "calendar", "CalendarRouteSurface", "calendar"],
   ["/relationships", true, "relationships", "route-surfaces", "relationships"],
   ["/knowledge", true, "knowledge", "route-surfaces", "knowledge"],
-  ["/approvals", false, "proposals", "LegacyReviewRedirect", "proposals"],
-  ["/opportunities", false, "work", null, "projects"],
-  ["/relationships/abc", false, "relationships", null, "relationships"],
-  ["/relationships/abc/def", false, "relationships", null, "relationships"],
-  ["/relationships/", false, "relationships", null, "relationships"],
+  ["/approvals", false, null, null, "approvals"],
+  ["/opportunities", false, null, null, "opportunities"],
+  ["/relationships/abc", true, "relationships", null, "relationships"],
+  ["/relationships/abc/def", true, "relationships", null, "relationships"],
+  ["/relationships/", true, "relationships", null, "relationships"],
   ["/today/x", false, null, null, "today"],
   ["/inbox/thread-1", false, null, null, "inbox"],
   ["/projects/p1", false, null, null, "projects"],
   ["/calendar/2026", false, null, null, "calendar"],
   ["/knowledge/files", false, null, null, "knowledge"],
   ["/work/x", false, null, null, "projects"],
-  ["/approvals/x", false, null, null, "proposals"],
+  ["/approvals/x", false, null, null, "approvals"],
   ["/today/", false, null, null, "today"],
   ["/inbox/mailing-lists/", false, null, null, "inbox"],
   ["/en/today", false, null, null, "en"],
@@ -59,14 +59,14 @@ const ROWS: Row[] = [
   ["", false, null, null, "manager"],
   ["/today?view=done", true, null, "GlobalTodaySurface", "today?view=done"],
   ["/calendar?itemId=abc", true, null, "CalendarRouteSurface", "calendar?itemId=abc"],
-  ["/inbox#x", true, null, null, "inbox#x"],
-  ["/today#x?y", true, null, null, "today#x?y"],
+  ["/inbox#x", true, null, "InboxRouteSurface", "inbox#x"],
+  ["/today#x?y", true, null, "GlobalTodaySurface", "today#x?y"],
   ["/relationships?x=1", true, null, "route-surfaces", "relationships?x=1"],
   ["/knowledge?view=memory&memoryView=review", true, null, "route-surfaces", "knowledge?view=memory&memoryView=review"],
-  ["/relationships/abc?tab=1", false, "relationships", null, "relationships"],
+  ["/relationships/abc?tab=1", true, "relationships", null, "relationships"],
   ["/review?x=1", true, null, "LegacyReviewRedirect", "review?x=1"],
-  ["/approvals?x=1", false, null, "LegacyReviewRedirect", "approvals?x=1"],
-  ["/updates#top", true, null, null, "updates#top"],
+  ["/approvals?x=1", false, null, null, "approvals?x=1"],
+  ["/updates#top", true, null, "ChatRouteSurface", "updates#top"],
   ["/manager?ask=hi", true, null, "ChatRouteSurface", "manager?ask=hi"],
   ["/settings", false, null, null, "settings-account"],
   ["/settings/plan", false, null, null, "settings-plan"],
@@ -172,7 +172,7 @@ describe("prefetchPrimarySurface", () => {
   });
   it("loads each chunk once, sharing it between paths", async () => {
     const { prefetchPrimarySurface } = await import("@/components/manager-workspace/primary-surface-loaders");
-    for (const href of ["/manager", "/updates", "/relationships", "/knowledge", "/review", "/approvals", "/manager"]) prefetchPrimarySurface(href);
+    for (const href of ["/manager", "/updates", "/relationships", "/knowledge", "/review", "/proposals", "/manager"]) prefetchPrimarySurface(href);
     await vi.dynamicImportSettled();
     expect(loaded).toEqual(["ChatRouteSurface", "route-surfaces", "LegacyReviewRedirect"]);
   });
@@ -236,7 +236,15 @@ describe("useAppNavigation", () => {
   });
 });
 
-describe("useGo (extension pages) never falls back to a document load", () => {
+describe("useGo (extension pages) navigates like useAppNavigation", () => {
+  it.each(ROWS)("%s while the framework page matches the URL", (href, primary) => {
+    window.history.replaceState(null, "", "/extensions/expense-book");
+    router.pathname = "/extensions/expense-book";
+    const { result } = renderHook(() => useGo());
+    const stop = observeNavigation();
+    act(() => result.current(href));
+    expect([stop(), router.push.mock.calls]).toEqual(primary ? [1, []] : [0, [[href]]]);
+  });
   it.each(ROWS)("%s after a client-side surface switch", (href, primary) => {
     const assign = vi.fn();
     vi.stubGlobal("location", { pathname: "/inbox", search: "", hash: "", assign });
@@ -245,6 +253,6 @@ describe("useGo (extension pages) never falls back to a document load", () => {
     const pushState = vi.spyOn(window.history, "pushState").mockImplementation(() => undefined);
     act(() => result.current(href));
     expect([pushState.mock.calls.map((call) => call[2]), assign.mock.calls, router.push.mock.calls])
-      .toEqual(primary ? [[href], [], []] : [[], [], [[href]]]);
+      .toEqual(primary ? [[href], [], []] : [[], [[href]], []]);
   });
 });

@@ -1,9 +1,7 @@
 "use client";
 import type { Period } from "@/lib/extensions/records";
-import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { navigateClient } from "@/lib/client-navigation";
-import { navigationModeFor } from "@/lib/route-table";
+import { useEffect, useState } from "react";
+import { useAppNavigation } from "@/lib/client-navigation";
 import type { ExtensionListing } from "@/lib/server/extensions/api";
 import type { SortProposal } from "@/lib/server/extensions/category-sort";
 export type { ExtensionListing };
@@ -94,15 +92,11 @@ export function askAlbaHref(text: string) {
   return `/manager?ask=${encodeURIComponent(text)}`;
 }
 /**
- * Go to an app page: client-side for the workspace surfaces, through the router for the rest.
- * Unlike useAppNavigation it never falls back to a document load after a client-side switch.
+ * Go to an app page from an extension: the same navigation as useAppNavigation, including
+ * the document load after a client-side switch has left the framework router behind.
  */
-export function useGo() {
-  const router = useRouter();
-  return useCallback((href: string) => {
-    if (navigationModeFor(href) === "client") navigateClient(href);
-    else router.push(href as never);
-  }, [router]);
+export function useGo(): (href: string) => void {
+  return useAppNavigation();
 }
 /** Change the query string of the current page without a navigation. */
 export function replaceQuery(href: string) {
