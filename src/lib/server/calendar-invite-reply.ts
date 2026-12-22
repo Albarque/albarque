@@ -8,6 +8,8 @@ import { loadMailAccount, mailAccountReadOnly, type StoredMailAccount } from "./
 import { requireMailSender } from "./mail-senders";
 import { EmailServiceConflictError, EmailServiceNotFoundError } from "./email-service-types";
 import type { EmailDraftState } from "@/lib/types";
+import type { CalendarMirrorOutcome } from "./workspace-settlement";
+import type { WorkspaceExternalMirror } from "./workspace-external-mirror";
 /**
  * Responding to a calendar invite from the inbox (email client gaps, step 7d).
  *
@@ -323,8 +325,8 @@ export async function calendarReplyForDraft(userId: string, draftId: string, db:
   };
 }
 type CalendarItemWriter = {
-  create(userId: string, item: CalendarItemFromInvite, inviteId: string): Promise<void>;
-  update(userId: string, calendarItemId: string, item: CalendarItemFromInvite): Promise<void>;
+  create(userId: string, item: CalendarItemFromInvite, inviteId: string): Promise<CalendarMirrorOutcome[]>;
+  update(userId: string, calendarItemId: string, item: CalendarItemFromInvite): Promise<CalendarMirrorOutcome[]>;
   remove(userId: string, calendarItemId: string): Promise<void>;
 };
 export type CalendarItemFromInvite = {
@@ -351,16 +353,16 @@ export function calendarItemFromInvite(invite: Pick<CalendarReplyInvite, "summar
     icalUid: invite.ical_uid,
   };
 }
-async function defaultCalendarItemWriter(db: Db): Promise<CalendarItemWriter> {
+async function defaultCalendarItemWriter(db: Db, mirror?: WorkspaceExternalMirror): Promise<CalendarItemWriter> {
   const { settleWorkspaceAction } = await import("./workspace-settlement");
-  // The reply was already sent, so a failed mirror to Google is logged, not raised.
-  const options = { provenance: "invite_reply" as const, db };
+  // The reply was already sent, so a failed mirror to Google is reported as that event's outcome, not raised.
+  const options = { provenance: "invite_reply" as const, db, mirror };
   return {
     async create(userId, item, inviteId) {
-      await settleWorkspaceAction(userId, { action: "apply", mutation: { kind: "create_calendar_item", calendarItem: item } }, { ...options, calendarInviteId: inviteId });
+      return (await settleWorkspaceAction(userId, { action: "apply", mutation: { kind: "create_calendar_item", calendarItem: item } }, { ...options, calendarInviteId: inviteId })).calendarSync;
     },
     async update(userId, calendarItemId, item) {
-      await settleWorkspaceAction(userId, { action: "apply", mutation: { kind: "update_calendar_item", calendarItemId, patch: item } }, options);
+      return (await settleWorkspaceAction(userId, { action: "apply", mutation: { kind: "update_calendar_item", calendarItemId, patch: item } }, options)).calendarSync;
     },
     async remove(userId, calendarItemId) {
       await settleWorkspaceAction(userId, { action: "delete_calendar_item", calendarItemId }, options);
@@ -370,15 +372,17 @@ async function defaultCalendarItemWriter(db: Db): Promise<CalendarItemWriter> {
 /**
  * Runs after the provider accepted a calendar reply. Records the response on the invite, then
  * makes the Albarque calendar match it: Accept and Maybe create or update the item for this
- * invite, Decline removes an item the invite created. Failures are logged; the
- * reply has already been sent and must never be reported as failed.
+ * invite, Decline removes an item the invite created. Returns each mirrored event's outcome, as a
+ * manual change does, so a failed copy to Google reaches the caller. Other failures are logged;
+ * the reply has already been sent and must never be reported as failed.
  */
 export async function applySentCalendarReply(
   userId: string,
   reply: Awaited<ReturnType<typeof calendarReplyForDraft>>,
   db: Db = createSupabaseAdmin(),
-  options: { writer?: CalendarItemWriter; now?: Date } = {},
-) {
+  options: { writer?: CalendarItemWriter; mirror?: WorkspaceExternalMirror; now?: Date } = {},
+): Promise<{ calendarSync: CalendarMirrorOutcome[] }> {
+  let calendarSync: CalendarMirrorOutcome[] = [];
   try {
     const { invite, partstat } = reply;
     const now = options.now ?? new Date();
@@ -394,10 +398,10 @@ export async function applySentCalendarReply(
       .maybeSingle();
     if (recorded.error) throw new Error("Unable to record the response.");
     // A newer request or cancellation arrived during delivery. Leave it unanswered.
-    if (!recorded.data) return;
+    if (!recorded.data) return { calendarSync };
 
     // A response for one changed occurrence never touches the series item.
-    if (invite.recurrence_id) return;
+    if (invite.recurrence_id) return { calendarSync };
     const items = await db
       .from("workspace_calendar_items")
       .select("id,user_id")
@@ -407,20 +411,24 @@ export async function applySentCalendarReply(
       .limit(5);
     if (items.error) throw new Error("Unable to load the calendar item.");
     const own = (items.data ?? []).filter(item => item.user_id === userId);
-    const writer = options.writer ?? await defaultCalendarItemWriter(db);
+    const writer = options.writer ?? await defaultCalendarItemWriter(db, options.mirror);
     if (partstat === "DECLINED") {
       for (const item of own) await writer.remove(userId, item.id);
-      return;
+      return { calendarSync };
     }
     const item = calendarItemFromInvite(invite, partstat);
-    if (own[0]) await writer.update(userId, own[0].id, item);
-    else await writer.create(userId, item, invite.id);
+    calendarSync = own[0] ? await writer.update(userId, own[0].id, item) : await writer.create(userId, item, invite.id);
   } catch (error) {
     console.error("[calendar-reply] follow-up after send failed", {
       draftId: reply.draftId,
       reason: error instanceof Error ? error.message.slice(0, 200) : "unknown",
     });
   }
+  // A queued send has no caller to show the outcome, so a failed copy is also logged.
+  for (const outcome of calendarSync) {
+    if (outcome.status === "failed") console.error("[calendar-reply] Google sync failed:", outcome.error?.slice(0, 200) ?? "unknown");
+  }
+  return { calendarSync };
 }
 /** "Remove from calendar" on a cancelled invite: deletes the Albarque items it created. */
 export async function removeCancelledInviteFromCalendar(

@@ -17,6 +17,7 @@ import {
   checkCalendarRanges,
   deleteUserNoteFolder,
   openDailyNote,
+  recordWorkspaceMutationAuditEvent,
   rejectPendingMutation,
   rejectPendingPeople,
   resolvePreviouslyApprovedReferences,
@@ -41,7 +42,8 @@ type SupabaseLike = Pick<SupabaseClient, "from">;
  * - `manual`: the person changed something in Albarque. A manual approval of a
  *   suggestion settles as a review.
  * - `invite_reply`: the Albarque calendar follows a calendar invitation reply
- *   that was already sent.
+ *   that was already sent. Its events are mirrored and reported like a manual
+ *   change; it settles no tasks, so none are mirrored.
  */
 export type SettlementProvenance = "manual" | "invite_reply";
 export type CalendarMirrorOutcome = {
@@ -79,7 +81,7 @@ export async function settleWorkspaceAction(
   const db = options.db ?? createSupabaseAdmin();
   const mirror = options.mirror ?? googleWorkspaceMirror;
   const result = await writeWorkspaceAction(userId, action, db, mirror, options.calendarInviteId);
-  const policy: MirrorPolicy = options.provenance === "invite_reply" ? "best_effort" : action.action === "approve" ? "review" : "report";
+  const policy: MirrorPolicy = options.provenance === "invite_reply" ? "events_only" : action.action === "approve" ? "review" : "report";
   return { result, ...(await mirrorSettledChanges(userId, result.appliedRefs, policy, mirror)) };
 }
 async function writeWorkspaceAction(
@@ -306,12 +308,12 @@ async function closeEmptyBatch(userId: string, batchId: string, db: SupabaseLike
  * - `report`: mirror every event and task, and report a failure as that item's outcome.
  * - `review`: like `report`, but events reach the calendar only while the
  *   connector allows approved suggestions to add them.
- * - `best_effort`: mirror events one at a time and log a failure; the change
- *   stands either way. Tasks are not mirrored.
+ * - `events_only`: like `report` for events; tasks are not mirrored.
+ * The change stands whatever the mirror reports.
  */
-type MirrorPolicy = "report" | "review" | "best_effort";
+type MirrorPolicy = "report" | "review" | "events_only";
 async function mirrorSettledChanges(userId: string, refs: WorkspaceAppliedMutationRef[], policy: MirrorPolicy, mirror: WorkspaceExternalMirror) {
-  if (policy === "best_effort") return { calendarSync: await mirrorCalendarItemsBestEffort(userId, refs, mirror), taskSync: [] };
+  if (policy === "events_only") return { calendarSync: await mirrorCalendarItems(userId, objectIds(refs, "calendar_item"), mirror), taskSync: [] };
   const calendarSync = policy === "review"
     ? await mirrorReviewedCalendarItems(userId, refs, mirror)
     : await mirrorCalendarItems(userId, objectIds(refs, "calendar_item"), mirror);
@@ -365,19 +367,6 @@ export function mirrorTasks(
     }
   }));
 }
-async function mirrorCalendarItemsBestEffort(userId: string, refs: WorkspaceAppliedMutationRef[], mirror: WorkspaceExternalMirror) {
-  const outcomes: CalendarMirrorOutcome[] = [];
-  for (const calendarItemId of objectIds(refs, "calendar_item")) {
-    outcomes.push(await mirror.syncCalendarItem(userId, calendarItemId).then(
-      result => ({ calendarItemId, ...result }),
-      error => {
-        console.error("[calendar-reply] Google sync failed:", error instanceof Error ? error.message.slice(0, 200) : "unknown");
-        return { calendarItemId, ...failure(error) };
-      },
-    ));
-  }
-  return outcomes;
-}
 /**
  * The follow-up task a person sets on an email. It has one id per owner and
  * message, so retries and date changes converge on one row.
@@ -387,32 +376,81 @@ export function emailFollowUpTaskId(ownerId: string, messageId: string) {
 }
 /**
  * Saves the follow-up for an email as an open task, reopening one that was done
- * or dismissed. Unlike other settlements it records no audit event and mirrors nothing.
+ * or dismissed. Like a manual change it records an audit event and mirrors the
+ * task. It returns no Undo token: Undo deletes only the local row, which would leave
+ * the Google copy behind. Clearing the follow-up is how it is removed.
  */
 export async function saveEmailFollowUpTask(
   userId: string,
   sourceMessageId: string,
   followUp: { title: string; deadlineDate: string },
   db: SupabaseLike = createSupabaseAdmin(),
+  mirror: WorkspaceExternalMirror = googleWorkspaceMirror,
 ) {
   const taskId = emailFollowUpTaskId(userId, sourceMessageId);
+  const { data: existing, error: readError } = await db.from("workspace_tasks").select("id").eq("user_id", userId).eq("id", taskId).maybeSingle();
+  if (readError) throw new Error("Could not save the follow-up.");
   const now = new Date().toISOString();
   const { data, error } = await db.from("workspace_tasks").upsert({
     id: taskId, user_id: userId, title: followUp.title, owner: "user", status: "open",
     source_email_message_id: sourceMessageId, deadline_date: followUp.deadlineDate, completed_at: null, dismissed_at: null, updated_at: now,
   }, { onConflict: "id" }).select("id,title,deadline_date,source_email_message_id,updated_at").single();
   if (error || !data) throw new Error("Could not save the follow-up.");
-  return data as { id: string; title: string; deadline_date: string; source_email_message_id: string; updated_at: string };
+  const ref = followUpRef(taskId, existing ? "update" : "insert");
+  await auditFollowUp(userId, sourceMessageId, ref, "Set email follow-up", db);
+  return {
+    task: data as { id: string; title: string; deadline_date: string; source_email_message_id: string; updated_at: string },
+    taskSync: await mirrorTasks(userId, [ref], mirror),
+  };
 }
-/** Dismisses an email's open follow-up task, if there is one. Records no audit event and mirrors nothing. */
-export async function clearEmailFollowUpTask(userId: string, messageId: string, db: SupabaseLike = createSupabaseAdmin()) {
+/**
+ * Dismisses an email's open follow-up task, if there is one, recording and mirroring the change.
+ * Clearing one that is already dismissed records nothing but mirrors it again, so a copy that
+ * failed to clear in Google can be retried.
+ */
+export async function clearEmailFollowUpTask(
+  userId: string,
+  messageId: string,
+  db: SupabaseLike = createSupabaseAdmin(),
+  mirror: WorkspaceExternalMirror = googleWorkspaceMirror,
+) {
   const taskId = emailFollowUpTaskId(userId, messageId);
   const now = new Date().toISOString();
-  const { error } = await db.from("workspace_tasks")
+  const { data, error } = await db.from("workspace_tasks")
     .update({ status: "dismissed", dismissed_at: now, updated_at: now, deadline_date: null })
-    .eq("user_id", userId).eq("id", taskId).in("status", ["open", "in_progress", "waiting"]);
+    .eq("user_id", userId).eq("id", taskId).in("status", ["open", "in_progress", "waiting"]).select("id");
   if (error) throw new Error("Could not clear follow-up.");
-  return taskId;
+  const ref = followUpRef(taskId, "update");
+  if (!(data as unknown[] | null)?.length) {
+    const { data: dismissed, error: readError } = await db.from("workspace_tasks").select("id")
+      .eq("user_id", userId).eq("id", taskId).eq("status", "dismissed").maybeSingle();
+    if (readError) throw new Error("Could not clear follow-up.");
+    return { taskId, taskSync: dismissed ? await mirrorTasks(userId, [ref], mirror) : [] as TaskMirrorOutcome[] };
+  }
+  await auditFollowUp(userId, messageId, ref, "Clear email follow-up", db);
+  return { taskId, taskSync: await mirrorTasks(userId, [ref], mirror) };
+}
+function followUpRef(taskId: string, operation: "insert" | "update"): WorkspaceAppliedMutationRef {
+  return {
+    mutationId: `direct-${randomUUID()}`,
+    kind: operation === "insert" ? "create_task" : "update_task",
+    operation,
+    objectType: "task",
+    objectId: taskId,
+    table: "workspace_tasks",
+    ...(operation === "insert" ? { sourceRelation: "origin" as const } : {}),
+  };
+}
+// The follow-up has been saved, so a failed audit only loses the record and must not report the save as failed.
+async function auditFollowUp(userId: string, messageId: string, ref: WorkspaceAppliedMutationRef, commandText: string, db: SupabaseLike) {
+  try {
+    return await recordWorkspaceMutationAuditEvent(userId, {
+      sourceType: "manual", sourceId: messageId, commandText, mutationIds: [ref.mutationId], appliedRefs: [ref],
+    }, db);
+  } catch (error) {
+    console.warn("Could not record the email follow-up audit event", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+    return undefined;
+  }
 }
 async function checked<T>(query: PromiseLike<{ data: T | null; error: { message: string } | null }>) {
   const { data, error } = await query;
