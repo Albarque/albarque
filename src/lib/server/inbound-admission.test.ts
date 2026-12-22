@@ -12,11 +12,13 @@ import { gmailProviderPlacement } from "./provider-placement";
 type Row = Record<string, unknown> & { id: string };
 
 /** A store that keeps everything in memory and lists each call it receives, in order. */
-function memoryStore({ raceOnInsert = false } = {}) {
+/** raceOnInsert: another writer stores the same message first, under racedAccountId when given. */
+function memoryStore({ raceOnInsert = false, racedAccountId = undefined as string | undefined } = {}) {
   const calls: string[] = [];
   const messages: Row[] = [];
   const attachmentRows: Array<StoredAttachmentRow & NewAttachmentRow> = [];
   const uploads = new Map<string, string>();
+  const inviteAccounts: Array<string | null | undefined> = [];
   const route = { user_id: "user-1", route_key: "route-1", verification_token: "verify-123", forwarding_verified: false };
   let nextId = 1;
   let nextAttachmentId = 1;
@@ -110,7 +112,7 @@ function memoryStore({ raceOnInsert = false } = {}) {
     async insertMessage(row) {
       call("insertMessage");
       if (raceOnInsert) {
-        messages.push({ ...row, id: "msg-other-writer" });
+        messages.push({ ...row, ...(racedAccountId ? { account_id: racedAccountId } : {}), id: "msg-other-writer" });
         return { failure: { code: "23505", message: "duplicate key value violates unique constraint \"email_messages_user_id_resend_email_id_key\"" } };
       }
       if (findByKey(row.user_id as string, row.resend_email_id as string)) {
@@ -123,7 +125,7 @@ function memoryStore({ raceOnInsert = false } = {}) {
     async findRacedMessage(userId, key) {
       call("findRacedMessage");
       const row = findByKey(userId, key);
-      return row ? { id: row.id, direction: row.direction as string } : null;
+      return row ? { id: row.id, account_id: row.account_id as string | null, direction: row.direction as string } : null;
     },
     async hasGmailMessage() {
       call("hasGmailMessage");
@@ -133,7 +135,10 @@ function memoryStore({ raceOnInsert = false } = {}) {
       call("upsertParticipants");
       return null;
     },
-    async recordCalendarInvites() { call("recordCalendarInvites"); },
+    async recordCalendarInvites({ accountId }) {
+      call("recordCalendarInvites");
+      inviteAccounts.push(accountId);
+    },
     async finishSearchImport() { call("finishSearchImport"); },
     async activeLabels() {
       call("activeLabels");
@@ -163,7 +168,7 @@ function memoryStore({ raceOnInsert = false } = {}) {
       return undefined as never;
     },
   };
-  return { store, calls, messages, attachmentRows, uploads, route };
+  return { store, calls, messages, attachmentRows, uploads, route, inviteAccounts };
 }
 
 const account = { id: "acct-1", userId: "user-1", provider: "gmail" as const, generation: 1, leaseId: "lease-1" };
@@ -262,6 +267,15 @@ describe("inbound admission", () => {
       "insertMessage", "findRacedMessage", "attachments.listForMessage", "attachments.upsert:name", "recordCalendarInvites",
     ]);
     expect(memory.attachmentRows).toEqual([expect.objectContaining({ message_id: "msg-other-writer", filename: "report.pdf" })]);
+  });
+
+  it("records invites on a raced row under the account it already belongs to", async () => {
+    const owned = memoryStore({ raceOnInsert: true, racedAccountId: "acct-9" });
+    await expect(routeInboundEmail(inbound(), { account }, () => owned.store)).resolves.toEqual({ routed: true, duplicate: true });
+    expect(owned.inviteAccounts).toEqual(["acct-9"]);
+    const unowned = memoryStore({ raceOnInsert: true });
+    await routeInboundEmail(inbound(), { account }, () => unowned.store);
+    expect(unowned.inviteAccounts).toEqual(["acct-1"]);
   });
 
   it.each([

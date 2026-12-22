@@ -139,7 +139,7 @@ async function admitDuplicate(
       throw new Error("Unable to associate imported message.");
     }
   }
-  await recordAttachmentsAndInvites(admission, duplicate.id, duplicate.account_id ?? options.account?.id);
+  await recordAttachmentsAndInvites(admission, duplicate.id, inviteAccount(duplicate.account_id, options.account?.id));
   // Gmail supplies the real transport headers for our confirmed sent snapshot.
   if (message.direction === "outgoing") {
     await store.fillSentSnapshotHeaders(userId, duplicate.id, {
@@ -304,7 +304,7 @@ async function storeMessage(
     const raced = await store.findRacedMessage(userId, message.resendEmailId);
     if (raced) {
       if (raced.direction !== admission.direction) throw new Error("Message direction mismatch.");
-      await recordAttachmentsAndInvites(admission, raced.id, accountId);
+      await recordAttachmentsAndInvites(admission, raced.id, inviteAccount(raced.account_id, accountId));
       return { outcome: { routed: true, duplicate: true } };
     }
   }
@@ -330,6 +330,15 @@ async function recordParticipants({ store, userId, message }: Admission, message
   if (failure) {
     console.error("[email-service] email participant persistence failed:", failure.message);
   }
+}
+
+/**
+ * The account a stored message's invites are recorded under, on every path that records parts on a
+ * row already stored: the row's own account once it has one (the invite store refuses another
+ * account for an attributed row), else the account this admission attributes the message to.
+ */
+function inviteAccount(storedAccountId: string | null | undefined, attributedAccountId: string | undefined) {
+  return storedAccountId ?? attributedAccountId;
 }
 
 async function recordAttachmentsAndInvites(

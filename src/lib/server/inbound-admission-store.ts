@@ -81,7 +81,7 @@ export interface InboundAdmissionStore {
   isOwnSentCrossAccountCopy(userId: string, message: OwnSentCopyMessage): Promise<boolean>;
   insertMessage(row: Record<string, unknown>): Promise<{ message: StoredInboundMessage; failure?: undefined } | { message?: undefined; failure: StoreFailure }>;
   /** The row another writer stored under the same import key while this one was inserting. */
-  findRacedMessage(userId: string, importKey: string): Promise<{ id: string; direction?: string | null } | null>;
+  findRacedMessage(userId: string, importKey: string): Promise<{ id: string; account_id?: string | null; direction?: string | null } | null>;
   hasGmailMessage(userId: string, gmailMessageId: string): Promise<boolean>;
   upsertParticipants(rows: ParticipantRow[]): Promise<StoreFailure | null>;
   recordCalendarInvites(input: { userId: string; messageId: string; accountId: string | null | undefined; attachments: EmailAttachmentSummary[]; bytesById: Map<string, Buffer> | undefined }): Promise<void>;
@@ -209,7 +209,7 @@ export function openSupabaseInboundAdmissionStore(): InboundAdmissionStore {
     async findRacedMessage(userId, importKey) {
       const { data } = await db
         .from("email_messages")
-        .select("id,direction,classifier_source,triage_decision_evidence")
+        .select("id,account_id,direction,classifier_source,triage_decision_evidence")
         .eq("user_id", userId)
         .eq("resend_email_id", importKey)
         .maybeSingle();
