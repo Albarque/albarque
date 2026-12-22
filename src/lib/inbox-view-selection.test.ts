@@ -10,10 +10,10 @@ import {
   inboxSearchHref, inboxSearchToolsQuery, inboxSelectionHref, inboxSelectionParams, inboxSelectionTarget, inboxViewQuery, initialInboxPicks,
   legacyInboxMailbox, migratedInboxPicks, onInboxMailboxRequest, onInboxSelectionRequest, readInboxChipSelections, recentPicksBeforeClick,
   requestInboxMailbox, requestInboxSelection, resetInboxViewSelectionForTests, saveInboxChipSelections, setCategoryHidden, setLeftOutOfInbox,
-  setPicksBeforeClick, setSidebarMailbox, setSortingHidden, showOnlyInboxCategory, sortingKey, startupInboxPicks, withInboxLeaveOuts,
+  setPicksBeforeClick, setSidebarInboxAccounts, setSidebarMailbox, setSortingHidden, showOnlyInboxCategory, sortingKey, startupInboxPicks, withInboxLeaveOuts,
   type InboxAddressState, type InboxSelectionStorage,
 } from "./inbox-view-selection";
-import { useHiddenSorting, useInboxLeftOut, useInboxOnlyView, useSidebarMailbox } from "./use-inbox-view-selection";
+import { useHiddenSorting, useInboxLeftOut, useInboxOnlyView, useSidebarInboxAccounts, useSidebarMailbox } from "./use-inbox-view-selection";
 /**
  * The Inbox view selection through its interface. The address, saved-pick, device-list and query
  * expectations were pinned against main 39b95ec before the selection moved here, and still hold.
@@ -119,6 +119,19 @@ describe("Inbox address written by the sidebar (inboxSelectionHref)", () => {
     const q = folderSearchQuery(accountA);
     expect(inboxSearchHref(q)).toBe(href("", inboxSelectionParams({ ...plainAddress, q })));
     expect(new URLSearchParams(inboxSearchHref(q).split("?")[1]).get("q")).toBe(q);
+  });
+
+  it("keeps the Inbox's account filter in the address, where the Inbox page writes it", () => {
+    const accounts = [accountA, accountB].join(",");
+    const picks = { statuses: ["!done", "fyi"], categories: ["work"] };
+    expect(inboxSelectionHref(picks.statuses, picks.categories, accounts))
+      .toBe("/inbox?workflow=fyi&excludeWorkflow=done&category=work&accountId=" + accountA + "&accountId=" + accountB);
+    expect(inboxSelectionHref(picks.statuses, picks.categories, accounts))
+      .toBe(href("?accountId=" + accountA + "&accountId=" + accountB, inboxSelectionParams({ ...plainAddress, picks })));
+    expect(inboxSelectionHref([], [], accountA)).toBe("/inbox?accountId=" + accountA);
+    expect(inboxSearchHref("a b", accountA)).toBe("/inbox?q=a+b&accountId=" + accountA);
+    expect(inboxSelectionTarget({ statuses: ["fyi"], categories: [] }, true, accountA)).toBe("/inbox?workflow=fyi&accountId=" + accountA);
+    expect(inboxSelectionTarget({ statuses: [], categories: [], q: "a b" }, true, accountA)).toBe("/inbox?q=a+b&accountId=" + accountA);
   });
 
   it("hands picks to a loaded Inbox, and otherwise or from another mailbox opens them by address", () => {
@@ -385,6 +398,15 @@ describe("Only this, Back and the picks before a click", () => {
     expect(requestInboxMailbox("sent")).toBe(true);
     stopMailbox();
     expect(mailboxes).toEqual(["sent"]);
+  });
+
+  it("publishes the account filter of the Inbox page, all accounts by default", () => {
+    const { result } = renderHook(() => useSidebarInboxAccounts());
+    expect(result.current).toBe("");
+    act(() => setSidebarInboxAccounts(accountA));
+    expect(result.current).toBe(accountA);
+    act(() => setSidebarInboxAccounts(""));
+    expect(result.current).toBe("");
   });
 
   it("publishes the mailbox the Inbox shows", () => {
