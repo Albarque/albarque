@@ -228,12 +228,12 @@ describe("an email's follow-up task", () => {
 
     const saved = await saveEmailFollowUpTask(user, messageId, { title: "Chase the quote", deadlineDate: "2026-12-24" }, db, mirror);
     expect(saved.task).toMatchObject({ id: taskId, title: "Chase the quote", deadline_date: "2026-12-24", source_email_message_id: messageId });
-    expect(saved.undoToken).toEqual(expect.any(String));
+    // Undo would delete only the local row and leave the Google copy, so a follow-up returns no Undo token.
+    expect(saved).not.toHaveProperty("undoToken");
     expect(saved.taskSync).toEqual(synced);
-    // Moving the date updates the same task; Undo cannot revert an update, so it returns no token.
+    // Moving the date updates the same task.
     const moved = await saveEmailFollowUpTask(user, messageId, { title: "Chase again", deadlineDate: "2026-12-28" }, db, mirror);
-    expect(moved).toMatchObject({ task: { id: taskId }, taskSync: synced });
-    expect(moved.undoToken).toBeUndefined();
+    expect(moved).toEqual({ task: expect.objectContaining({ id: taskId }), taskSync: synced });
 
     await expect(clearEmailFollowUpTask(user, messageId, db, mirror)).resolves.toEqual({ taskId, taskSync: synced });
     expect(await rows("select status, deadline_date, dismissed_at is not null as dismissed from public.workspace_tasks where id = $1", [taskId]))
@@ -242,7 +242,7 @@ describe("an email's follow-up task", () => {
     await expect(clearEmailFollowUpTask(user, messageId, db, mirror)).resolves.toEqual({ taskId, taskSync: [] });
 
     const reopened = await saveEmailFollowUpTask(user, messageId, { title: "Chase once more", deadlineDate: "2027-01-05" }, db, mirror);
-    expect(reopened.undoToken).toBeUndefined();
+    expect(reopened).not.toHaveProperty("undoToken");
     expect(await rows<Record<string, unknown>>(
       "select title, owner, status, priority, category_key, completed_at, dismissed_at, google_task_id, calendar_item_id from public.workspace_tasks where id = $1", [taskId]))
       .toEqual([{ title: "Chase once more", owner: "user", status: "open", priority: "medium", category_key: "work", completed_at: null, dismissed_at: null, google_task_id: null, calendar_item_id: null }]);
@@ -257,7 +257,7 @@ describe("an email's follow-up task", () => {
     ]);
   });
 
-  it("undoes a new follow-up like any other added task, and keeps the follow-up when Google cannot be reached", async () => {
+  it("keeps a new follow-up when Google cannot be reached", async () => {
     const otherMessage = "00000000-0000-4000-8000-0000000000ab";
     await database.pg.query(
       `insert into public.email_messages(id, user_id, route_key, resend_email_id, sender, subject, message_id, received_at)
@@ -267,8 +267,5 @@ describe("an email's follow-up task", () => {
     const saved = await saveEmailFollowUpTask(user, otherMessage, { title: "Pay the invoice", deadlineDate: "2026-12-30" }, db, failing.mirror);
     expect(saved.taskSync).toEqual([{ taskId, status: "failed", error: `Mirror failed for ${taskId}` }]);
     expect(await rows("select status from public.workspace_tasks where id = $1", [taskId])).toEqual([{ status: "open" }]);
-
-    await expect(undoWorkspaceMutationAuditEvent(user, saved.undoToken!, db)).resolves.toEqual({ undone: true });
-    expect(await rows("select id from public.workspace_tasks where id = $1", [taskId])).toEqual([]);
   });
 });

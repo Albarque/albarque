@@ -42,11 +42,11 @@ export const POST = withRouteAuth(async (user, request, context: { params: Promi
     return NextResponse.json({ error: "Original email not found." }, { status: 404 });
   }
 
-  const { task: data, undoToken, taskSync } = await saveEmailFollowUpTask(user.id, source.id, { title, deadlineDate: deadline }, db);
+  const { task: data, taskSync } = await saveEmailFollowUpTask(user.id, source.id, { title, deadlineDate: deadline }, db);
 
   const task: WorkspaceTask = {
     id: data.id, title: data.title, status: "open", owner: "user",
     deadlineDate: data.deadline_date, sourceEmailMessageId: data.source_email_message_id, updatedAt: data.updated_at,
   };
-  return NextResponse.json({ task, ...(undoToken ? { undoToken } : {}), taskSync });
+  return NextResponse.json({ task, taskSync });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** Pins what the follow-up route returns after saving or clearing an email's follow-up task. */
+/** Pins what the follow-up route returns after saving or clearing an email's follow-up task: the task and its mirror outcomes, and no Undo token. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ saveEmailFollowUpTask: vi.fn(), clearEmailFollowUpTask: vi.fn() }));
@@ -35,16 +35,11 @@ const save = () => call(POST, "POST", { title: "Reply to Ana", deadlineDate: "20
 afterEach(() => { vi.clearAllMocks(); });
 
 describe("/api/email/messages/[id]/follow-up-task", () => {
-  it("returns a new follow-up's Undo token and its mirror outcomes, a failed copy included", async () => {
+  it("returns a saved follow-up's mirror outcomes, a failed copy included", async () => {
     const taskSync = [{ taskId: "task-1", status: "failed", error: "Google is unavailable" }];
-    mocks.saveEmailFollowUpTask.mockResolvedValue({ task: saved, undoToken: "audit-1", taskSync });
-    expect(await save()).toEqual({ status: 200, body: { task, undoToken: "audit-1", taskSync } });
+    mocks.saveEmailFollowUpTask.mockResolvedValue({ task: saved, taskSync });
+    expect(await save()).toEqual({ status: 200, body: { task, taskSync } });
     expect(mocks.saveEmailFollowUpTask).toHaveBeenCalledWith("owner", ID, { title: "Reply to Ana", deadlineDate: "2026-12-24" }, expect.anything());
-  });
-
-  it("leaves the Undo token out when the save updated an existing follow-up", async () => {
-    mocks.saveEmailFollowUpTask.mockResolvedValue({ task: saved, undoToken: undefined, taskSync: [] });
-    expect(await save()).toEqual({ status: 200, body: { task, taskSync: [] } });
   });
 
   it("returns the cleared task's id and mirror outcomes", async () => {

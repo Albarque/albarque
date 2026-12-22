@@ -377,7 +377,8 @@ export function emailFollowUpTaskId(ownerId: string, messageId: string) {
 /**
  * Saves the follow-up for an email as an open task, reopening one that was done
  * or dismissed. Like a manual change it records an audit event and mirrors the
- * task. Only a new follow-up returns an Undo token: Undo cannot revert an update.
+ * task. It returns no Undo token: Undo deletes only the local row, which would leave
+ * the Google copy behind. Clearing the follow-up is how it is removed.
  */
 export async function saveEmailFollowUpTask(
   userId: string,
@@ -396,10 +397,9 @@ export async function saveEmailFollowUpTask(
   }, { onConflict: "id" }).select("id,title,deadline_date,source_email_message_id,updated_at").single();
   if (error || !data) throw new Error("Could not save the follow-up.");
   const ref = followUpRef(taskId, existing ? "update" : "insert");
-  const auditEventId = await auditFollowUp(userId, sourceMessageId, ref, "Set email follow-up", db);
+  await auditFollowUp(userId, sourceMessageId, ref, "Set email follow-up", db);
   return {
     task: data as { id: string; title: string; deadline_date: string; source_email_message_id: string; updated_at: string },
-    undoToken: ref.operation === "insert" ? auditEventId : undefined,
     taskSync: await mirrorTasks(userId, [ref], mirror),
   };
 }
@@ -432,7 +432,7 @@ function followUpRef(taskId: string, operation: "insert" | "update"): WorkspaceA
     ...(operation === "insert" ? { sourceRelation: "origin" as const } : {}),
   };
 }
-// The follow-up has been saved, so a failed audit costs only its Undo and must not report the save as failed.
+// The follow-up has been saved, so a failed audit only loses the record and must not report the save as failed.
 async function auditFollowUp(userId: string, messageId: string, ref: WorkspaceAppliedMutationRef, commandText: string, db: SupabaseLike) {
   try {
     return await recordWorkspaceMutationAuditEvent(userId, {
