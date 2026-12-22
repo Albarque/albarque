@@ -226,9 +226,12 @@ export function inboxSelectionHref(statuses: string[], categories: string[]) {
     category: categories,
   });
 }
-/** The address that opens the Inbox on a search, as the sidebar writes it for a mailbox folder. */
+/**
+ * The address that opens the Inbox on a search, as the sidebar writes it for a mailbox folder,
+ * with `q` encoded as the Inbox page writes it (form encoding, `+` for spaces).
+ */
 export function inboxSearchHref(q: string) {
-  return `/inbox?q=${encodeURIComponent(q)}`;
+  return canonicalInboxHref("/inbox", "", { q });
 }
 /** Whether an address picks statuses or categories itself, so saved picks don't apply. */
 export function hasInboxFilterParams(params: { has: (key: string) => boolean }) {

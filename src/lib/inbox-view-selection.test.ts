@@ -113,11 +113,12 @@ describe("Inbox address written by the sidebar (inboxSelectionHref)", () => {
     expect(inboxSelectionHref(picks.statuses, picks.categories)).toBe(href("", inboxSelectionParams({ ...plainAddress, picks })));
   });
 
-  it("opens a mailbox folder as a search, encoded with encodeURIComponent rather than as form data", () => {
-    expect(inboxSearchHref("a b!(c)")).toBe("/inbox?q=a%20b!(c)");
-    expect(href("", { q: "a b!(c)" })).toBe("/inbox?q=a+b%21%28c%29");
+  it("opens a mailbox folder as a search, encoded as form data the way the Inbox writes q", () => {
+    expect(inboxSearchHref("a b!(c)")).toBe("/inbox?q=a+b%21%28c%29");
+    expect(inboxSearchHref("a b!(c)")).toBe(href("", { q: "a b!(c)" }));
     const q = folderSearchQuery(accountA);
-    expect(inboxSearchHref(q)).toBe("/inbox?q=" + encodeURIComponent(q));
+    expect(inboxSearchHref(q)).toBe(href("", inboxSelectionParams({ ...plainAddress, q })));
+    expect(new URLSearchParams(inboxSearchHref(q).split("?")[1]).get("q")).toBe(q);
   });
 
   it("hands picks to a loaded Inbox, and otherwise or from another mailbox opens them by address", () => {
@@ -126,7 +127,7 @@ describe("Inbox address written by the sidebar (inboxSelectionHref)", () => {
     const stop = onInboxSelectionRequest(request => taken.push(request));
     expect(inboxSelectionTarget({ statuses: ["fyi"], categories: ["work"] }, false)).toBe("/inbox");
     expect(inboxSelectionTarget({ statuses: [], categories: [], q: "a b" }, false)).toBe("/inbox");
-    expect(inboxSelectionTarget({ statuses: [], categories: [], q: "a b" }, true)).toBe("/inbox?q=a%20b");
+    expect(inboxSelectionTarget({ statuses: [], categories: [], q: "a b" }, true)).toBe("/inbox?q=a+b");
     expect(inboxSelectionTarget({ statuses: ["!fyi"], categories: [] }, true)).toBe("/inbox?excludeWorkflow=fyi");
     stop();
     expect(taken).toEqual([{ statuses: ["fyi"], categories: ["work"] }, { statuses: [], categories: [], q: "a b" }]);
