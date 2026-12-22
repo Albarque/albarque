@@ -9,7 +9,7 @@ import { InboxFolderNav } from "../manager-workspace/inbox/inbox-folder-nav";
 import { ProviderFolderNav } from "../manager-workspace/inbox/provider-folder-nav";
 import { folderSearchQuery } from "@/lib/mail-folders-client";
 import { backFromOnlyInboxCategory, inboxOnlyViewScope, inboxSelectionTarget, readInboxChipSelections, recentPicksBeforeClick, saveInboxChipSelections, setPicksBeforeClick, showOnlyInboxCategory } from "@/lib/inbox-view-selection";
-import { useInboxOnlyView, useSidebarMailbox } from "@/lib/use-inbox-view-selection";
+import { useInboxOnlyView, useSidebarInboxAccounts, useSidebarMailbox } from "@/lib/use-inbox-view-selection";
 import { SidebarMailboxes } from "./SidebarMailboxes";
 /**
  * Mail status and categories in the sidebar while the Inbox page is not showing its own list.
@@ -23,6 +23,9 @@ export function SidebarInboxSections({ userId, counts, unreadCounts }: {
   const transport = useProductTransport();
   // While the Inbox page shows another mailbox (Sent, Trash…), a pick goes back to the Inbox by address.
   const otherMailbox = Boolean(useSidebarMailbox());
+  // Picks belong to the Inbox page's account filter while it shows another mailbox, as on the Inbox
+  // page itself; off it the Inbox opens on all accounts ("").
+  const accountKey = useSidebarInboxAccounts();
   const [labels, setLabels] = useState<EmailLabelWithCounts[]>(() => getCachedInboxLabels(userId) ?? []);
 
   useEffect(() => {
@@ -39,20 +42,20 @@ export function SidebarInboxSections({ userId, counts, unreadCounts }: {
 
   function open(statuses: string[], categories: string[]) {
     // This list shows no picks, so the ones a double-click returns to are the Inbox's saved ones.
-    const saved = readInboxChipSelections(userId, "");
+    const saved = readInboxChipSelections(userId, accountKey);
     setPicksBeforeClick({ statuses: saved?.statuses ?? [], categories: saved?.categories ?? [] });
-    saveInboxChipSelections(userId, "", statuses, categories);
-    navigateClient(inboxSelectionTarget({ statuses, categories }, otherMailbox));
+    saveInboxChipSelections(userId, accountKey, statuses, categories);
+    navigateClient(inboxSelectionTarget({ statuses, categories }, otherMailbox, accountKey));
   }
 
   // Off the Inbox page the list shows no picks, so "only this" remembers the Inbox's own.
   const onlyView = useInboxOnlyView();
-  // The sidebar opens the Inbox on all accounts for this user, so only picks from that scope carry over.
-  const scope = inboxOnlyViewScope(userId, "");
+  // The sidebar opens the Inbox within that account filter, so only picks from that scope carry over.
+  const scope = inboxOnlyViewScope(userId, accountKey);
   function showOnly(category: string, _before: unknown, doubleClick?: boolean) {
     // A double-click's first click already saved the category; the picks before it are the ones to keep.
     // A menu pick starts from the Inbox's saved picks; a double-click from those before its first click.
-    const saved = (doubleClick ? recentPicksBeforeClick() : null) ?? readInboxChipSelections(userId, "");
+    const saved = (doubleClick ? recentPicksBeforeClick() : null) ?? readInboxChipSelections(userId, accountKey);
     showOnlyInboxCategory(scope, category, { statuses: saved?.statuses ?? [], categories: saved?.categories ?? [] });
     open([], [category]);
   }
@@ -65,8 +68,8 @@ export function SidebarInboxSections({ userId, counts, unreadCounts }: {
   function openFolder(folderId: string | null) {
     if (!folderId) return;
     const q = folderSearchQuery(folderId);
-    saveInboxChipSelections(userId, "", [], []);
-    navigateClient(inboxSelectionTarget({ statuses: [], categories: [], q }, otherMailbox));
+    saveInboxChipSelections(userId, accountKey, [], []);
+    navigateClient(inboxSelectionTarget({ statuses: [], categories: [], q }, otherMailbox, accountKey));
   }
 
   function manage(category?: string) {

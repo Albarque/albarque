@@ -139,7 +139,7 @@ async function admitDuplicate(
       throw new Error("Unable to associate imported message.");
     }
   }
-  await recordAttachmentsAndInvites(admission, duplicate.id, duplicate.account_id ?? options.account?.id);
+  await recordAttachmentsAndInvites(admission, duplicate.id, inviteAccount(duplicate.account_id, options.account?.id));
   // Gmail supplies the real transport headers for our confirmed sent snapshot.
   if (message.direction === "outgoing") {
     await store.fillSentSnapshotHeaders(userId, duplicate.id, {
@@ -304,15 +304,22 @@ async function storeMessage(
     const raced = await store.findRacedMessage(userId, message.resendEmailId);
     if (raced) {
       if (raced.direction !== admission.direction) throw new Error("Message direction mismatch.");
-      await recordAttachmentsAndInvites(admission, raced.id, accountId);
+      await recordAttachmentsAndInvites(admission, raced.id, inviteAccount(raced.account_id, accountId));
       return { outcome: { routed: true, duplicate: true } };
     }
   }
-  if (options.legacyGmailConnector && message.gmailMessageId &&
-      failure.code === "23505" && failure.message.includes("email_messages_gmail_message_idx")) {
-    // Native sync may already have stored this Gmail ID under a different
-    // import key. The index is owner-wide, so leave that mailbox's copy intact.
-    if (await store.hasGmailMessage(userId, message.gmailMessageId)) return { outcome: { routed: true, duplicate: true } };
+  if (message.gmailMessageId && failure.code === "23505" && failure.message.includes("email_messages_gmail_message_idx")) {
+    // The Gmail ID may already be stored under a different import key (by native sync, or as
+    // Albarque's own sent copy). The index is owner-wide, so leave that copy intact.
+    if (options.legacyGmailConnector && await store.hasGmailMessage(userId, message.gmailMessageId)) {
+      return { outcome: { routed: true, duplicate: true } };
+    }
+    // A sync admits only its own mailbox's copy: another mailbox's row is not this message.
+    const copy = options.account && await store.findMailboxGmailMessage(userId, options.account.id, message.gmailMessageId);
+    if (copy) {
+      if (copy.direction !== admission.direction) throw new Error("Message direction mismatch.");
+      return { outcome: { routed: true, duplicate: true } };
+    }
   }
   console.error("[mail-import-store] failed", { ...mailDatabaseFailureMetadata(failure) });
   throw new Error(failure.message);
@@ -330,6 +337,15 @@ async function recordParticipants({ store, userId, message }: Admission, message
   if (failure) {
     console.error("[email-service] email participant persistence failed:", failure.message);
   }
+}
+
+/**
+ * The account a stored message's invites are recorded under, on every path that records parts on a
+ * row already stored: the row's own account once it has one (the invite store refuses another
+ * account for an attributed row), else the account this admission attributes the message to.
+ */
+function inviteAccount(storedAccountId: string | null | undefined, attributedAccountId: string | undefined) {
+  return storedAccountId ?? attributedAccountId;
 }
 
 async function recordAttachmentsAndInvites(

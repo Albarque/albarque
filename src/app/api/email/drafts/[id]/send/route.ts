@@ -23,7 +23,8 @@ export const POST = withRouteAuth(async (user, request: NextRequest, { params }:
   const result = await sendEmailDraft(user.id, id, { afterSend, ...(payload.expectedUpdatedAt ? {expectedUpdatedAt: payload.expectedUpdatedAt} : {}) });
   const timing = result?.timing;
   return NextResponse.json(
-    { ok: true, ...(result?.sentAt ? { sentAt: result.sentAt } : {}) },
+    // A calendar reply reports each followed event's mirror outcome, as a manual change does.
+    { ok: true, ...(result?.sentAt ? { sentAt: result.sentAt } : {}), ...(result?.calendarSync ? { calendarSync: result.calendarSync } : {}) },
     timing ? { headers: { "Server-Timing": `claim;dur=${timing.claimMs}, prepare;dur=${timing.preparationMs}, provider;dur=${timing.providerMs}, finalize;dur=${timing.finalizationMs}` } } : undefined
   );
 }, { mappers: [emailApiErrorResponse] });
