@@ -25,7 +25,10 @@ type RouteRow = {
   nav: string;
   /** Surface that PrimarySurfaceHost keeps mounted while this path is open. */
   surface?: PrimarySurface;
-  /** The host also shows `surface` for paths under this one, such as /relationships/:id. */
+  /**
+   * The host also shows `surface` for paths under this one, such as /relationships/:id,
+   * and `clientSwitch` covers them too.
+   */
   surfaceIncludesNested?: true;
   /**
    * A primary workspace href: useAppNavigation and useGo switch to it in place, and the
@@ -47,8 +50,7 @@ const ROUTES: readonly RouteRow[] = [
   { path: "/review", nav: "proposals", surface: "proposals", clientSwitch: true, prefetch: "review" },
   { path: "/work", nav: "projects", surface: "work", clientSwitch: true },
   { path: "/calendar", nav: "calendar", surface: "calendar", clientSwitch: true, prefetch: "calendar" },
-  // A contact page (/relationships/:id) shows the Relationships surface, but navigation
-  // sends it through the router; only /relationships itself is client-switched.
+  // A contact page (/relationships/:id) shows the Relationships surface and is client-switched too.
   { path: "/relationships", nav: "relationships", surface: "relationships", surfaceIncludesNested: true, clientSwitch: true, prefetch: "workspace-routes" },
   { path: "/knowledge", nav: "knowledge", surface: "knowledge", clientSwitch: true, prefetch: "workspace-routes" },
   // Older URLs that only highlight the nav item that replaced them.
@@ -80,7 +82,10 @@ function pathnameOfHref(href: string) {
 
 /** True for the primary workspace hrefs that navigation switches to in place. */
 export function isClientSwitchableHref(href: string) {
-  return ROUTE_BY_PATH.get(pathnameOfHref(href))?.clientSwitch === true;
+  const pathname = pathnameOfHref(href);
+  const exact = ROUTE_BY_PATH.get(pathname);
+  if (exact) return exact.clientSwitch === true;
+  return NESTED_SURFACE_ROUTES.some((route) => route.clientSwitch && pathname.startsWith(`${route.path}/`));
 }
 
 /** The surface PrimarySurfaceHost shows for a pathname, or null to show the framework page. */

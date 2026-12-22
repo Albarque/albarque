@@ -59,9 +59,15 @@ describe("navigationModeFor", () => {
     expect(navigationModeFor("/today")).toBe("client");
   });
 
+  it("switches to contact pages under /relationships in place, like /relationships itself", () => {
+    expect(navigationModeFor("/relationships/abc", matching)).toBe("client");
+    expect(navigationModeFor("/relationships/abc?tab=1#notes", switched)).toBe("client");
+    expect(navigationModeFor("/relationships/abc")).toBe("client");
+    expect(navigationModeFor("/relationshipsx/abc", matching)).toBe("router");
+  });
+
   it("sends other app pages through the router while it is on the current page", () => {
     expect(navigationModeFor("/settings/email/drafting", matching)).toBe("router");
-    expect(navigationModeFor("/relationships/abc", matching)).toBe("router");
     expect(navigationModeFor("/settings/email", { framework: null, client: "/inbox" })).toBe("router");
   });
 
