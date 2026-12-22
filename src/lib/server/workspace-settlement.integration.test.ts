@@ -1,7 +1,7 @@
 // @vitest-environment node
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LOCAL_USER_ID } from "@/lib/local-user";
 import { createLocalSupabaseClient } from "./local-db/client";
 import { openLocalDatabase, type LocalDatabase } from "./local-db/database";
@@ -168,29 +168,26 @@ describe("mirroring a settled change", () => {
     expect(calls).toEqual([]);
   });
 
-  it("follows an invitation reply one event at a time and only logs a failed mirror", async () => {
+  it("follows an invitation reply, reporting a failed mirror as that event's outcome like a manual change", async () => {
     const [message] = await rows<{ id: string }>(
       `insert into public.email_messages(user_id, route_key, resend_email_id, sender, subject, message_id, received_at)
        values ($1, 'route', 'invite-mail', 'Bo <bo@example.com>', 'Review', '<invite@example.com>', now()) returning id`, [user]);
     const [invite] = await rows<{ id: string }>(
       `insert into public.email_calendar_invites(user_id, message_id, ical_uid, method, starts_at) values ($1, $2, 'uid-1', 'REQUEST', now()) returning id`,
       [user, message.id]);
-    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      const first = createFakeWorkspaceMirror();
-      const created = await settle({ action: "apply", mutation: { kind: "create_calendar_item", calendarItem: { ...event, icalUid: "uid-1" } } }, first.mirror, "invite_reply", invite.id);
-      const eventId = created.result.appliedRefs[0].objectId;
-      expect(await rows("select calendar_invite_id, ical_uid from public.workspace_calendar_items where id = $1", [eventId]))
-        .toEqual([{ calendar_invite_id: invite.id, ical_uid: "uid-1" }]);
-      expect(first.calls).toEqual([{ method: "syncCalendarItem", id: eventId }]);
+    const first = createFakeWorkspaceMirror();
+    const created = await settle({ action: "apply", mutation: { kind: "create_calendar_item", calendarItem: { ...event, icalUid: "uid-1" } } }, first.mirror, "invite_reply", invite.id);
+    const eventId = created.result.appliedRefs[0].objectId;
+    expect(await rows("select calendar_invite_id, ical_uid from public.workspace_calendar_items where id = $1", [eventId]))
+      .toEqual([{ calendar_invite_id: invite.id, ical_uid: "uid-1" }]);
+    expect(created).toMatchObject({ calendarSync: [{ calendarItemId: eventId, status: "synced" }], taskSync: [] });
+    expect(first.calls).toEqual([{ method: "syncCalendarItem", id: eventId }]);
 
-      const failing = createFakeWorkspaceMirror({ fail: [eventId] });
-      const updated = await settle({ action: "apply", mutation: { kind: "update_calendar_item", calendarItemId: eventId, patch: { notes: "Tentative" } } }, failing.mirror, "invite_reply");
-      expect(updated.calendarSync).toEqual([{ calendarItemId: eventId, status: "failed", error: `Mirror failed for ${eventId}` }]);
-      expect(errors).toHaveBeenCalledWith("[calendar-reply] Google sync failed:", `Mirror failed for ${eventId}`);
-    } finally {
-      errors.mockRestore();
-    }
+    const failing = createFakeWorkspaceMirror({ fail: [eventId] });
+    const updated = await settle({ action: "apply", mutation: { kind: "update_calendar_item", calendarItemId: eventId, patch: { notes: "Tentative" } } }, failing.mirror, "invite_reply");
+    expect(updated.calendarSync).toEqual([{ calendarItemId: eventId, status: "failed", error: `Mirror failed for ${eventId}` }]);
+    // The change stands when the mirror fails.
+    expect(await rows("select notes from public.workspace_calendar_items where id = $1", [eventId])).toEqual([{ notes: "Tentative" }]);
   });
 
   it("deletes a mirrored event from Google before removing it, and keeps it when Google cannot be reached", async () => {
@@ -215,27 +212,78 @@ describe("mirroring a settled change", () => {
 
 describe("an email's follow-up task", () => {
   const messageId = "00000000-0000-4000-8000-0000000000aa";
+  const audits = (taskId: string) => rows<{ command_text: string; source_type: string; source_id: string; refs: unknown; undo: unknown }>(
+    `select command_text, source_type, source_id, applied_refs as refs, undo_payload->'operations' as undo
+       from public.workspace_mutation_audit_events where applied_refs::text like $1 order by created_at, id`, [`%${taskId}%`]);
 
-  it("saves, moves, clears and reopens one task per owner and email, without audit or mirroring", async () => {
+  it("saves, moves, clears and reopens one task per owner and email, auditing and mirroring each change", async () => {
     await database.pg.query(
       `insert into public.email_messages(id, user_id, route_key, resend_email_id, sender, subject, message_id, received_at)
        values ($1, $2, 'route', 'follow-up-mail', 'Ana <ana@example.com>', 'Quote', '<quote@example.com>', now())`, [messageId, user]);
     // The id the route has always used, so existing follow-ups keep matching.
     expect(emailFollowUpTaskId(user, messageId.toUpperCase())).toBe("4def146d-6019-8546-a74e-2b90ce3276ac");
+    const taskId = "4def146d-6019-8546-a74e-2b90ce3276ac";
+    const { mirror, calls } = createFakeWorkspaceMirror();
+    const synced = [{ taskId, googleTask: { status: "synced" }, calendar: { status: "cleared" } }];
 
-    const saved = await saveEmailFollowUpTask(user, messageId, { title: "Chase the quote", deadlineDate: "2026-12-24" }, db);
-    expect(saved).toMatchObject({ id: "4def146d-6019-8546-a74e-2b90ce3276ac", title: "Chase the quote", deadline_date: "2026-12-24", source_email_message_id: messageId });
-    const moved = await saveEmailFollowUpTask(user, messageId, { title: "Chase again", deadlineDate: "2026-12-28" }, db);
-    expect(moved.id).toBe(saved.id);
+    const saved = await saveEmailFollowUpTask(user, messageId, { title: "Chase the quote", deadlineDate: "2026-12-24" }, db, mirror);
+    expect(saved.task).toMatchObject({ id: taskId, title: "Chase the quote", deadline_date: "2026-12-24", source_email_message_id: messageId });
+    // Undo would delete only the local row and leave the Google copy, so a follow-up returns no Undo token.
+    expect(saved).not.toHaveProperty("undoToken");
+    expect(saved.taskSync).toEqual(synced);
+    // Moving the date updates the same task.
+    const moved = await saveEmailFollowUpTask(user, messageId, { title: "Chase again", deadlineDate: "2026-12-28" }, db, mirror);
+    expect(moved).toEqual({ task: expect.objectContaining({ id: taskId }), taskSync: synced });
 
-    await expect(clearEmailFollowUpTask(user, messageId, db)).resolves.toBe(saved.id);
-    expect(await rows("select status, deadline_date, dismissed_at is not null as dismissed from public.workspace_tasks where id = $1", [saved.id]))
+    await expect(clearEmailFollowUpTask(user, messageId, db, mirror)).resolves.toEqual({ taskId, taskSync: synced });
+    expect(await rows("select status, deadline_date, dismissed_at is not null as dismissed from public.workspace_tasks where id = $1", [taskId]))
       .toEqual([{ status: "dismissed", deadline_date: null, dismissed: true }]);
+    // Clearing again changes nothing, so it records nothing, but it mirrors again so a failed copy can be retried.
+    await expect(clearEmailFollowUpTask(user, messageId, db, mirror)).resolves.toEqual({ taskId, taskSync: synced });
 
-    await saveEmailFollowUpTask(user, messageId, { title: "Chase once more", deadlineDate: "2027-01-05" }, db);
+    const reopened = await saveEmailFollowUpTask(user, messageId, { title: "Chase once more", deadlineDate: "2027-01-05" }, db, mirror);
+    expect(reopened).not.toHaveProperty("undoToken");
     expect(await rows<Record<string, unknown>>(
-      "select title, owner, status, priority, category_key, completed_at, dismissed_at, google_task_id, calendar_item_id from public.workspace_tasks where id = $1", [saved.id]))
+      "select title, owner, status, priority, category_key, completed_at, dismissed_at, google_task_id, calendar_item_id from public.workspace_tasks where id = $1", [taskId]))
       .toEqual([{ title: "Chase once more", owner: "user", status: "open", priority: "medium", category_key: "work", completed_at: null, dismissed_at: null, google_task_id: null, calendar_item_id: null }]);
-    expect(await rows("select id from public.workspace_mutation_audit_events where applied_refs::text like $1", [`%${saved.id}%`])).toEqual([]);
+    expect(calls).toEqual(Array.from({ length: 5 }, () => ({ method: "syncTask", id: taskId })));
+
+    const ref = (kind: string, operation: string) => [expect.objectContaining({ kind, operation, objectType: "task", objectId: taskId, table: "workspace_tasks" })];
+    expect(await audits(taskId)).toEqual([
+      { command_text: "Set email follow-up", source_type: "manual", source_id: messageId, refs: ref("create_task", "insert"), undo: [{ type: "delete", table: "workspace_tasks", objectType: "task", objectId: taskId }] },
+      { command_text: "Set email follow-up", source_type: "manual", source_id: messageId, refs: ref("update_task", "update"), undo: [] },
+      { command_text: "Clear email follow-up", source_type: "manual", source_id: messageId, refs: ref("update_task", "update"), undo: [] },
+      { command_text: "Set email follow-up", source_type: "manual", source_id: messageId, refs: ref("update_task", "update"), undo: [] },
+    ]);
+  });
+
+  it("retries a follow-up's Google cleanup when clearing it again after a failed copy", async () => {
+    const otherMessage = "00000000-0000-4000-8000-0000000000ac";
+    await database.pg.query(
+      `insert into public.email_messages(id, user_id, route_key, resend_email_id, sender, subject, message_id, received_at)
+       values ($1, $2, 'route', 'follow-up-mail-3', 'Cy <cy@example.com>', 'Contract', '<contract@example.com>', now())`, [otherMessage, user]);
+    const taskId = emailFollowUpTaskId(user, otherMessage);
+    const working = createFakeWorkspaceMirror();
+    await saveEmailFollowUpTask(user, otherMessage, { title: "Sign the contract", deadlineDate: "2026-12-31" }, db, working.mirror);
+    const failing = createFakeWorkspaceMirror({ fail: [taskId] });
+    await expect(clearEmailFollowUpTask(user, otherMessage, db, failing.mirror))
+      .resolves.toEqual({ taskId, taskSync: [{ taskId, status: "failed", error: `Mirror failed for ${taskId}` }] });
+
+    await expect(clearEmailFollowUpTask(user, otherMessage, db, working.mirror)).resolves.toEqual({ taskId, taskSync: [expect.objectContaining({ taskId })] });
+    expect(working.calls).toEqual([{ method: "syncTask", id: taskId }, { method: "syncTask", id: taskId }]);
+    // The retry is not a new change, so only the first clear is recorded.
+    expect((await audits(taskId)).map(event => event.command_text)).toEqual(["Set email follow-up", "Clear email follow-up"]);
+  });
+
+  it("keeps a new follow-up when Google cannot be reached", async () => {
+    const otherMessage = "00000000-0000-4000-8000-0000000000ab";
+    await database.pg.query(
+      `insert into public.email_messages(id, user_id, route_key, resend_email_id, sender, subject, message_id, received_at)
+       values ($1, $2, 'route', 'follow-up-mail-2', 'Bo <bo@example.com>', 'Invoice', '<invoice@example.com>', now())`, [otherMessage, user]);
+    const taskId = emailFollowUpTaskId(user, otherMessage);
+    const failing = createFakeWorkspaceMirror({ fail: [taskId] });
+    const saved = await saveEmailFollowUpTask(user, otherMessage, { title: "Pay the invoice", deadlineDate: "2026-12-30" }, db, failing.mirror);
+    expect(saved.taskSync).toEqual([{ taskId, status: "failed", error: `Mirror failed for ${taskId}` }]);
+    expect(await rows("select status from public.workspace_tasks where id = $1", [taskId])).toEqual([{ status: "open" }]);
   });
 });

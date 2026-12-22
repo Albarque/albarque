@@ -1,9 +1,10 @@
 "use client";
 import { useBrowserState, useInputsChanged } from "@/lib/use-render-inputs";
 import { ManagerChatRunsProvider } from "./use-manager-chat-runs";
+import { ManagerWorkspaceContext, useManagerWorkspace, useOptionalManagerWorkspace } from "./manager-workspace-context";
 import { applyChatWorkspaceChanges } from "@/lib/chat-workspace-changes";
 import { clearMailboxCacheForUser } from "@/lib/mailbox-cache";
-import { useLayoutEffect, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { PrimarySurfaceLoading } from "./PrimarySurfaceLoading";
@@ -70,7 +71,7 @@ export type ManagerWorkspaceValue = Omit<WorkflowState, "workspace" | "loadedWor
   ) => void;
   updateAgentPersonalization: (field: keyof BootstrapAnswers, value: string) => void;
 };
-export const ManagerWorkspaceContext = createContext<ManagerWorkspaceValue | null>(null);
+export { ManagerWorkspaceContext, useManagerWorkspace, useOptionalManagerWorkspace };
 const LOCALE_COOKIE = "NEXT_LOCALE";
 function setLocaleCookie(next: LocalePreference) {
   if (typeof document === "undefined") return;
@@ -468,14 +469,4 @@ export function ManagerWorkspaceProvider({
       </ProductTransportProvider>
     </ManagerWorkspaceContext.Provider>
   );
-}
-export function useManagerWorkspace() {
-  const context = useContext(ManagerWorkspaceContext);
-  if (!context) {
-    throw new Error("useManagerWorkspace must be used inside ManagerWorkspaceProvider");
-  }
-  return context;
-}
-export function useOptionalManagerWorkspace() {
-  return useContext(ManagerWorkspaceContext);
 }

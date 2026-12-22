@@ -63,9 +63,10 @@ export async function sendEmailDraft(
   fallbackMessage = "Could not send email.",
   body?: Record<string, unknown>,
   options: QueuedDraftSendOptions = {},
-): Promise<{ sentAt?: string; queuedSend?: QueuedEmailSend }> {
+): Promise<{ sentAt?: string; queuedSend?: QueuedEmailSend; calendarSync?: Array<{ status: string }> }> {
   try {
-    const result = await apiSend<{ sentAt?: string; queuedSend?: QueuedEmailSend; ownerId?: string }>(`/api/email/drafts/${id}/send`, "POST", body, fallbackMessage);
+    // A calendar reply sent at once also reports each followed event's mirror outcome.
+    const result = await apiSend<{ sentAt?: string; queuedSend?: QueuedEmailSend; ownerId?: string; calendarSync?: Array<{ status: string }> }>(`/api/email/drafts/${id}/send`, "POST", body, fallbackMessage);
     if (!result.queuedSend) return result;
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent<EmailSendEventDetail>(EMAIL_SEND_QUEUED_EVENT, {
