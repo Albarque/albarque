@@ -1,5 +1,6 @@
 import type { EmailDraftState, EmailProvider, EmailTriagePriority, EmailTriageSource } from "@/lib/types";
 import type { EmailMessageTriageRow } from "./email-triage-types";
+import type { CalendarMirrorOutcome } from "./workspace-settlement";
 import { extractEmailAddress } from "./email-routing";
 export type EmailRouteRow = {
   user_id: string;
@@ -140,6 +141,8 @@ type EmailSendTiming = {
 export type EmailSendResult = {
   timing: EmailSendTiming;
   sentAt?: string;
+  /** For a calendar reply: the mirror outcome of each Albarque event that follows it. */
+  calendarSync?: CalendarMirrorOutcome[];
 };
 export type EmailSendClaimRow = {
   high_priority?: boolean;

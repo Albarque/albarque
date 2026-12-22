@@ -4,7 +4,7 @@ import { knowledgeReviewRevisions } from "@/lib/memory-reconciliation";
 import type { ProposalEdit } from "./TodayEventProposal";
 import { startBackoffPolling } from "@/lib/visible-polling";
 import { notifyContextualReviewChanged, contextualReviewChangedEvent } from "@/lib/contextual-review-events";
-import { decideProposal } from "../today/proposal-decisions";
+import { decideProposal, listedCalendarSiblings, rejectAllChanges } from "../today/proposal-decisions";
 import { DismissibleDialog } from "@/components/primitives/DismissibleDialog";
 import { SnoozePicker } from "@/components/primitives/SnoozePicker";
 import { snoozeChoiceTime, type SnoozeChoice } from "@/lib/snooze";
@@ -442,6 +442,10 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
           return;
         }
       }
+      // A rejected calendar Proposal takes the other listed Proposals for the same event with it, as Today's dismiss does.
+      const siblings = action === "reject_selected"
+        ? await listedCalendarSiblings(detail.proposal, data?.items ?? [], async id => (await approvalsApi.getApprovalDetail("proposal", id)).proposal)
+        : [];
       await decideProposal(proposals, {
         action,
         target: { id: opened.id, updatedAt: detail.proposal.updatedAt },
@@ -494,7 +498,7 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
         },
         // This component also listens to the event; an explicit load would duplicate it.
         notifyReview: true,
-      });
+      }, siblings.map(sibling => ({ ...rejectAllChanges(sibling), ...(proposalId ? {} : { destination }) })));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -545,10 +549,11 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
           lc("No replacement proposal was created. The original remains pending.", "没有生成替代提案，原提案仍待处理。", "代わりの提案は作成されませんでした。元の提案は保留のままです。"),
         );
       }
-      await decideProposal(proposals, { action: "supersede", target: { id: opened.id, updatedAt: detail.proposal.updatedAt } });
+      // Other views refresh when told; this component listens too, so it does not load again itself.
+      // A superseded Proposal records no outcome in Today.
+      await decideProposal(proposals, { action: "supersede", target: { id: opened.id, updatedAt: detail.proposal.updatedAt } }, { notifyReview: true });
       manager.updateWorkspaceState(() => result.workspace!);
       close();
-      await load();
     } catch (e) {
       setError((e as Error).message);
     } finally {

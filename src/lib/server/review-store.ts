@@ -155,7 +155,8 @@ export type ProposalCalendarSyncOutcome = CalendarMirrorOutcome;
 export type ReviewPacketUpdateResult = {
   packet: ReviewPacket;
   calendarSync: ProposalCalendarSyncOutcome[];
-  taskSync?: Array<{
+  /** Each approved task's mirror outcome; empty when the update settled no task. */
+  taskSync: Array<{
     taskId: string;
     status?: string;
     googleTask?: unknown;
@@ -324,7 +325,7 @@ export async function updateReviewPacket(
       p_target:input.linkId, p_revision:input.linkVersion,
     });
     if (error || data !== true) throw new ReviewPacketConflictError("Record or proposal changed. Reopen and review it.");
-    return {packet:await getReviewPacket(userId,packetId,db),calendarSync:[]};
+    return {packet:await getReviewPacket(userId,packetId,db),calendarSync:[],taskSync:[]};
   }
   const patch = normalizeReviewPacketPatch(input);
   const packet = await getReviewPacket(userId, packetId, db);
@@ -351,6 +352,7 @@ export async function updateReviewPacket(
     return {
       packet: await getReviewPacket(userId, packetId, db),
       calendarSync: [],
+      taskSync: [],
     };
   }
 
@@ -371,6 +373,7 @@ export async function updateReviewPacket(
     return {
       packet: await getReviewPacket(userId, packetId, db),
       calendarSync: [],
+      taskSync: [],
     };
   }
 
@@ -378,7 +381,7 @@ export async function updateReviewPacket(
     if (!patch.expectedUpdatedAt || !patch.selectedMutationIds?.length || !canUseRpc(db)) throw new ReviewPacketValidationError("Select current suggestions to dismiss.");
     const { error } = await db.rpc("om_dismiss_review_selection", {p_user_id: userId, p_id: packet.id, p_expected: patch.expectedUpdatedAt, p_ids: patch.selectedMutationIds});
     if (error) throw new ReviewPacketValidationError(error.message);
-    return {packet: await getReviewPacket(userId, packetId, db), calendarSync: []};
+    return {packet: await getReviewPacket(userId, packetId, db), calendarSync: [], taskSync: []};
   }
 
   if (patch.action === "reject") {
@@ -386,6 +389,7 @@ export async function updateReviewPacket(
     return {
       packet: await getReviewPacket(userId, packetId, db),
       calendarSync: [],
+      taskSync: [],
     };
   }
 
@@ -396,6 +400,7 @@ export async function updateReviewPacket(
     return {
       packet: await getReviewPacket(userId, packetId, db),
       calendarSync: [],
+      taskSync: [],
     };
   }
 
@@ -404,6 +409,7 @@ export async function updateReviewPacket(
     return {
       packet: await getReviewPacket(userId, packetId, db),
       calendarSync: [],
+      taskSync: [],
     };
   }
 
@@ -429,6 +435,7 @@ export async function updateReviewPacket(
     return {
       packet: await getReviewPacket(userId, packetId, db),
       calendarSync: [],
+      taskSync: [],
     };
   }
 
@@ -453,6 +460,7 @@ export async function updateReviewPacket(
     return {
       packet: await getReviewPacket(userId, packetId, db),
       calendarSync: [],
+      taskSync: [],
     };
   }
 
@@ -1209,7 +1217,7 @@ async function approveSelectedReviewPacket(
     return {
       packet: await getReviewPacket(userId, packet.id, db),
       calendarSync,
-      ...(taskSync.length ? { taskSync } : {}),
+      taskSync,
     };
   }
 
@@ -1286,7 +1294,7 @@ async function approveSelectedReviewPacket(
   return {
     packet: await getReviewPacket(userId, packet.id, db),
     calendarSync,
-    ...(taskSync.length ? { taskSync } : {}),
+    taskSync,
   };
 }
 export async function supersedeMatchedCalendarReviewPackets(

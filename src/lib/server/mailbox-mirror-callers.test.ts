@@ -307,14 +307,48 @@ describe("a conversation command", () => {
     expect(mocks.claimMailAccount).not.toHaveBeenCalled();
   });
 
-  it("returns a conversation to the Inbox on the head alone when a status change is undone", async () => {
-    setup(conversation(), {
-      om_conversation_head_for_message: () => ({ data: [message("head", { triage_disposition: "archived" })], error: null }),
-      om_restore_conversation_status: () => ({ data: message("head"), error: null }),
-    });
+  const archivedHead = (values: Record<string, unknown> = {}) => ({
+    om_conversation_head_for_message: () => ({ data: [message("head", { triage_disposition: "archived", gmail_message_id: "g-head", ...values })], error: null }),
+    om_restore_conversation_status: () => ({ data: message("head"), error: null }),
+  });
+
+  it("undoes a status change on every message the conversation action reached: the head now, the others queued then flushed", async () => {
+    setup(conversation(), archivedHead());
     await updateEmailMessageTriage("owner", "m2", { disposition: "inbox", expectedConversationHeadId: "head", expectedUpdatedAt: "t0" });
+    expect(adapter().action.mock.calls.map((call) => [call[1], call[2]])).toEqual([["p-head", "restore"], ["p-m2", "restore"]]);
+    expect(mocks.claimMailAccount.mock.calls.map((call) => call[1])).toEqual(["acc", "acc"]);
+    expect(mocks.applyGmailLabelMutation).not.toHaveBeenCalled();
+    expect(queued()).toEqual([]);
+  });
+
+  it("undoes spam on the other members as not spam, and leaves them queued when the account is busy", async () => {
+    setup(conversation(), archivedHead({ triage_disposition: "spam" }));
+    mocks.claimMailAccount.mockImplementationOnce(async (_userId: string, id: string) => ({ account: mocks.accounts[id], leaseId: "lease-head" }))
+      .mockRejectedValueOnce(new mocks.MailAccountError("busy", 409, undefined, "MAIL_ACCOUNT_LEASE_UNAVAILABLE"));
+    await updateEmailMessageTriage("owner", "m2", { disposition: "inbox", expectedConversationHeadId: "head", expectedUpdatedAt: "t0" });
+    expect(adapter().action.mock.calls.map((call) => [call[1], call[2]])).toEqual([["p-head", "not_spam"]]);
+    expect(queued()).toEqual([{ message_id: "m2", account_id: "acc", action: "not_spam", action_group: "location" }]);
+  });
+
+  it("touches no other member when the undo does not revert the conversation", async () => {
+    setup(conversation(), { ...archivedHead(), om_restore_conversation_status: () => ({ data: null, error: { message: "[conflict] Conversation changed." } }) });
+    await expect(updateEmailMessageTriage("owner", "m2", { disposition: "inbox", expectedConversationHeadId: "head", expectedUpdatedAt: "t0" })).rejects.toMatchObject({ name: "EmailServiceConflictError" });
     expect(adapter().action.mock.calls.map((call) => [call[1], call[2]])).toEqual([["p-head", "restore"]]);
-    expect(mocks.claimMailAccount).toHaveBeenCalledOnce();
+    expect(queued()).toEqual([]);
+
+    vi.clearAllMocks();
+    setup(conversation(), archivedHead());
+    await updateEmailMessageTriage("owner", "m2", { queue: "fyi", disposition: "archived", expectedConversationHeadId: "head", expectedUpdatedAt: "t0" });
+    expect(mocks.claimMailAccount).not.toHaveBeenCalled();
+    expect(queued()).toEqual([]);
+  });
+
+  it("undoes a status change on the head alone through the legacy Gmail connector when multi-account mail is off", async () => {
+    delete process.env.ALBARQUE_MULTI_ACCOUNT_EMAIL;
+    setup(conversation(), archivedHead());
+    await updateEmailMessageTriage("owner", "m2", { disposition: "inbox", expectedConversationHeadId: "head", expectedUpdatedAt: "t0" });
+    expect(mocks.applyGmailLabelMutation).toHaveBeenCalledExactlyOnceWith("owner", "restore", [{ emailMessageId: "head", gmailMessageId: "g-head" }]);
+    expect(mocks.claimMailAccount).not.toHaveBeenCalled();
   });
 
   it("archives a muted conversation's new arrival through the single-message path", async () => {

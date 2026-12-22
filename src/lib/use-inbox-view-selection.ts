@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useSyncExternalStore } from "react";
-import { hiddenSortingList, inboxLeftOutKeys, inboxLeftOutList, subscribeInboxOnlyView, getInboxOnlyView, getSidebarMailbox, subscribeSidebarMailbox, type InboxDeviceList } from "./inbox-view-selection";
+import { hiddenSortingList, inboxLeftOutKeys, inboxLeftOutList, subscribeInboxOnlyView, getInboxOnlyView, getSidebarInboxAccounts, getSidebarMailbox, subscribeSidebarInboxAccounts, subscribeSidebarMailbox, type InboxDeviceList } from "./inbox-view-selection";
 /** React adapters for the Inbox view selection's device lists and session state. */
 
 function useDeviceSet(list: InboxDeviceList): ReadonlySet<string> {
@@ -23,4 +23,8 @@ export function useInboxOnlyView() {
 /** The mailbox the Inbox page shows, other than the Inbox itself, or null. */
 export function useSidebarMailbox() {
   return useSyncExternalStore(subscribeSidebarMailbox, getSidebarMailbox, () => null);
+}
+/** The account filter of the Inbox page while it shows ("" for all accounts, and off the Inbox page). */
+export function useSidebarInboxAccounts() {
+  return useSyncExternalStore(subscribeSidebarInboxAccounts, getSidebarInboxAccounts, () => "");
 }
