@@ -216,18 +216,15 @@ export function inboxMailboxParams(view: InboxMailboxView, legacyMailbox: string
   };
 }
 /**
- * The address that opens the Inbox on picks, as the sidebar writes it off the Inbox page. Unlike
- * `canonicalInboxHref`, statuses keep the order given (an exclusion may come first) and repeats stay.
+ * The address that opens the Inbox on picks, as the sidebar writes it off the Inbox page: the same
+ * canonical form the Inbox page writes (`canonicalInboxHref`), so each view has one address.
  */
 export function inboxSelectionHref(statuses: string[], categories: string[]) {
-  const params = new URLSearchParams();
-  for (const status of statuses) {
-    if (status.startsWith("!")) params.append("excludeWorkflow", status.slice(1));
-    else params.append("workflow", status);
-  }
-  for (const category of categories) params.append("category", category);
-  const query = params.toString();
-  return query ? `/inbox?${query}` : "/inbox";
+  return canonicalInboxHref("/inbox", "", {
+    workflow: statuses.filter(value => !value.startsWith("!")),
+    excludeWorkflow: statuses.filter(value => value.startsWith("!")).map(value => value.slice(1)),
+    category: categories,
+  });
 }
 /** The address that opens the Inbox on a search, as the sidebar writes it for a mailbox folder. */
 export function inboxSearchHref(q: string) {

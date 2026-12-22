@@ -102,12 +102,15 @@ describe("Inbox address written by the Inbox (setParams)", () => {
 });
 
 describe("Inbox address written by the sidebar (inboxSelectionHref)", () => {
-  it("writes statuses in the order given, then categories", () => {
+  it("writes picks in the Inbox's canonical form, so each view has one address", () => {
     expect(inboxSelectionHref([], [])).toBe("/inbox");
     expect(inboxSelectionHref(["important", "!fyi"], ["work"])).toBe("/inbox?workflow=important&excludeWorkflow=fyi&category=work");
-    // Unlike setParams, an exclusion picked first comes first, and entries are not deduped.
-    expect(inboxSelectionHref(["!fyi", "important", "important"], ["a b", "!news"]))
-      .toBe("/inbox?excludeWorkflow=fyi&workflow=important&workflow=important&category=a+b&category=%21news");
+    // An exclusion picked first still follows the picked statuses, and repeats are dropped.
+    expect(inboxSelectionHref(["!fyi", "important", "important"], ["a b", "!news", "a b"]))
+      .toBe("/inbox?workflow=important&excludeWorkflow=fyi&category=a+b&category=%21news");
+    // The same address the Inbox page writes for the same picks.
+    const picks = { statuses: ["!done", "fyi", "!done", "important"], categories: ["!news", "work"] };
+    expect(inboxSelectionHref(picks.statuses, picks.categories)).toBe(href("", inboxSelectionParams({ ...plainAddress, picks })));
   });
 
   it("opens a mailbox folder as a search, encoded with encodeURIComponent rather than as form data", () => {
