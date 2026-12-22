@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createMemoryTransport } from "@/lib/product-transport/memory";
+import { onChange } from "@/lib/change-events";
 import { ProductTransportProvider } from "@/lib/product-transport/context";
 import type { ApprovalItem } from "@/lib/approval-inbox";
 import type { ReviewPacketSummary, Workspace } from "@/lib/types";
@@ -76,3 +77,18 @@ it("rejects the other listed Proposals for the same calendar event with the one 
   await waitFor(() => expect(Object.keys(JSON.parse(window.localStorage.getItem("albarque:today-state:v1:owner-1")!).dismissed)).toEqual(["proposal:p1", "proposal:p2"]));
 });
 
+it("tells other views when a revision supersedes the Proposal", async () => {
+  const reviewed = vi.fn();
+  const stop = onChange("review", reviewed);
+  const { memory, approvalsApi } = inbox([{ ...event("p1"), source: { type: "chat" } } as unknown as ReviewPacketSummary]);
+  await openFirst();
+  fireEvent.change(await screen.findByRole("textbox", { name: /revis/i }), { target: { value: "Make it Friday" } });
+  fireEvent.click(screen.getByRole("button", { name: /to revise/ }));
+  await waitFor(() => expect(memory.proposalStore.get("p1")?.status).toBe("superseded"));
+  await waitFor(() => expect(reviewed).toHaveBeenCalled());
+  stop();
+  expect(approvalsApi.reviseApproval).toHaveBeenCalledOnce();
+  // The notice reloads this list too, once.
+  await waitFor(() => expect(approvalsApi.listApprovals).toHaveBeenCalledTimes(2));
+  expect(window.localStorage.getItem("albarque:today-state:v1:owner-1")).toBeNull();
+});

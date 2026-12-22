@@ -549,10 +549,11 @@ export function ApprovalInbox({ duplicateHint, destination, today = false, revie
           lc("No replacement proposal was created. The original remains pending.", "没有生成替代提案，原提案仍待处理。", "代わりの提案は作成されませんでした。元の提案は保留のままです。"),
         );
       }
-      await decideProposal(proposals, { action: "supersede", target: { id: opened.id, updatedAt: detail.proposal.updatedAt } });
+      // Other views refresh when told; this component listens too, so it does not load again itself.
+      // A superseded Proposal records no outcome in Today.
+      await decideProposal(proposals, { action: "supersede", target: { id: opened.id, updatedAt: detail.proposal.updatedAt } }, { notifyReview: true });
       manager.updateWorkspaceState(() => result.workspace!);
       close();
-      await load();
     } catch (e) {
       setError((e as Error).message);
     } finally {
