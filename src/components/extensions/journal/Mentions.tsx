@@ -25,7 +25,7 @@ export function MentionChips({ ctx, mentions }: { ctx: { manifest: { id: string 
   const href = (m: JournalMention) => {
     if (!m.ref) return undefined;
     if (m.kind === "person" && m.state === "auto") return `/relationships/${encodeURIComponent(m.ref)}`;
-    if (m.kind === "todo" || m.kind === "promise" || (m.kind === "person" && m.state === "proposed")) return `/approvals?proposal=${encodeURIComponent(m.ref)}`;
+    if (m.kind === "todo" || m.kind === "promise" || (m.kind === "person" && m.state === "proposed")) return `/proposals?proposal=${encodeURIComponent(m.ref)}`;
     return undefined;
   };
   return (

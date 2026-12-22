@@ -45,11 +45,7 @@ const ROUTES: readonly RouteRow[] = [
   { path: "/projects", nav: "projects", surface: "projects", clientSwitch: true, prefetch: "projects" },
   { path: "/proposals", nav: "proposals", surface: "proposals", clientSwitch: true, prefetch: "review" },
   { path: "/review", nav: "proposals", surface: "proposals", clientSwitch: true, prefetch: "review" },
-  // Retired URL: the host still shows Proposals for it, but navigation sends it through the router.
-  { path: "/approvals", nav: "proposals", surface: "proposals", prefetch: "review" },
   { path: "/work", nav: "projects", surface: "work", clientSwitch: true },
-  // Retired URL: the host still shows the Work redirect for it, but navigation sends it through the router.
-  { path: "/opportunities", nav: "projects", surface: "work" },
   { path: "/calendar", nav: "calendar", surface: "calendar", clientSwitch: true, prefetch: "calendar" },
   // A contact page (/relationships/:id) shows the Relationships surface, but navigation
   // sends it through the router; only /relationships itself is client-switched.

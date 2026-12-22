@@ -37,8 +37,8 @@ const ROWS: Row[] = [
   ["/calendar", true, "calendar", "CalendarRouteSurface", "calendar"],
   ["/relationships", true, "relationships", "route-surfaces", "relationships"],
   ["/knowledge", true, "knowledge", "route-surfaces", "knowledge"],
-  ["/approvals", false, "proposals", "LegacyReviewRedirect", "proposals"],
-  ["/opportunities", false, "work", null, "projects"],
+  ["/approvals", false, null, null, "approvals"],
+  ["/opportunities", false, null, null, "opportunities"],
   ["/relationships/abc", false, "relationships", null, "relationships"],
   ["/relationships/abc/def", false, "relationships", null, "relationships"],
   ["/relationships/", false, "relationships", null, "relationships"],
@@ -48,7 +48,7 @@ const ROWS: Row[] = [
   ["/calendar/2026", false, null, null, "calendar"],
   ["/knowledge/files", false, null, null, "knowledge"],
   ["/work/x", false, null, null, "projects"],
-  ["/approvals/x", false, null, null, "proposals"],
+  ["/approvals/x", false, null, null, "approvals"],
   ["/today/", false, null, null, "today"],
   ["/inbox/mailing-lists/", false, null, null, "inbox"],
   ["/en/today", false, null, null, "en"],
@@ -65,7 +65,7 @@ const ROWS: Row[] = [
   ["/knowledge?view=memory&memoryView=review", true, null, "route-surfaces", "knowledge?view=memory&memoryView=review"],
   ["/relationships/abc?tab=1", false, "relationships", null, "relationships"],
   ["/review?x=1", true, null, "LegacyReviewRedirect", "review?x=1"],
-  ["/approvals?x=1", false, null, "LegacyReviewRedirect", "approvals?x=1"],
+  ["/approvals?x=1", false, null, null, "approvals?x=1"],
   ["/updates#top", true, null, null, "updates#top"],
   ["/manager?ask=hi", true, null, "ChatRouteSurface", "manager?ask=hi"],
   ["/settings", false, null, null, "settings-account"],
@@ -172,7 +172,7 @@ describe("prefetchPrimarySurface", () => {
   });
   it("loads each chunk once, sharing it between paths", async () => {
     const { prefetchPrimarySurface } = await import("@/components/manager-workspace/primary-surface-loaders");
-    for (const href of ["/manager", "/updates", "/relationships", "/knowledge", "/review", "/approvals", "/manager"]) prefetchPrimarySurface(href);
+    for (const href of ["/manager", "/updates", "/relationships", "/knowledge", "/review", "/proposals", "/manager"]) prefetchPrimarySurface(href);
     await vi.dynamicImportSettled();
     expect(loaded).toEqual(["ChatRouteSurface", "route-surfaces", "LegacyReviewRedirect"]);
   });

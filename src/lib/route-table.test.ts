@@ -10,7 +10,7 @@ import {
 
 const SURFACE_PATHS = [
   "/manager", "/today", "/updates", "/inbox", "/inbox/mailing-lists", "/projects", "/proposals",
-  "/review", "/approvals", "/work", "/opportunities", "/calendar", "/relationships", "/knowledge",
+  "/review", "/work", "/calendar", "/relationships", "/knowledge",
 ];
 
 describe("route table", () => {
@@ -23,6 +23,15 @@ describe("route table", () => {
   it("prefetches only for paths the surface host shows", () => {
     for (const path of [...SURFACE_PATHS, "/chat", "/tasks", "/people", "/settings"]) {
       if (prefetchKeyForPath(path)) expect(primarySurfaceForPath(path), path).not.toBeNull();
+    }
+  });
+
+  it("has retired /approvals and /opportunities: no surface, prefetch, client switch or nav item", () => {
+    for (const path of ["/approvals", "/opportunities"]) {
+      expect(primarySurfaceForPath(path), path).toBeNull();
+      expect(prefetchKeyForPath(path), path).toBeNull();
+      expect(isClientSwitchableHref(path), path).toBe(false);
+      expect(mapPathToNav(path), path).toBe(path.slice(1));
     }
   });
 
@@ -58,7 +67,7 @@ describe("navigationModeFor", () => {
 
   it("loads other app pages as a document after a client-side switch left the router behind", () => {
     expect(navigationModeFor("/settings/email/drafting", switched)).toBe("document");
-    expect(navigationModeFor("/approvals", switched)).toBe("document");
+    expect(navigationModeFor("/feedback", switched)).toBe("document");
   });
 
   it("never asks for a document load without the pathnames to compare", () => {
