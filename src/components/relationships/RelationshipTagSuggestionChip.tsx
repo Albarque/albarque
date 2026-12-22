@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { RelationshipTagSuggestion } from "@/lib/types";
+import { useOptionalManagerWorkspace } from "../manager-workspace/manager-workspace-context";
 import { decideProposal } from "../today/proposal-decisions";
 import { notifyRelationshipTagsChanged } from "./useRelationshipTags";
 export function RelationshipTagSuggestionChip({
@@ -13,7 +14,8 @@ export function RelationshipTagSuggestionChip({
   suggestion: RelationshipTagSuggestion;
   onResolved?: () => Promise<void> | void;
 }) {
-  const { proposals } = useProductTransport();
+  const { proposals, workspaceOps } = useProductTransport();
+  const manager = useOptionalManagerWorkspace();
   const t = useTranslations("route.relationships.tags");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,15 +26,22 @@ export function RelationshipTagSuggestionChip({
     setBusy(true);
     setError(null);
     try {
-      // A tag decision tells tag lists (and so review projections); it records no Today outcome
-      // and does not reload the workspace.
+      // A tag decision tells tag lists (and so review projections); it records no Today outcome.
+      // A confirmed tag reloads the workspace, as the review inbox does after an approve; the tag
+      // is saved by then, so a reload that fails is not reported.
       await decideProposal(proposals, {
         action,
         target: { id: suggestion.proposalId, updatedAt: suggestion.updatedAt },
         selectedMutationIds: [suggestion.id],
         mutationOnly: true,
         destination: "relationships",
-      }, { onDecided: () => notifyRelationshipTagsChanged() });
+      }, {
+        onDecided: () => notifyRelationshipTagsChanged(),
+        refreshWorkspace: manager && action === "approve_selected" ? async () => {
+          const { workspace } = await workspaceOps.workspace.get<typeof manager.workspace>().catch(() => ({ workspace: undefined }));
+          if (workspace) manager.updateWorkspaceState(() => workspace);
+        } : undefined,
+      });
       await onResolved?.();
       setOpen(false);
     } catch (cause) {

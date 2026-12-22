@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { onChange } from "@/lib/change-events";
 import { ProductTransportProvider } from "@/lib/product-transport/context";
 import { createMemoryTransport } from "@/lib/product-transport/memory";
-import type { RelationshipTagSuggestion, ReviewPacketSummary } from "@/lib/types";
+import type { RelationshipTagSuggestion, ReviewPacketSummary, Workspace } from "@/lib/types";
 import messages from "../../../messages/en.json";
+import type { ManagerWorkspaceValue } from "../manager-workspace/ManagerWorkspaceProvider";
+import { ManagerWorkspaceContext } from "../manager-workspace/manager-workspace-context";
 import { RelationshipTagSuggestionChip } from "./RelationshipTagSuggestionChip";
 
 afterEach(() => {
@@ -46,4 +48,39 @@ it("shows the refusal when the Proposal changed since", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Dismiss Client suggestion" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("This proposal changed. Reopen it and try again.");
   expect(onResolved).not.toHaveBeenCalled();
+});
+
+describe("inside the workspace", () => {
+  const saved = { contacts: [{ id: "c1" }] } as unknown as Workspace;
+  function chipInWorkspace(mutations: ReviewPacketSummary["mutations"] = proposal.mutations) {
+    const memory = createMemoryTransport({ proposals: [{ ...proposal, mutations }] });
+    const get = vi.fn(async () => ({ workspace: saved }));
+    const transport = { ...memory, workspaceOps: { ...memory.workspaceOps, workspace: { ...memory.workspaceOps.workspace, get } } } as typeof memory;
+    let workspace = {} as Workspace;
+    const updateWorkspaceState = vi.fn((update: (current: Workspace) => Workspace) => { workspace = update(workspace); });
+    const manager = { userId: "owner-1", updateWorkspaceState } as unknown as ManagerWorkspaceValue;
+    const onResolved = vi.fn();
+    render(<NextIntlClientProvider locale="en" messages={messages}>
+      <ManagerWorkspaceContext.Provider value={manager}>
+        <ProductTransportProvider transport={transport}><RelationshipTagSuggestionChip suggestion={suggestion} onResolved={onResolved} /></ProductTransportProvider>
+      </ManagerWorkspaceContext.Provider>
+    </NextIntlClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Review suggested tag Client" }));
+    return { get, onResolved, workspace: () => workspace };
+  }
+
+  it("reloads the workspace after confirming a tag, as the review inbox does", async () => {
+    const { get, onResolved, workspace } = chipInWorkspace();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Client" }));
+    await waitFor(() => expect(onResolved).toHaveBeenCalledOnce());
+    expect(get).toHaveBeenCalledOnce();
+    expect(workspace()).toBe(saved);
+  });
+
+  it("does not reload the workspace after dismissing a tag", async () => {
+    const { get, onResolved } = chipInWorkspace();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Client suggestion" }));
+    await waitFor(() => expect(onResolved).toHaveBeenCalledOnce());
+    expect(get).not.toHaveBeenCalled();
+  });
 });
