@@ -1,7 +1,7 @@
 // @vitest-environment node
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LOCAL_USER_ID } from "@/lib/local-user";
 import { createLocalSupabaseClient } from "./local-db/client";
 import { openLocalDatabase, type LocalDatabase } from "./local-db/database";
@@ -168,29 +168,26 @@ describe("mirroring a settled change", () => {
     expect(calls).toEqual([]);
   });
 
-  it("follows an invitation reply one event at a time and only logs a failed mirror", async () => {
+  it("follows an invitation reply, reporting a failed mirror as that event's outcome like a manual change", async () => {
     const [message] = await rows<{ id: string }>(
       `insert into public.email_messages(user_id, route_key, resend_email_id, sender, subject, message_id, received_at)
        values ($1, 'route', 'invite-mail', 'Bo <bo@example.com>', 'Review', '<invite@example.com>', now()) returning id`, [user]);
     const [invite] = await rows<{ id: string }>(
       `insert into public.email_calendar_invites(user_id, message_id, ical_uid, method, starts_at) values ($1, $2, 'uid-1', 'REQUEST', now()) returning id`,
       [user, message.id]);
-    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      const first = createFakeWorkspaceMirror();
-      const created = await settle({ action: "apply", mutation: { kind: "create_calendar_item", calendarItem: { ...event, icalUid: "uid-1" } } }, first.mirror, "invite_reply", invite.id);
-      const eventId = created.result.appliedRefs[0].objectId;
-      expect(await rows("select calendar_invite_id, ical_uid from public.workspace_calendar_items where id = $1", [eventId]))
-        .toEqual([{ calendar_invite_id: invite.id, ical_uid: "uid-1" }]);
-      expect(first.calls).toEqual([{ method: "syncCalendarItem", id: eventId }]);
+    const first = createFakeWorkspaceMirror();
+    const created = await settle({ action: "apply", mutation: { kind: "create_calendar_item", calendarItem: { ...event, icalUid: "uid-1" } } }, first.mirror, "invite_reply", invite.id);
+    const eventId = created.result.appliedRefs[0].objectId;
+    expect(await rows("select calendar_invite_id, ical_uid from public.workspace_calendar_items where id = $1", [eventId]))
+      .toEqual([{ calendar_invite_id: invite.id, ical_uid: "uid-1" }]);
+    expect(created).toMatchObject({ calendarSync: [{ calendarItemId: eventId, status: "synced" }], taskSync: [] });
+    expect(first.calls).toEqual([{ method: "syncCalendarItem", id: eventId }]);
 
-      const failing = createFakeWorkspaceMirror({ fail: [eventId] });
-      const updated = await settle({ action: "apply", mutation: { kind: "update_calendar_item", calendarItemId: eventId, patch: { notes: "Tentative" } } }, failing.mirror, "invite_reply");
-      expect(updated.calendarSync).toEqual([{ calendarItemId: eventId, status: "failed", error: `Mirror failed for ${eventId}` }]);
-      expect(errors).toHaveBeenCalledWith("[calendar-reply] Google sync failed:", `Mirror failed for ${eventId}`);
-    } finally {
-      errors.mockRestore();
-    }
+    const failing = createFakeWorkspaceMirror({ fail: [eventId] });
+    const updated = await settle({ action: "apply", mutation: { kind: "update_calendar_item", calendarItemId: eventId, patch: { notes: "Tentative" } } }, failing.mirror, "invite_reply");
+    expect(updated.calendarSync).toEqual([{ calendarItemId: eventId, status: "failed", error: `Mirror failed for ${eventId}` }]);
+    // The change stands when the mirror fails.
+    expect(await rows("select notes from public.workspace_calendar_items where id = $1", [eventId])).toEqual([{ notes: "Tentative" }]);
   });
 
   it("deletes a mirrored event from Google before removing it, and keeps it when Google cannot be reached", async () => {

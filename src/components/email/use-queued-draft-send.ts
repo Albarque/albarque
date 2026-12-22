@@ -6,7 +6,7 @@ import type { QueuedEmailSend } from "@/lib/email-send-queue";
 import { useEmailSendSafety } from "./email-send-safety-context";
 export type QueuedDraftSendResult =
   | { queued: true; send: QueuedEmailSend }
-  | { queued: false; sentAt?: string };
+  | { queued: false; sentAt?: string; calendarSync?: Array<{ status: string }> };
 /**
  * Sends a saved draft and returns once the server queues it, as the reply path does.
  * `EmailSendSafetyProvider` shows Undo and reports the outcome; this hook only tracks
@@ -32,7 +32,7 @@ export function useQueuedDraftSend() {
     onSettled?: (send: QueuedEmailSend) => void,
   ): Promise<QueuedDraftSendResult> => {
     const receipt = await mailDrafts.sendEmailDraft(draftId, fallbackMessage, body, { resolveWhenQueued: true });
-    if (!receipt.queuedSend || receipt.sentAt) return { queued: false, sentAt: receipt.sentAt };
+    if (!receipt.queuedSend || receipt.sentAt) return { queued: false, sentAt: receipt.sentAt, ...(receipt.calendarSync ? { calendarSync: receipt.calendarSync } : {}) };
     setQueued(current => new Set(current).add(draftId));
     const stop = onceEmailSendSettled(draftId, settled => {
       stops.current.delete(stop);

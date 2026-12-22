@@ -42,7 +42,8 @@ type SupabaseLike = Pick<SupabaseClient, "from">;
  * - `manual`: the person changed something in Albarque. A manual approval of a
  *   suggestion settles as a review.
  * - `invite_reply`: the Albarque calendar follows a calendar invitation reply
- *   that was already sent.
+ *   that was already sent. Its events are mirrored and reported like a manual
+ *   change; it settles no tasks, so none are mirrored.
  */
 export type SettlementProvenance = "manual" | "invite_reply";
 export type CalendarMirrorOutcome = {
@@ -80,7 +81,7 @@ export async function settleWorkspaceAction(
   const db = options.db ?? createSupabaseAdmin();
   const mirror = options.mirror ?? googleWorkspaceMirror;
   const result = await writeWorkspaceAction(userId, action, db, mirror, options.calendarInviteId);
-  const policy: MirrorPolicy = options.provenance === "invite_reply" ? "best_effort" : action.action === "approve" ? "review" : "report";
+  const policy: MirrorPolicy = options.provenance === "invite_reply" ? "events_only" : action.action === "approve" ? "review" : "report";
   return { result, ...(await mirrorSettledChanges(userId, result.appliedRefs, policy, mirror)) };
 }
 async function writeWorkspaceAction(
@@ -307,12 +308,12 @@ async function closeEmptyBatch(userId: string, batchId: string, db: SupabaseLike
  * - `report`: mirror every event and task, and report a failure as that item's outcome.
  * - `review`: like `report`, but events reach the calendar only while the
  *   connector allows approved suggestions to add them.
- * - `best_effort`: mirror events one at a time and log a failure; the change
- *   stands either way. Tasks are not mirrored.
+ * - `events_only`: like `report` for events; tasks are not mirrored.
+ * The change stands whatever the mirror reports.
  */
-type MirrorPolicy = "report" | "review" | "best_effort";
+type MirrorPolicy = "report" | "review" | "events_only";
 async function mirrorSettledChanges(userId: string, refs: WorkspaceAppliedMutationRef[], policy: MirrorPolicy, mirror: WorkspaceExternalMirror) {
-  if (policy === "best_effort") return { calendarSync: await mirrorCalendarItemsBestEffort(userId, refs, mirror), taskSync: [] };
+  if (policy === "events_only") return { calendarSync: await mirrorCalendarItems(userId, objectIds(refs, "calendar_item"), mirror), taskSync: [] };
   const calendarSync = policy === "review"
     ? await mirrorReviewedCalendarItems(userId, refs, mirror)
     : await mirrorCalendarItems(userId, objectIds(refs, "calendar_item"), mirror);
@@ -365,19 +366,6 @@ export function mirrorTasks(
       return { taskId, ...failure(error) };
     }
   }));
-}
-async function mirrorCalendarItemsBestEffort(userId: string, refs: WorkspaceAppliedMutationRef[], mirror: WorkspaceExternalMirror) {
-  const outcomes: CalendarMirrorOutcome[] = [];
-  for (const calendarItemId of objectIds(refs, "calendar_item")) {
-    outcomes.push(await mirror.syncCalendarItem(userId, calendarItemId).then(
-      result => ({ calendarItemId, ...result }),
-      error => {
-        console.error("[calendar-reply] Google sync failed:", error instanceof Error ? error.message.slice(0, 200) : "unknown");
-        return { calendarItemId, ...failure(error) };
-      },
-    ));
-  }
-  return outcomes;
 }
 /**
  * The follow-up task a person sets on an email. It has one id per owner and
