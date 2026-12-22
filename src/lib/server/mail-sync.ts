@@ -263,8 +263,20 @@ export async function importAccountMail(
       .eq("user_id", account.user_id)
       .eq("resend_email_id", key)
       .single();
-    if (error) throw new Error("Imported message was not persisted.");
-    return data.id as string;
+    if (!error) return data.id as string;
+    // Admission takes a Gmail message this mailbox already stored under another import key (for
+    // example Albarque's own sent copy) as a duplicate of that copy, so map the item to it.
+    if (routed?.duplicate && account.provider === "gmail") {
+      const { data: copy, error: copyError } = await db
+        .from("email_messages")
+        .select("id")
+        .eq("user_id", account.user_id)
+        .eq("account_id", account.id)
+        .eq("gmail_message_id", item.id)
+        .maybeSingle();
+      if (!copyError && copy) return copy.id as string;
+    }
+    throw new Error("Imported message was not persisted.");
   } catch (error) {
     console.error("[mail-import] failed", { accountId: account.id, ...mailSyncFailureMetadata(phase, error) });
     throw error;

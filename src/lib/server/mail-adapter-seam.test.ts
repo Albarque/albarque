@@ -38,7 +38,9 @@ vi.mock("./email-connectors", () => ({ ensureEmailRoute: vi.fn() }));
 vi.mock("./email-inbound-routing", () => ({ routeInboundEmail: vi.fn() }));
 vi.mock("./email-search-import", () => ({ syncImportPlacement: vi.fn(() => "inbox") }));
 
-import { syncMailAccount } from "./mail-sync";
+import { ensureEmailRoute } from "./email-connectors";
+import { routeInboundEmail } from "./email-inbound-routing";
+import { importAccountMail, syncMailAccount } from "./mail-sync";
 import { mirrorMessageCommand } from "./mailbox-mirror";
 
 /** A Supabase stand-in: every query on a table answers with that table's rows. */
@@ -145,6 +147,53 @@ describe("syncMailAccount through a fake mailbox", () => {
     await expect(syncMailAccount("owner", "account-1", factory)).rejects.toThrow("Reconnect with OAuth");
     expect(factory).not.toHaveBeenCalled();
     expect(mocks.releaseMailAccount).toHaveBeenCalledOnce();
+  });
+});
+
+describe("importAccountMail finds the stored message", () => {
+  /** email_messages answers no row by import key, and one row by Gmail id; every lookup is listed. */
+  function messagesDb() {
+    const lookups: string[] = [];
+    const from = (table: string) => {
+      const filters: string[] = [];
+      const chain: Record<string, unknown> = {
+        select: () => chain,
+        eq: (column: string, value: unknown) => { filters.push(`${column}=${String(value)}`); return chain; },
+        in: (column: string, values: unknown[]) => { filters.push(`${column} in ${values.join(",")}`); return chain; },
+        limit: () => chain,
+        single: async () => {
+          lookups.push(`${table} single ${filters.join(" ")}`);
+          return { data: null, error: { code: "PGRST116", message: "no rows" } };
+        },
+        maybeSingle: async () => {
+          lookups.push(`${table} maybeSingle ${filters.join(" ")}`);
+          return { data: filters.includes("gmail_message_id=gm-1") ? { id: "message-sent" } : null, error: null };
+        },
+      };
+      return chain;
+    };
+    return { db: { from }, lookups };
+  }
+  const item = { id: "gm-1", flags: ["SENT"], raw: Buffer.from("From: owner@example.test\r\nTo: ana@example.test\r\nSubject: Hi\r\n\r\nBody\r\n") };
+
+  beforeEach(() => {
+    vi.mocked(ensureEmailRoute).mockResolvedValue({ route_key: "route-1" } as Awaited<ReturnType<typeof ensureEmailRoute>>);
+  });
+
+  it("maps a Gmail message admitted as this mailbox's copy under another import key to that copy", async () => {
+    const { db, lookups } = messagesDb();
+    mocks.db = db;
+    vi.mocked(routeInboundEmail).mockResolvedValue({ routed: true, duplicate: true });
+    await expect(importAccountMail(account("gmail_api"), item, "all")).resolves.toBe("message-sent");
+    expect(lookups.at(-1)).toBe("email_messages maybeSingle user_id=owner account_id=account-1 gmail_message_id=gm-1");
+  });
+
+  it("still fails when a new message was not stored under its import key", async () => {
+    const { db, lookups } = messagesDb();
+    mocks.db = db;
+    vi.mocked(routeInboundEmail).mockResolvedValue({ routed: true, duplicate: false });
+    await expect(importAccountMail(account("gmail_api"), item, "all")).rejects.toThrow("Imported message was not persisted.");
+    expect(lookups.some((lookup) => lookup.includes("gmail_message_id"))).toBe(false);
   });
 });
 

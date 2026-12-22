@@ -716,35 +716,48 @@ describe("routeInboundEmail attributes legacy mail to an account", () => {
 
 describe("routeInboundEmail recovers from a racing insert", () => {
   const conflict = { error: { code: "23505", message: "duplicate key value violates unique constraint \"email_messages_user_id_resend_email_id_key\"" } };
+  const racedColumns = "id,account_id,direction,classifier_source,triage_decision_evidence";
 
   it("records parts on the row stored by the other writer", async () => {
     respondWith({
       "email_messages insert single": conflict,
-      "email_messages select maybeSingle": (query) => (query.columns === "id,direction,classifier_source,triage_decision_evidence" ? { data: { id: "msg-race", direction: "incoming" } } : undefined),
+      "email_messages select maybeSingle": (query) => (query.columns === racedColumns ? { data: { id: "msg-race", direction: "incoming" } } : undefined),
     });
     await expect(routeInboundEmail(event({ attachments: [attachment({ id: "" })] }))).resolves.toEqual({ routed: true, duplicate: true });
     expect(h.trace.slice(7)).toEqual([
-      `email_messages select [id,direction,classifier_source,triage_decision_evidence] where user_id="user-1" resend_email_id="acct:msg-provider-1" maybeSingle`,
+      `email_messages select [${racedColumns}] where user_id="user-1" resend_email_id="acct:msg-provider-1" maybeSingle`,
       `email_attachments select [id, filename, content_id, content_sha256, provider_attachment_id, storage_path] where user_id="user-1" message_id="msg-race"`,
       expect.stringMatching(/^email_attachments upsert /),
       "persistEmailCalendarInvites user=user-1 message=msg-race account=undefined attachments= bytes=undefined db=admin",
     ]);
   });
 
-  it("uses the attributed account for invites on the recovered row", async () => {
+  it("uses the attributed account for invites on an unattributed recovered row", async () => {
     respondWith({
       ...leaseHeld,
       "email_messages insert single": conflict,
-      "email_messages select maybeSingle": (query) => (query.columns === "id,direction,classifier_source,triage_decision_evidence" ? { data: { id: "msg-race", direction: "incoming" } } : undefined),
+      "email_messages select maybeSingle": (query) => (query.columns === racedColumns ? { data: { id: "msg-race", direction: "incoming" } } : undefined),
     });
     await routeInboundEmail(event(), { account });
     expect(h.trace.at(-1)).toBe("persistEmailCalendarInvites user=user-1 message=msg-race account=acct-1 attachments= bytes=undefined db=admin");
   });
 
+  it("keeps the recovered row's own mailbox for invites when another account already owns it", async () => {
+    vi.stubEnv("ALBARQUE_MULTI_ACCOUNT_EMAIL", "true");
+    respondWith({
+      "email_accounts select maybeSingle": { data: { id: "acct-legacy", enabled: true } },
+      "email_messages insert single": conflict,
+      "email_messages select maybeSingle": (query) => (query.columns === racedColumns ? { data: { id: "msg-race", account_id: "acct-9", direction: "incoming" } } : undefined),
+    });
+    await expect(routeInboundEmail(event(), { legacyGmailConnector: { id: "conn-1", userId: "user-1" } })).resolves.toEqual({ routed: true, duplicate: true });
+    expect(messageInsert()).toMatchObject({ account_id: "acct-legacy" });
+    expect(h.trace.at(-1)).toBe("persistEmailCalendarInvites user=user-1 message=msg-race account=acct-9 attachments= bytes=undefined db=admin");
+  });
+
   it("refuses a recovered row stored in the other direction", async () => {
     respondWith({
       "email_messages insert single": conflict,
-      "email_messages select maybeSingle": (query) => (query.columns === "id,direction,classifier_source,triage_decision_evidence" ? { data: { id: "msg-race", direction: "outgoing" } } : undefined),
+      "email_messages select maybeSingle": (query) => (query.columns === racedColumns ? { data: { id: "msg-race", direction: "outgoing" } } : undefined),
     });
     await expect(routeInboundEmail(event())).rejects.toThrow("Message direction mismatch.");
   });
@@ -764,7 +777,32 @@ describe("routeInboundEmail recovers from a racing insert", () => {
     expect(h.trace.at(-1)).toBe(`email_messages select [id] where user_id="user-1" gmail_message_id="g-1" maybeSingle`);
   });
 
-  it("fails on the Gmail index conflict outside a legacy import", async () => {
+  it("treats a Gmail message this mailbox already stored under another import key as a duplicate", async () => {
+    respondWith({
+      ...leaseHeld,
+      "email_messages insert single": { error: { code: "23505", message: "violates \"email_messages_gmail_message_idx\"" } },
+      "email_messages select maybeSingle": (query) => (query.columns === "id,direction" ? { data: { id: "msg-sent", direction: "incoming" } } : undefined),
+    });
+    await expect(routeInboundEmail(event({ gmailMessageId: "g-1" }), { account })).resolves.toEqual({ routed: true, duplicate: true });
+    expect(h.trace.at(-1)).toBe(`email_messages select [id,direction] where user_id="user-1" account_id="acct-1" gmail_message_id="g-1" maybeSingle`);
+  });
+
+  it("fails on the Gmail index conflict when no copy in the syncing mailbox holds it", async () => {
+    respondWith({ ...leaseHeld, "email_messages insert single": { error: { code: "23505", message: "violates \"email_messages_gmail_message_idx\"" } } });
+    await expect(routeInboundEmail(event({ gmailMessageId: "g-1" }), { account })).rejects.toThrow("email_messages_gmail_message_idx");
+    expect(h.trace.at(-1)).toBe(`email_messages select [id,direction] where user_id="user-1" account_id="acct-1" gmail_message_id="g-1" maybeSingle`);
+  });
+
+  it("refuses the syncing mailbox's Gmail copy stored in the other direction", async () => {
+    respondWith({
+      ...leaseHeld,
+      "email_messages insert single": { error: { code: "23505", message: "violates \"email_messages_gmail_message_idx\"" } },
+      "email_messages select maybeSingle": (query) => (query.columns === "id,direction" ? { data: { id: "msg-sent", direction: "outgoing" } } : undefined),
+    });
+    await expect(routeInboundEmail(event({ gmailMessageId: "g-1" }), { account })).rejects.toThrow("Message direction mismatch.");
+  });
+
+  it("fails on the Gmail index conflict for forwarded mail", async () => {
     respondWith({ "email_messages insert single": { error: { code: "23505", message: "violates \"email_messages_gmail_message_idx\"" } } });
     await expect(routeInboundEmail(event({ gmailMessageId: "g-1" }))).rejects.toThrow("email_messages_gmail_message_idx");
     expect(h.trace.at(-1)).toMatch(/^email_messages insert /);
