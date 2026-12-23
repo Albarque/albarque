@@ -38,7 +38,7 @@ Only the desktop window can turn phone access on, create a code, or list and rem
 
 ## Limits of this version
 
-- Anyone holding the unlocked phone can use Albarque, including sending mail. Remove a lost phone on the computer. A Face ID or fingerprint check belongs in the phone apps.
+- Like most phone mail apps, Albarque relies on the phone's own screen lock and does not ask again before sending mail. Remove a lost phone on the computer. An app lock could be an optional setting later.
 - The phone gets no notifications and shows nothing while the computer is unreachable.
 - Connecting a mail or calendar account has to be done on the computer.
 
