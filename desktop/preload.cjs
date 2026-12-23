@@ -29,5 +29,7 @@ contextBridge.exposeInMainWorld("albarqueDesktop", {
   openDataFolder: () => ipcRenderer.invoke("albarque:data-folder:open"),
   deleteLocalData: () => ipcRenderer.invoke("albarque:data-folder:delete"),
   setUnreadBadge: (count) => ipcRenderer.invoke("albarque:badge:set", count),
+  // Phones that may open this workspace (desktop/phone-access.mjs).
+  phoneAccess: (action, value) => ipcRenderer.invoke("albarque:phone-access", action, value),
   savePdf: (request) => ipcRenderer.invoke("albarque:pdf:save", request)
 });

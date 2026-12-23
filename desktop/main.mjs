@@ -379,6 +379,10 @@ function registerSettingsBridge() {
     tray?.setToolTip(count ? `Albarque (${count} unread)` : "Albarque");
     return count;
   });
+  ipcMain.handle("albarque:phone-access", async (event, action, value) => {
+    if (!fromApp(event) || event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("Not allowed.");
+    return requestPhoneAccess(action, value);
+  });
   // The page has already laid out what it prints; this saves it as a PDF where the user picks.
   ipcMain.handle("albarque:pdf:save", async (event, value) => {
     if (!fromApp(event)) throw new Error("Not allowed.");
@@ -404,6 +408,32 @@ function registerSettingsBridge() {
     // A profile is for testing and demos; only the default data folder starts at login.
     if (patch.openAtLogin !== undefined && LOGIN_ITEM_SUPPORTED && !profile) app.setLoginItemSettings({ openAtLogin: patch.openAtLogin });
     return current();
+  });
+}
+
+/** Phone access changes waiting for the server process. @type {Map<string, (message: { state?: unknown, error?: string }) => void>} */
+const phoneAccessRequests = new Map();
+
+/**
+ * Asks the server process to read or change phone access. Known refusals come
+ * back as `{ error }`, because Electron rewords an error thrown to the page.
+ * @param {unknown} action
+ * @param {unknown} value
+ */
+function requestPhoneAccess(action, value) {
+  const child = serverProcess;
+  if (!child) return { error: "unavailable" };
+  const id = randomBytes(12).toString("hex");
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => done({ error: "unavailable" }), 15_000);
+    /** @param {{ state?: unknown, error?: string }} message */
+    const done = ({ state, error }) => {
+      clearTimeout(timer);
+      phoneAccessRequests.delete(id);
+      resolve(error ? { error } : { state });
+    };
+    phoneAccessRequests.set(id, done);
+    child.postMessage({ type: "phone-access", id, action: String(action), value: typeof value === "boolean" ? value : typeof value === "string" ? value.slice(0, 400) : undefined });
   });
 }
 
@@ -481,6 +511,7 @@ async function startServer(encryptionKey, { allowNewerData = false } = {}) {
     { type: "start", port, secret, encryptionKey, dev: DEV, appDir: APP_DIR, dataDir, allowNewerData, temporarySession: Boolean(temporaryRoot), notificationsSupported: Notification.isSupported() },
     (message) => {
       if (message?.type === "notify") showNotification(message);
+      else if (message?.type === "phone-access-result") phoneAccessRequests.get(message.id)?.(message);
       else if (message?.type === "statement-pdf") {
         const { id, bytes, password } = message;
         void readStatementPdf(bytes, password).then(

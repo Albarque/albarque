@@ -23,7 +23,8 @@ Use Node.js 22.22.2 or later and run `npm ci` first. Tests that open the local d
 | `npm run check:build` | The production desktop build and its bundle size |
 | `npm run check:smoke` | Smoke test of the compiled app. Run after `check:build` |
 | `npm run check:a11y` | Accessibility and keyboard checks of the compiled app |
-| `npm run check:e2e` | The smoke test, then the accessibility checks |
+| `npm run check:phone` | Pairs a phone-sized browser with the compiled app through a stand-in for `tailscale serve`. Needs `openssl` |
+| `npm run check:e2e` | The smoke test, the phone check, then the accessibility checks |
 | `npm run check:performance` | Start time, route load times and memory (report only) |
 | `npm run check:all` | Local quality, tests, security, build and E2E checks |
 | `npm run check:release` | `check:all`, then the unpacked package, checksums and SBOMs |

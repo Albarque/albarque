@@ -32,7 +32,8 @@
     "check:build": "npm run desktop:build && node scripts/report-bundle-size.mjs",
     "check:smoke": "node tests/desktop/manual.mjs",
     "check:a11y": "node tests/desktop/accessibility.mjs",
-    "check:e2e": "npm run check:smoke && npm run check:a11y",
+    "check:phone": "node tests/desktop/phone-access.mjs",
+    "check:e2e": "npm run check:smoke && npm run check:phone && npm run check:a11y",
     "check:performance": "node tests/desktop/performance.mjs",
     "check:all": "npm run check && npm run check:integration && npm run check:licenses && npm run check:security && npm run check:build && npm run check:e2e",
     "check:release": "npm run check:all && npm run desktop:package && node scripts/release-artifacts.mjs"
