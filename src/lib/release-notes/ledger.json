@@ -2,6 +2,57 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "0.2.3",
+      "date": null,
+      "title": {
+        "en": "Clearer mail settings and steadier mailbox sync",
+        "zh-CN": "更清晰的邮件设置与更稳定的邮箱同步",
+        "ja": "わかりやすくなったメール設定と安定したメールボックス同期"
+      },
+      "highlights": [
+        {
+          "kind": "change",
+          "text": {
+            "en": "Email account settings are now grouped into Alba, mailbox and sending.",
+            "zh-CN": "邮箱账户设置现在分为 Alba、邮箱和发送三组。",
+            "ja": "メールアカウントの設定を、Alba、メールボックス、送信の3つに分けました。"
+          }
+        },
+        {
+          "kind": "feature",
+          "text": {
+            "en": "A follow-up task you set on an email is now copied to Google Tasks, and clearing it removes the copy.",
+            "zh-CN": "为邮件设置的跟进任务现在会同步到 Google Tasks；清除跟进时，同步的任务也会移除。",
+            "ja": "メールに設定したフォローアップのタスクが Google Tasks にも反映され、解除するとそちらからも削除されます。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Undoing a status change on a conversation now reaches every message it changed in your mailbox.",
+            "zh-CN": "撤销会话状态更改时，邮箱中所有受影响的邮件现在都会一并恢复。",
+            "ja": "会話のステータス変更を取り消すと、メールボックス側で変更されたすべてのメールに反映されるようになりました。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "Gmail sync no longer gets stuck on a message Albarque already saved for that mailbox, such as one you sent from the app.",
+            "zh-CN": "遇到 Albarque 已为该邮箱保存过的邮件（例如从应用中发送的邮件）时，Gmail 同步不再卡住。",
+            "ja": "アプリから送信したメールなど、そのメールボックスですでに保存済みのメールがあっても、Gmail の同期が止まらなくなりました。"
+          }
+        },
+        {
+          "kind": "fix",
+          "text": {
+            "en": "A forward that could not be confirmed stays open so you can review it and try again.",
+            "zh-CN": "未能确认发送的转发邮件会保持打开，方便您检查后重试。",
+            "ja": "送信を確認できなかった転送メールは開いたままになり、内容を確かめて再試行できます。"
+          }
+        }
+      ]
+    },
+    {
       "version": "0.2.2",
       "date": null,
       "title": {
