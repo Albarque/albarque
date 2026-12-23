@@ -45,6 +45,8 @@ export function desktopBridge(): DesktopBridge | undefined {
 }
 const BUSY: UpdateStatus[] = ["checking", "downloading"];
 const CHANNELS: ReleaseChannel[] = ["stable", "preview", "dev"];
+/** Clicks on the version number that show the Dev channel, which regular users shouldn't come across. */
+const CLICKS_TO_SHOW_DEV = 7;
 /** Settings that belong to the desktop app itself. In a browser it says where to find them. */
 export function DesktopAppSettings() {
   const t = useTranslations("desktopSettings");
@@ -52,6 +54,7 @@ export function DesktopAppSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [folderError, setFolderError] = useState(false);
+  const [versionClicks, setVersionClicks] = useState(0);
   const bridged = useHydrated() ? Boolean(desktopBridge()) : null;
 
   const refresh = useCallback(() => desktopBridge()?.getSettings()
@@ -98,6 +101,8 @@ export function DesktopAppSettings() {
   if (!settings && !error) return <section className="om-card"><p className="om-hint" role="status">{t("loading")}</p></section>;
   const update = settings?.update ?? null;
   const version = settings?.version ?? update?.currentVersion;
+  // A copy that is on Dev, or still runs a Dev build, always sees it.
+  const showDev = versionClicks >= CLICKS_TO_SHOW_DEV || update?.updateChannel === "dev" || update?.channel === "dev";
 
   return (
     <>
@@ -106,7 +111,7 @@ export function DesktopAppSettings() {
           <div className="om-object-row-body">
             <h3 id="desktop-updates-title" className="om-object-row-title">{t("updates.title")}</h3>
             {version ? (
-              <div className="om-object-row-meta">
+              <div className="om-object-row-meta" onClick={() => setVersionClicks((clicks) => clicks + 1)}>
                 {t("updates.version", { version })}
                 {update?.channel === "preview" || update?.channel === "dev" ? ` · ${t(`updates.channel.${update.channel}`)}` : null}
               </div>
@@ -126,7 +131,7 @@ export function DesktopAppSettings() {
         {update && update.status !== "unsupported" && update.updateChannel ? (
           <fieldset className="om-update-channels" disabled={saving}>
             <legend>{t("updates.channelChoice.title")}</legend>
-            {CHANNELS.map((channel) => (
+            {CHANNELS.filter((channel) => channel !== "dev" || showDev).map((channel) => (
               <label key={channel} className="om-update-channel" data-channel={channel}>
                 <input type="radio" name="update-channel" value={channel} checked={update.updateChannel === channel} onChange={() => void change({ updateChannel: channel })} />
                 <span className="om-update-channel-body">
