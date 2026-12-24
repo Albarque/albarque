@@ -1,8 +1,8 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { EmailServiceConfigError, requireGoogleOAuthEnv, type EmailServerEnv } from "./email-config";
 import { getAlbarqueAppOrigin, isProductionHost, normalizeHostname } from "@/lib/host-routing";
-export const GMAIL_OAUTH_SCOPE = "openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.modify";
-const GMAIL_OAUTH_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.modify"];
+// gmail.modify covers reading and sending, so Google's review sees one Gmail permission.
+export const GMAIL_OAUTH_SCOPE = "openid email https://www.googleapis.com/auth/gmail.modify";
 const GMAIL_OAUTH_CALLBACK_PATH = "/api/email/connectors/gmail/oauth/callback";
 export const GMAIL_OAUTH_STATE_COOKIE = "om_gmail_oauth_state";
 export const CALENDAR_OAUTH_STATE_COOKIE = "om_calendar_oauth_state";

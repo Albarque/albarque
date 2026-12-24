@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { googlePhotosAvailable } from "@/lib/google-photos-availability";
 import { GOOGLE_PHOTOS_PICKER_SCOPE } from "@/lib/server/google-photos";
 import { requireGoogleOAuthEnv } from "@/lib/server/email-config";
 import { createGoogleOAuthState, googleCodeChallenge, gmailOAuthRedirectUri, PHOTOS_OAUTH_STATE_COOKIE, PHOTOS_RETURN_PATH } from "@/lib/server/gmail-oauth";
@@ -15,6 +16,10 @@ export async function GET(request: NextRequest) {
   const { origin, searchParams } = new URL(request.url);
   const requested = searchParams.get("return") ?? "";
   const returnTo = PHOTOS_RETURN_PATH.test(requested) ? requested : "/extensions";
+
+  if (!googlePhotosAvailable()) {
+    return NextResponse.redirect(new URL(`${returnTo}?photos_oauth=error&reason=config`, origin));
+  }
 
   try {
     const user = await requireAuthenticatedUser(request);
