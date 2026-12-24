@@ -9,8 +9,9 @@
  * GitHub releases; preview (0.2.0-beta.1) and development (0.2.1-dev.42)
  * versions are GitHub pre-releases. Each copy follows the update channel the
  * user picks in Settings: stable takes stable versions, preview takes the
- * newest preview or stable version, and dev takes development builds. Test
- * builds of a branch (0.2.1-test.7) are portable and never update themselves.
+ * newest preview or stable version, and dev takes development builds, or a
+ * stable version once no development build is newer. Test builds of a branch
+ * (0.2.1-test.7) are portable and never update themselves.
  *
  * A copy installed from the Microsoft Store (desktop/distribution.mjs) never
  * runs this updater: the Store installs its updates, and two updaters would
@@ -102,6 +103,17 @@ export function isReleaseChannel(value) {
 const UPDATER_CHANNEL = { stable: "latest", preview: "beta", dev: "dev" };
 
 /**
+ * electron-updater's errors for a channel with nothing to offer this copy: no
+ * release in the feed, or one without a build for this platform.
+ */
+const NOTHING_PUBLISHED = ["ERR_UPDATER_NO_PUBLISHED_VERSIONS", "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND"];
+
+/** @param {unknown} error */
+function nothingPublished(error) {
+  return NOTHING_PUBLISHED.includes(String(/** @type {{ code?: unknown } | null} */ (error)?.code));
+}
+
+/**
  * Whether this copy of the app can update itself.
  * @param {{ isPackaged: boolean, platform: NodeJS.Platform, env: NodeJS.ProcessEnv, profile: string | null, hasUpdateConfig: boolean, version?: string, distribution?: DistributionMethod }} context
  * @returns {string | null} why not, or null when it can
@@ -164,6 +176,10 @@ export function createUpdater({
     distribution
   };
   let downloadGeneration = 0;
+  let checkGeneration = 0;
+  // Set while a dev copy looks for a development build. Finding none isn't the
+  // answer yet, because a stable version may be newer.
+  let stableCheckFollows = false;
   let notifiedVersion = /** @type {string | null} */ (null);
   /** @param {Partial<UpdateState>} patch */
   const update = (patch) => {
@@ -181,16 +197,20 @@ export function createUpdater({
     autoUpdater.on("checking-for-update", () => update({ status: "checking", reason: null }));
     autoUpdater.on("update-available", (info) => {
       downloadGeneration++;
+      stableCheckFollows = false;
       update({ status: "downloading", availableVersion: String(info?.version ?? ""), progress: 0 });
     });
-    autoUpdater.on("update-not-available", () => update({ status: "current", availableVersion: null, progress: null, checkedAt: now().toISOString() }));
+    autoUpdater.on("update-not-available", () => {
+      if (stableCheckFollows) return;
+      update({ status: "current", availableVersion: null, progress: null, checkedAt: now().toISOString() });
+    });
     autoUpdater.on("download-progress", (progress) => update({ status: "downloading", progress: Math.round(Number(progress?.percent ?? 0)) }));
     autoUpdater.on("update-downloaded", async (info) => {
       const version = String(info?.version ?? "");
       const generation = ++downloadGeneration;
       const selected = state.updateChannel;
       const received = releaseChannel(version);
-      if (received !== selected && !(selected === "preview" && received === "stable")) {
+      if (received !== selected && received !== "stable") {
         update({ status: "idle", availableVersion: null, progress: null });
         return;
       }
@@ -213,6 +233,8 @@ export function createUpdater({
       }
     });
     autoUpdater.on("error", (error) => {
+      if (stableCheckFollows && nothingPublished(error)) return;
+      stableCheckFollows = false;
       downloadGeneration++;
       // Offline, or no release can be read yet: try again at the next check.
       log(`check failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -222,12 +244,25 @@ export function createUpdater({
 
   async function check() {
     if (state.status === "unsupported" || state.status === "ready" || state.status === "checking" || state.status === "downloading") return state;
+    const generation = ++checkGeneration;
+    // The last check of a dev copy may have left the updater on stable.
+    followChannel(autoUpdater, state.updateChannel);
+    stableCheckFollows = state.updateChannel === "dev";
+    await runCheck();
+    // The user chose another channel meanwhile, which started its own check.
+    if (generation !== checkGeneration || !stableCheckFollows) return state;
+    stableCheckFollows = false;
+    followChannel(autoUpdater, "stable");
+    await runCheck();
+    return state;
+  }
+
+  async function runCheck() {
     try {
       await autoUpdater.checkForUpdates();
     } catch {
       // Reported through the "error" event.
     }
-    return state;
   }
 
   return {

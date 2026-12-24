@@ -23,7 +23,7 @@ The desktop shell, embedded server and local workspace run under one operating s
 - The Claude Code workflow runs on comments from people with write access and keeps read-only checkout credentials. It is the one workflow that reads a repository secret.
 - Release validation runs only when the owner starts it, publishes nothing and uses no build cache. It produces checksums and SBOMs, and records build provenance only when the owner asks. The source preview still has no signed distribution channel.
 - Migrations are append-only. CI rejects changes to applied migrations and unmarked destructive steps, and tests upgrades from each release checkpoint.
-- The shared desktop updater (`desktop/updates.mjs`) installs only versions from the channel the user chose, never downgrades, and verifies a signature over the AppImage before installing a Linux update. A copy installed from the Microsoft Store (`desktop/distribution.mjs`) never runs it, so the Store package and the app cannot both replace the app's files, and such a copy never reads a GitHub update feed. See [releases](maintenance/releases.md#update-channels-and-distribution).
+- The shared desktop updater (`desktop/updates.mjs`) installs only versions from the channel the user chose, or newer stable versions for a copy on Preview or Dev, never downgrades, and verifies a signature over the AppImage before installing a Linux update. A copy installed from the Microsoft Store (`desktop/distribution.mjs`) never runs it, so the Store package and the app cannot both replace the app's files, and such a copy never reads a GitHub update feed. See [releases](maintenance/releases.md#update-channels-and-distribution).
 
 ## Residual risk
 
