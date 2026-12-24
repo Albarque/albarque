@@ -4534,7 +4534,7 @@
   },
   "phoneAccess": {
     "title": "Phone access",
-    "description": "Open this computer's Albarque on your phone, through your private Tailscale network. Your data stays on this computer, which must be on and awake.",
+    "description": "Open this computer's Albarque on your phone, over a private connection. Your data stays on this computer, which must be on and awake.",
     "enable": "Allow connected phones",
     "installStep": "1. Install Tailscale on this computer and your phone, and sign in to the same account on both.",
     "commandStep": "2. Run this once in a terminal on this computer:",
@@ -4557,6 +4557,18 @@
       "not-ready": "Turn phone access on and save the address first.",
       "full": "Ten phones are connected. Remove one first.",
       "failed": "Could not change phone access. Please try again."
+    },
+    "relay": {
+      "enable": "Connect through the Albarque relay (trial)",
+      "tailscale": "Connect through Tailscale",
+      "hint": "Nothing to install. The relay passes your phone's encrypted connection to this computer and can't read it. It can see when you connect, how much data moves and your phone's network address. This computer gets a certificate for its relay address from Let's Encrypt, under their terms, which lists that random address publicly.",
+      "status": {
+        "connecting": "Connecting to the relay…",
+        "not-allowed": "This computer isn't on the trial list yet. Send this name to whoever runs the relay:",
+        "certificate": "Getting this computer's certificate. This can take a minute…",
+        "certificate-failed": "Couldn't get a certificate. Albarque tries again later.",
+        "ready": "Ready."
+      }
     }
   },
   "updatesSettings": {

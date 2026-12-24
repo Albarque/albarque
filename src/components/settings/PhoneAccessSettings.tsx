@@ -7,9 +7,11 @@ import QRCode from "qrcode";
 type PhoneAccessState = {
   enabled: boolean; running: boolean; port: number | null; address: string | null;
   pairing: { code: string; url: string; expiresAt: number } | null;
+  /** Missing or null until there is a relay to use (desktop/phone-relay.mjs). */
+  relay?: { enabled: boolean; status: "off" | "connecting" | "not-allowed" | "certificate" | "certificate-failed" | "ready"; name: string | null } | null;
   phones: { id: string; name: string; createdAt: number; lastSeenAt: number }[];
 };
-type PhoneAccessAction = "get" | "enable" | "address" | "pair" | "cancel" | "remove";
+type PhoneAccessAction = "get" | "enable" | "address" | "relay" | "pair" | "cancel" | "remove";
 type PhoneAccessBridge = {
   /** Older desktop builds leave it out. */
   phoneAccess?(action: PhoneAccessAction, value?: string | boolean): Promise<{ state?: PhoneAccessState; error?: string }>;
@@ -39,6 +41,14 @@ export function PhoneAccessSettings() {
     void phoneBridge()?.("get").then((answer) => { if (answer.state) setState(answer.state); }).catch(() => undefined);
   }, []);
 
+  // The connection and certificate take a few seconds, and may change later.
+  const followRelay = Boolean(state?.relay?.enabled);
+  useEffect(() => {
+    if (!followRelay) return;
+    const timer = window.setInterval(() => void run("get").catch(() => undefined), 3000);
+    return () => window.clearInterval(timer);
+  }, [followRelay, run]);
+
   const pairingUrl = state?.pairing?.url;
   useEffect(() => {
     if (!pairingUrl) return;
@@ -61,14 +71,44 @@ export function PhoneAccessSettings() {
   }
 
   if (!state) return null;
+  const pairing = state.pairing ? (
+    <div role="group" aria-label={t("connect")}>
+      <p>{t("scan")}</p>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL */}
+      {qr?.url === state.pairing.url ? <img src={qr.image} width={220} height={220} alt={t("qrAlt")} /> : null}
+      <p>{t("code")} <strong><code>{`${state.pairing.code.slice(0, 5)}-${state.pairing.code.slice(5)}`}</code></strong></p>
+      <p className="om-hint">{t("codeHint")}</p>
+      <button type="button" className="om-button om-button-secondary" disabled={busy} onClick={() => void change("cancel")}>{t("cancel")}</button>
+    </div>
+  ) : null;
+  const connect = (way: "relay" | "tailscale") => (
+    <button type="button" className="om-button om-button-primary" disabled={busy} onClick={() => void change("pair", way)}>
+      <Smartphone size={14} aria-hidden="true" />{t("connect")}
+    </button>
+  );
+  const relay = state.relay;
+  const tailscalePairing = Boolean(state.address && state.pairing?.url.startsWith(`${state.address}/`));
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   return (
     <section className="om-card" aria-labelledby="phone-access-title">
       <h3 id="phone-access-title" className="om-card-title">{t("title")}</h3>
       <p className="om-hint">{t("description")}</p>
+      {relay ? (
+        <>
+          <label className="om-check-row">
+            <input type="checkbox" checked={relay.enabled} disabled={busy} onChange={(event) => void change("relay", event.target.checked)} />
+            {t("relay.enable")}
+          </label>
+          <p className="om-hint">{t("relay.hint")}</p>
+          {relay.enabled && relay.status !== "off" ? <p role="status">{t(`relay.status.${relay.status}`)}</p> : null}
+          {relay.status === "not-allowed" && relay.name ? <p><code className="om-desktop-path">{relay.name}</code></p> : null}
+          {relay.status === "ready" && !state.pairing ? connect("relay") : null}
+          {tailscalePairing ? null : pairing}
+        </>
+      ) : null}
       <label className="om-check-row">
         <input type="checkbox" checked={state.enabled} disabled={busy} onChange={(event) => void change("enable", event.target.checked)} />
-        {t("enable")}
+        {relay ? t("relay.tailscale") : t("enable")}
       </label>
       {state.enabled && !state.running ? <p role="alert">{t("notRunning")}</p> : null}
       {state.enabled && state.running ? (
@@ -84,22 +124,11 @@ export function PhoneAccessSettings() {
             {address !== null && address !== state.address ? <button type="submit" className="om-button om-button-secondary" disabled={busy}>{t("saveAddress")}</button> : null}
           </form>
           {state.address && !state.pairing ? (
-            <button type="button" className="om-button om-button-primary" disabled={busy} onClick={() => void change("pair")}>
-              <Smartphone size={14} aria-hidden="true" />{t("connect")}
-            </button>
-          ) : null}
-          {state.pairing ? (
-            <div role="group" aria-label={t("connect")}>
-              <p>{t("scan")}</p>
-              {/* eslint-disable-next-line @next/next/no-img-element -- a generated data URL */}
-              {qr?.url === state.pairing.url ? <img src={qr.image} width={220} height={220} alt={t("qrAlt")} /> : null}
-              <p>{t("code")} <strong><code>{`${state.pairing.code.slice(0, 5)}-${state.pairing.code.slice(5)}`}</code></strong></p>
-              <p className="om-hint">{t("codeHint")}</p>
-              <button type="button" className="om-button om-button-secondary" disabled={busy} onClick={() => void change("cancel")}>{t("cancel")}</button>
-            </div>
+            connect("tailscale")
           ) : null}
         </>
       ) : null}
+      {tailscalePairing ? pairing : null}
       {state.phones.length ? (
         <>
           <h4>{t("phones")}</h4>

@@ -103,7 +103,7 @@ describe("phone access", () => {
     await rm(path.join(dataDir, "phone-access.json"));
     access = create();
     await access.start();
-    expect(await access.command("get")).toEqual({ enabled: false, running: false, port: null, address: null, pairing: null, phones: [] });
+    expect(await access.command("get")).toEqual({ enabled: false, running: false, port: null, address: null, relay: null, pairing: null, phones: [] });
     await expect(access.command("pair")).rejects.toThrow("not-ready");
   });
 

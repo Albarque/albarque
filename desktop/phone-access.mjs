@@ -1,11 +1,12 @@
 // @ts-check
 /**
  * Phone access: lets the user's own phone open this computer's Albarque through
- * Tailscale. Off until the user turns it on. See docs/phone-access.md.
+ * Tailscale or the Albarque relay (desktop/phone-relay.mjs). Each is off until
+ * the user turns it on. See docs/phone-access.md.
  *
  * The phone never reaches the window's server. It gets a second listener, also
  * on loopback, that `tailscale serve` forwards to, with its own guard: the exact
- * Tailscale host name, a key held by one paired phone, and a list of what a
+ * host name, a key held by one paired phone, and a list of what a
  * phone may do. Kept free of Electron imports.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -13,6 +14,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { phonePairingPage } from "./phone-pairing-page.mjs";
+import { createPhoneRelay } from "./phone-relay.mjs";
 import { LAUNCH_HEADER, LOOPBACK_HOST, readCookie } from "./shell.mjs";
 
 export const PHONE_COOKIE = "__Host-albarque_phone";
@@ -23,6 +25,13 @@ const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 10;
 const CODE_TTL_MS = 5 * 60_000;
 const MAX_WRONG_CODES = 10;
+/**
+ * Anyone can find a relay address (certificates are listed publicly) and try
+ * codes on it, so there each caller gets a few tries and strangers can't easily
+ * use up the owner's code. A thousand tries at 50 bits is still no chance.
+ */
+const MAX_WRONG_CODES_RELAY = 1000;
+const MAX_WRONG_CODES_EACH = 5;
 const MAX_PHONES = 10;
 /** A phone unused for this long must pair again. */
 export const IDLE_LIMIT_MS = 30 * 24 * 60 * 60_000;
@@ -31,11 +40,13 @@ const SEEN_SAVE_MS = 60 * 60_000;
 const PUBLIC_FILES = new Set(["/manifest.webmanifest", "/apple-icon.png", "/icon.png", "/brand/albarque-icon-192.png", "/brand/albarque-icon-512.png"]);
 
 /**
- * @typedef {{ id: string, name: string, keyHash: string, login: string | null, createdAt: number, lastSeenAt: number }} Phone
+ * @typedef {{ id: string, name: string, keyHash: string, host: string, login: string | null, createdAt: number, lastSeenAt: number }} Phone
  * @typedef {{ enabled: boolean, port: number | null, address: string | null, phones: Phone[] }} Saved
  * @typedef {{ enabled: boolean, running: boolean, port: number | null, address: string | null,
  *   pairing: { code: string, url: string, expiresAt: number } | null,
+ *   relay: { enabled: boolean, status: import("./phone-relay.mjs").RelayStatus, name: string | null } | null,
  *   phones: { id: string, name: string, createdAt: number, lastSeenAt: number }[] }} PhoneAccessState
+ * @typedef {{ relay: boolean, host: string, caller: string }} Way how a request came in
  */
 
 /**
@@ -132,7 +143,7 @@ function parseSaved(value) {
   const input = /** @type {Record<string, any>} */ (value && typeof value === "object" ? value : {});
   const port = Number.isInteger(input.port) && input.port > 1024 && input.port < 65536 ? input.port : null;
   const phones = (Array.isArray(input.phones) ? input.phones : []).filter((phone) =>
-    phone && typeof phone.id === "string" && typeof phone.name === "string" && /^[a-f0-9]{64}$/.test(phone.keyHash) &&
+    phone && typeof phone.id === "string" && typeof phone.name === "string" && typeof phone.host === "string" && /^[a-f0-9]{64}$/.test(phone.keyHash) &&
     (phone.login === null || typeof phone.login === "string") && Number.isFinite(phone.createdAt) && Number.isFinite(phone.lastSeenAt));
   return { enabled: input.enabled === true, port, address: parsePhoneAddress(input.address), phones: phones.slice(0, MAX_PHONES) };
 }
@@ -143,16 +154,17 @@ function parseSaved(value) {
  *   appPort: number,
  *   handle: (req: http.IncomingMessage, res: http.ServerResponse) => unknown,
  *   onPaired?: (name: string) => void,
+ *   relay?: { encryptionKey: string, settings: import("./phone-relay.mjs").RelaySettings },
  *   now?: () => number
  * }} options
  */
-export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Date.now }) {
+export function createPhoneAccess({ dataDir, appPort, handle, onPaired, relay: relayOptions, now = Date.now }) {
   const file = path.join(dataDir, FILE);
   /** @type {Saved} */
   let saved = { enabled: false, port: null, address: null, phones: [] };
   /** @type {http.Server | null} */
   let server = null;
-  /** @type {{ code: string, expiresAt: number, wrong: number } | null} */
+  /** @type {{ code: string, expiresAt: number, host: string, wrong: number, wrongBy: Map<string, number> } | null} */
   let pairing = null;
   /** Answers in progress for each phone, so that removing one also cuts its live updates. @type {Map<string, Set<http.ServerResponse>>} */
   const open = new Map();
@@ -162,6 +174,11 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
   let writes = Promise.resolve();
   /** @type {Promise<unknown>} */
   let commands = Promise.resolve();
+
+  const relay = relayOptions && createPhoneRelay({
+    dataDir, ...relayOptions,
+    handle: (req, res, caller) => receive(req, res, relay?.host ? { relay: true, host: relay.host, caller } : null)
+  });
 
   function save() {
     const next = writes.catch(() => undefined).then(async () => {
@@ -176,12 +193,7 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
 
   /** @param {number} port */
   function listen(port) {
-    const next = http.createServer((req, res) => {
-      answer(req, res).catch(() => {
-        if (!res.headersSent) refuse(res, 500, "Something went wrong.");
-        else res.destroy();
-      });
-    });
+    const next = http.createServer((req, res) => receive(req, res, saved.address ? { relay: false, host: saved.address, caller: "" } : null));
     return new Promise((resolve, reject) => {
       next.once("error", reject);
       // Loopback only: Tailscale on this computer is the sole way in from outside.
@@ -193,8 +205,17 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
     });
   }
 
+  /** @param {http.IncomingMessage} req @param {http.ServerResponse} res @param {Way | null} way */
+  function receive(req, res, way) {
+    if (!way) return refuse(res, 403, "Forbidden");
+    answer(req, res, way).catch(() => {
+      if (!res.headersSent) refuse(res, 500, "Something went wrong.");
+      else res.destroy();
+    });
+  }
+
   async function close() {
-    pairing = null;
+    if (pairing?.host === saved.address) pairing = null;
     const closing = server;
     server = null;
     if (!closing) return;
@@ -216,9 +237,10 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
       running: Boolean(server),
       port: saved.port,
       address: saved.address && `https://${saved.address}`,
-      pairing: current && saved.address
+      relay: relay?.state() ?? null,
+      pairing: current
         // After "#", so the code stays out of server and proxy logs.
-        ? { code: current.code, url: `https://${saved.address}/#pair=${current.code}`, expiresAt: current.expiresAt }
+        ? { code: current.code, url: `https://${current.host}/#pair=${current.code}`, expiresAt: current.expiresAt }
         : null,
       phones: saved.phones.map(({ id, name, createdAt, lastSeenAt }) => ({ id, name, createdAt, lastSeenAt }))
     };
@@ -230,40 +252,41 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
     open.delete(id);
   }
 
-  /** @param {http.IncomingMessage} req @returns {string | null} */
-  function loginOf(req) {
+  /** The Tailscale account that sent this. The relay's callers could write anything there. @param {http.IncomingMessage} req @param {Way} way @returns {string | null} */
+  function loginOf(req, way) {
+    if (way.relay) return null;
     const value = req.headers["tailscale-user-login"];
     return typeof value === "string" && value ? value.slice(0, 320) : null;
   }
 
-  /** @param {http.IncomingMessage} req */
-  function phoneOf(req) {
+  /** @param {http.IncomingMessage} req @param {Way} way */
+  function phoneOf(req, way) {
     const key = readCookie(req.headers.cookie, PHONE_COOKIE);
     if (!key) return null;
     const keyHash = hash(key);
     const phone = saved.phones.find((each) => same(each.keyHash, keyHash));
-    if (!phone || now() - phone.lastSeenAt > IDLE_LIMIT_MS || phone.login !== loginOf(req)) return null;
+    if (!phone || now() - phone.lastSeenAt > IDLE_LIMIT_MS || phone.host !== way.host || phone.login !== loginOf(req, way)) return null;
     return phone;
   }
 
-  /** @param {http.IncomingMessage} req @param {http.ServerResponse} res */
-  async function answer(req, res) {
+  /** @param {http.IncomingMessage} req @param {http.ServerResponse} res @param {Way} way */
+  async function answer(req, res, way) {
     const { headers } = req;
-    if (!saved.address || headers.host !== saved.address) return refuse(res, 403, "Forbidden");
+    if (headers.host !== way.host) return refuse(res, 403, "Forbidden");
     // Tailscale marks requests that came from the public internet (Funnel).
-    if (headers["tailscale-funnel-request"] !== undefined) return refuse(res, 403, "Albarque can't be opened through Tailscale Funnel.");
+    if (!way.relay && headers["tailscale-funnel-request"] !== undefined) return refuse(res, 403, "Albarque can't be opened through Tailscale Funnel.");
     const read = req.method === "GET" || req.method === "HEAD";
-    const origin = `https://${saved.address}`;
+    const origin = `https://${way.host}`;
     // Another site, including another computer on the same tailnet, can't act through the phone's key.
     const site = headers["sec-fetch-site"];
     if ((site !== undefined && site !== "same-origin" && site !== "none") || (read ? headers.origin !== undefined && headers.origin !== origin : headers.origin !== origin)) {
       return refuse(res, 403, "Forbidden");
     }
-    if (req.method === "POST" && req.url === PAIR_PATH) return pair(req, res);
+    if (req.method === "POST" && req.url === PAIR_PATH) return pair(req, res, way);
 
-    const phone = phoneOf(req);
+    const phone = phoneOf(req, way);
     if (!phone) {
-      if (read && PUBLIC_FILES.has((req.url ?? "").split("?")[0])) return forward(req, res);
+      if (read && PUBLIC_FILES.has((req.url ?? "").split("?")[0])) return forward(req, res, origin);
       const page = req.method === "GET" && !/^\/(?:api|_next)(?:\/|$)/.test(req.url ?? "") && /\btext\/html\b/.test(headers.accept ?? "");
       if (!page) return refuse(res, 401, "Connect this phone from Albarque on your computer.");
       const nonce = randomBytes(16).toString("base64");
@@ -289,7 +312,7 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
     const answers = open.get(phone.id) ?? new Set();
     open.set(phone.id, answers.add(res));
     res.once("close", () => answers.delete(res));
-    return forward(req, res);
+    return forward(req, res, origin);
   }
 
   /**
@@ -297,10 +320,10 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
    * address the app's own redirects and origin checks expect.
    * @param {http.IncomingMessage} req
    * @param {http.ServerResponse} res
+   * @param {string} outside the address the phone uses
    */
-  function forward(req, res) {
+  function forward(req, res, outside) {
     const inside = `http://localhost:${appPort}`;
-    const outside = `https://${saved.address}`;
     const { headers } = req;
     for (const name of Object.keys(headers)) {
       if (/^(?:tailscale-|x-forwarded-|x-middleware-|x-real-ip$|forwarded$)/.test(name)) delete headers[name];
@@ -328,14 +351,18 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
     return handle(req, res);
   }
 
-  /** @param {http.IncomingMessage} req @param {http.ServerResponse} res */
-  async function pair(req, res) {
+  /** @param {http.IncomingMessage} req @param {http.ServerResponse} res @param {Way} way */
+  async function pair(req, res, way) {
     const code = normalizeCode((await readSmallJson(req))?.code);
     const current = activePairing();
-    if (!current) return pairingAnswer(res, 410, "expired");
+    // A code works only at the address it was made for.
+    if (!current || current.host !== way.host) return pairingAnswer(res, 410, "expired");
+    const wrongBefore = current.wrongBy.get(way.caller) ?? 0;
+    if (way.relay && wrongBefore >= MAX_WRONG_CODES_EACH) return pairingAnswer(res, 429, "wrong");
     if (!same(code, current.code)) {
       current.wrong += 1;
-      if (current.wrong >= MAX_WRONG_CODES) pairing = null;
+      current.wrongBy.set(way.caller, wrongBefore + 1);
+      if (current.wrong >= (way.relay ? MAX_WRONG_CODES_RELAY : MAX_WRONG_CODES)) pairing = null;
       return pairingAnswer(res, 403, "wrong");
     }
     // One phone for each code.
@@ -344,7 +371,7 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
     const key = randomBytes(32).toString("base64url");
     const at = now();
     /** @type {Phone} */
-    const phone = { id: randomUUID(), name: phoneName(req.headers["user-agent"]), keyHash: hash(key), login: loginOf(req), createdAt: at, lastSeenAt: at };
+    const phone = { id: randomUUID(), name: phoneName(req.headers["user-agent"]), keyHash: hash(key), host: way.host, login: loginOf(req, way), createdAt: at, lastSeenAt: at };
     saved = { ...saved, phones: [...saved.phones, phone] };
     try {
       await save();
@@ -386,16 +413,23 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
       case "address": {
         const address = parsePhoneAddress(value);
         if (!address) throw new Error("invalid-address");
-        pairing = null;
+        if (pairing?.host === saved.address) pairing = null;
         saved = { ...saved, address };
         await save();
         break;
       }
-      case "pair":
-        if (!server || !saved.address) throw new Error("not-ready");
-        if (saved.phones.length >= MAX_PHONES) throw new Error("full");
-        pairing = { code: newCode(), expiresAt: now() + CODE_TTL_MS, wrong: 0 };
+      case "relay":
+        if (!relay) throw new Error("unavailable");
+        if (value !== true) pairing = null;
+        await relay.setEnabled(value === true);
         break;
+      case "pair": {
+        const host = value === "relay" ? (relay?.state().status === "ready" ? relay.host : null) : server && saved.address;
+        if (!host) throw new Error("not-ready");
+        if (saved.phones.length >= MAX_PHONES) throw new Error("full");
+        pairing = { code: newCode(), expiresAt: now() + CODE_TTL_MS, host, wrong: 0, wrongBy: new Map() };
+        break;
+      }
       case "cancel": pairing = null; break;
       case "remove":
         saved = { ...saved, phones: saved.phones.filter((phone) => phone.id !== value) };
@@ -417,6 +451,7 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
       }
       // A taken port shows as "not running" in Settings; moving silently would leave Tailscale pointing at the other program.
       if (saved.enabled && saved.port) await listen(saved.port).catch(() => undefined);
+      await relay?.start();
     },
     /** One change at a time. @param {unknown} action @param {unknown} [value] @returns {Promise<PhoneAccessState>} */
     command(action, value) {
@@ -426,6 +461,7 @@ export function createPhoneAccess({ dataDir, appPort, handle, onPaired, now = Da
     },
     async stop() {
       await close();
+      await relay?.stop();
       await writes.catch(() => undefined);
     }
   };

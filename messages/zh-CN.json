@@ -4534,7 +4534,7 @@
   },
   "phoneAccess": {
     "title": "手机访问",
-    "description": "通过你的私有 Tailscale 网络，在手机上打开这台电脑的 Albarque。数据保留在这台电脑上，电脑必须开机且未休眠。",
+    "description": "通过私密连接，在手机上打开这台电脑的 Albarque。数据保留在这台电脑上，电脑必须开机且未休眠。",
     "enable": "允许已连接的手机访问",
     "installStep": "1. 在这台电脑和手机上安装 Tailscale，并登录同一账户。",
     "commandStep": "2. 在这台电脑的终端中运行一次以下命令：",
@@ -4557,6 +4557,18 @@
       "not-ready": "请先开启手机访问并保存地址。",
       "full": "已连接十部手机，请先移除一部。",
       "failed": "无法更改手机访问设置，请重试。"
+    },
+    "relay": {
+      "enable": "通过 Albarque 中继连接（试用）",
+      "tailscale": "通过 Tailscale 连接",
+      "hint": "无需安装任何软件。中继只负责把手机的加密连接转给这台电脑，无法读取内容，但能看到连接时间、数据量和手机的网络地址。这台电脑会按照 Let's Encrypt 的条款为其中继地址获取证书，该随机地址会出现在公开列表中。",
+      "status": {
+        "connecting": "正在连接中继…",
+        "not-allowed": "这台电脑尚未加入试用名单。请将此名称发送给中继的管理者：",
+        "certificate": "正在为这台电脑获取证书，可能需要一分钟…",
+        "certificate-failed": "无法获取证书，Albarque 稍后会重试。",
+        "ready": "已就绪。"
+      }
     }
   },
   "updatesSettings": {

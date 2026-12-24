@@ -10,6 +10,7 @@ import http from "node:http";
 import path from "node:path";
 import { isAllowedRequest, LAUNCH_COOKIE, LAUNCH_HEADER, LOOPBACK_HOST, signInReturnPage, signInReturnPath } from "./shell.mjs";
 import { createPhoneAccess } from "./phone-access.mjs";
+import { relaySettings } from "./phone-relay.mjs";
 
 /**
  * `browserLogin` is for development only: it lets a normal browser receive the
@@ -19,7 +20,7 @@ import { createPhoneAccess } from "./phone-access.mjs";
  * `phoneAccess` offers the separate listener for paired phones (desktop/phone-access.mjs).
  * `onSignInReturn` receives the path a browser came back to after mail or
  * calendar sign-in (desktop only); the host opens it in the app window.
- * @typedef {{ port: number, secret: string, encryptionKey: string, dev: boolean, appDir: string, dataDir: string, browserLogin?: boolean, temporarySession?: boolean, turbopack?: boolean, allowNewerData?: boolean, onSignInReturn?: (path: string) => void, phoneAccess?: { onPaired?: (name: string) => void } }} StartOptions
+ * @typedef {{ port: number, secret: string, encryptionKey: string, dev: boolean, appDir: string, dataDir: string, browserLogin?: boolean, temporarySession?: boolean, turbopack?: boolean, allowNewerData?: boolean, onSignInReturn?: (path: string) => void, phoneAccess?: { onPaired?: (name: string) => void, relay?: import("./phone-relay.mjs").RelaySettings } }} StartOptions
  */
 
 export const BROWSER_LOGIN_PATH = "/__dev/login";
@@ -118,7 +119,11 @@ export async function startServer(start) {
     server?.listen(start.port, LOOPBACK_HOST, () => resolve(undefined));
   });
   if (start.phoneAccess) {
-    phones = createPhoneAccess({ dataDir: start.dataDir, appPort: start.port, handle, onPaired: start.phoneAccess.onPaired });
+    const settings = start.phoneAccess.relay ?? relaySettings(process.env);
+    phones = createPhoneAccess({
+      dataDir: start.dataDir, appPort: start.port, handle, onPaired: start.phoneAccess.onPaired,
+      relay: settings && { settings, encryptionKey: start.encryptionKey }
+    });
     await phones.start();
   }
 }

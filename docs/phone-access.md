@@ -1,6 +1,6 @@
 # Phone access
 
-Phone access opens the Albarque running on your computer from your own phone. The phone is a remote screen: data, credentials and background work stay on the computer, which must be on, awake and running Albarque. This is the first step. Phone apps, a relay and account sync are planned separately and are not built.
+Phone access opens the Albarque running on your computer from your own phone. The phone is a remote screen: data, credentials and background work stay on the computer, which must be on, awake and running Albarque. It connects through Tailscale, or through the [Albarque relay](#relay), which is a trial. Phone apps and account sync are planned separately and are not built.
 
 ## Set it up
 
@@ -35,6 +35,23 @@ It then removes the key and the proxy headers and passes the request to the app 
 The code has 50 random bits, works once, and ends after five minutes or ten wrong tries. In the QR code it follows `#`, so it is never sent in a request address or written to a log. The phone receives a 256-bit key in a `__Host-` cookie that is `Secure`, `HttpOnly` and `SameSite=Strict`. `phone-access.json` in the data folder keeps only its SHA-256 hash. The computer shows a notification for every new phone.
 
 Only the desktop window can turn phone access on, create a code, or list and remove phones: these go through the preload bridge, not a web route. Removing a phone also closes its open connections, including live updates. A temporary session offers no phone access.
+
+## Relay
+
+The relay is for people who don't want to install Tailscale. There is no public relay yet, so the choice appears only when `ALBARQUE_RELAY` names one (for example `relay.example.com`) in the environment Albarque starts in.
+
+```text
+phone browser ── HTTPS to <name>.<relay> ── relay ── the computer's own outgoing connection ── TLS ends here ── phone guard ── app
+```
+
+- The computer calls the relay ([relay-link.mjs](../desktop/relay-link.mjs)), so no router has to be opened. It checks the relay's certificate and proves who it is by signing a challenge. Its name is a hash of its public key, so nobody else can claim it.
+- The relay reads only the server name at the start of a phone's connection and passes on the encrypted bytes. The computer makes its own private key and gets its certificate from Let's Encrypt ([relay-certificate.mjs](../desktop/relay-certificate.mjs)). Certificates are listed publicly, so the address is not a secret.
+- The relay can see when a phone connects, how much data moves and the phone's network address. It can't read or change the content with the computer's key. Whoever controls the relay or its domain could get another certificate for the same address and stand in for the computer. That would show in the public certificate lists, but Albarque doesn't watch them.
+- Requests meet the same guard as Tailscale's, with three differences: the host is the relay address, Tailscale headers are ignored, and there is no Tailscale account to match. A key works only at the address where the phone was paired.
+- Anyone can reach the address, so each caller gets five wrong codes, and a code ends after 1,000 wrong tries in all.
+- `phone-relay.json` in the data folder holds the private keys, encrypted with the app's master key ([phone-relay.mjs](../desktop/phone-relay.mjs)).
+
+The relay server is in the private Alba Engine repository. An independent security review is needed before a public relay.
 
 ## Limits of this version
 
