@@ -441,7 +441,8 @@
         "language": "Language",
         "danger": "Data & reset",
         "usage": "AI usage",
-        "app": "Desktop app"
+        "app": "Desktop app",
+        "phone": "Phone"
       },
       "groups": {
         "you": "You",
@@ -3620,6 +3621,10 @@
       "desktop-data": {
         "title": "Find your desktop data folder",
         "body": "Under Desktop app, find the data folder path. Use the open-folder button to view it in your system file manager."
+      },
+      "phone-access": {
+        "title": "Use Albarque on your phone",
+        "body": "In Settings, open Phone and turn on Allow connected phones. Install Tailscale on the computer and the phone, run the command shown, and paste the address it prints. Choose Connect a phone and scan the code. The computer must be on and awake. Remove a lost phone from the same page to cut it off at once."
       }
     }
   },
@@ -4526,6 +4531,35 @@
         "preview": "Preview",
         "dev": "Dev"
       }
+    }
+  },
+  "phoneAccess": {
+    "pageTitle": "Phone",
+    "unavailable": "Open this page in Albarque on your computer to connect or remove phones. Temporary sessions can't connect phones.",
+    "title": "Phone access",
+    "description": "Open this computer's Albarque on your phone, through your private Tailscale network. Your data stays on this computer, which must be on and awake.",
+    "enable": "Allow connected phones",
+    "installStep": "1. Install Tailscale on this computer and your phone, and sign in to the same account on both.",
+    "commandStep": "2. Run this once in a terminal on this computer:",
+    "address": "3. Paste the https address it prints",
+    "saveAddress": "Save address",
+    "connect": "Connect a phone",
+    "scan": "Scan this with your phone's camera.",
+    "qrAlt": "QR code that opens Albarque on your phone",
+    "code": "Or enter this code on the phone:",
+    "codeHint": "The code works once, for five minutes. Keep it to yourself: a connected phone can read your workspace and send mail as you.",
+    "cancel": "Cancel",
+    "phones": "Connected phones",
+    "lastUsed": "Last used {date}",
+    "remove": "Remove",
+    "removeName": "Remove {name}",
+    "notRunning": "Another program is using phone access's port. Turn phone access off and on again to pick a new one, then repeat step 2.",
+    "limits": "Mail account sign-ins, passwords, AI keys, permissions, exports and resets stay on this computer. A phone that isn't used for 30 days must connect again.",
+    "errors": {
+      "invalid-address": "Enter the address Tailscale printed, ending in .ts.net.",
+      "not-ready": "Turn phone access on and save the address first.",
+      "full": "Ten phones are connected. Remove one first.",
+      "failed": "Could not change phone access. Please try again."
     }
   },
   "updatesSettings": {

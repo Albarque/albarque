@@ -1,4 +1,4 @@
-import { AlertTriangle, Bell, CreditCard, FileSignature, FolderPlus, Gauge, Globe, CircleHelp, Laptop, Mail, Palette, Server, Sparkles, User } from "lucide-react";
+import { AlertTriangle, Bell, CreditCard, FileSignature, FolderPlus, Gauge, Globe, CircleHelp, Laptop, Mail, Palette, Server, Smartphone, Sparkles, User } from "lucide-react";
 import type { ReactNode } from "react";
 import { AlbatrossIcon } from "@/components/primitives/AlbatrossIcon";
 import { isLocalMode } from "@/lib/local-user";
@@ -23,6 +23,7 @@ const GROUPS: SettingsGroup[] = [
   ] },
   { id: "app", sections: [
     { id: "app", href: "/settings/app", icon: <Laptop size={16} />, only: "local" },
+    { id: "phone", href: "/settings/phone", icon: <Smartphone size={16} />, only: "local" },
     { id: "help", href: "/settings/help", icon: <CircleHelp size={16} /> },
     { id: "appearance", href: "/settings/appearance", icon: <Palette size={16} /> },
     { id: "language", href: "/settings/language", icon: <Globe size={16} /> },

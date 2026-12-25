@@ -9,15 +9,17 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { isAllowedRequest, LAUNCH_COOKIE, LAUNCH_HEADER, LOOPBACK_HOST, signInReturnPage, signInReturnPath } from "./shell.mjs";
+import { createPhoneAccess } from "./phone-access.mjs";
 
 /**
  * `browserLogin` is for development only: it lets a normal browser receive the
  * launch cookie, which the desktop window otherwise sets itself.
  * `allowNewerData` opens a database that a newer Albarque has changed, after
  * the user chose "Open anyway".
+ * `phoneAccess` offers the separate listener for paired phones (desktop/phone-access.mjs).
  * `onSignInReturn` receives the path a browser came back to after mail or
  * calendar sign-in (desktop only); the host opens it in the app window.
- * @typedef {{ port: number, secret: string, encryptionKey: string, dev: boolean, appDir: string, dataDir: string, browserLogin?: boolean, temporarySession?: boolean, turbopack?: boolean, allowNewerData?: boolean, onSignInReturn?: (path: string) => void }} StartOptions
+ * @typedef {{ port: number, secret: string, encryptionKey: string, dev: boolean, appDir: string, dataDir: string, browserLogin?: boolean, temporarySession?: boolean, turbopack?: boolean, allowNewerData?: boolean, onSignInReturn?: (path: string) => void, phoneAccess?: { onPaired?: (name: string) => void } }} StartOptions
  */
 
 export const BROWSER_LOGIN_PATH = "/__dev/login";
@@ -26,6 +28,8 @@ export const BROWSER_LOGIN_PATH = "/__dev/login";
 let server = null;
 /** Hot reload's WebSockets, which `closeAllConnections` does not reach. */
 const upgraded = new Set();
+/** @type {ReturnType<typeof createPhoneAccess> | null} */
+let phones = null;
 
 /** @param {StartOptions} start */
 export async function startServer(start) {
@@ -113,6 +117,21 @@ export async function startServer(start) {
     // Loopback only: nothing on the network can connect.
     server?.listen(start.port, LOOPBACK_HOST, () => resolve(undefined));
   });
+  if (start.phoneAccess) {
+    phones = createPhoneAccess({ dataDir: start.dataDir, appPort: start.port, handle, onPaired: start.phoneAccess.onPaired });
+    await phones.start();
+  }
+}
+
+/**
+ * Reads or changes phone access. Reached only from the app's window, through
+ * the main process: no web request can pair or remove a phone.
+ * @param {unknown} action
+ * @param {unknown} [value]
+ */
+export async function phoneAccessCommand(action, value) {
+  if (!phones) throw new Error("unavailable");
+  return phones.command(action, value);
 }
 
 /**
@@ -186,6 +205,8 @@ async function applyBundledOAuthClients(appDir) {
 }
 
 export async function stopServer() {
+  await phones?.stop();
+  phones = null;
   if (server) {
     const closed = new Promise((resolve) => server?.close(() => resolve(undefined)));
     server.closeAllConnections();

@@ -17,8 +17,10 @@
  *                               (only offered when "start" says the system supports them).
  *   child  → { type: "sign-in-return", path }   the browser came back from
  *                               mail or calendar sign-in; finish it in the window.
+ *   parent → { type: "phone-access", id, action, value }   read or change phone access.
+ *   child  → { type: "phone-access-result", id, state } or { …, id, error }
  */
-import { startServer, stopServer } from "./app-server.mjs";
+import { phoneAccessCommand, startServer, stopServer } from "./app-server.mjs";
 import { createStatementPdfIpcClient } from "./statement-pdf-process.mjs";
 
 const parentPort = /** @type {any} */ (process).parentPort;
@@ -49,6 +51,12 @@ parentPort.on("message", (/** @type {{ data: any }} */ event) => {
       dataDir,
       allowNewerData: allowNewerData === true,
       temporarySession: message.temporarySession === true,
+      // A temporary session leaves nothing behind, so it takes no phones.
+      phoneAccess: message.temporarySession === true ? undefined : {
+        onPaired: (name) => parentPort.postMessage({
+          type: "notify", title: "Phone connected", body: `${name} can now open Albarque. If this wasn't you, remove it in Settings, Phone.`, url: "/settings/phone"
+        })
+      },
       onSignInReturn: (path) => parentPort.postMessage({ type: "sign-in-return", path })
     }).then(
       () => parentPort.postMessage({ type: "ready" }),
@@ -58,6 +66,12 @@ parentPort.on("message", (/** @type {{ data: any }} */ event) => {
           code: isNewerDataError(error) ? "newer-data" : null,
           message: error instanceof Error ? error.stack ?? error.message : String(error)
         })
+    );
+  } else if (message?.type === "phone-access") {
+    const { id, action, value } = message;
+    void phoneAccessCommand(action, value).then(
+      (state) => parentPort.postMessage({ type: "phone-access-result", id, state }),
+      (error) => parentPort.postMessage({ type: "phone-access-result", id, error: error instanceof Error ? error.message : "failed" })
     );
   } else if (message?.type === "stop") {
     void stopServer().finally(() => process.exit(0));

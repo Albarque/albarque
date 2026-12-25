@@ -21,7 +21,7 @@ export const appDir = fileURLToPath(new URL("../../", import.meta.url));
 export const ROUTES = ["inbox", "calendar", "knowledge", "relationships", "projects", "extensions", "today", "settings/help"];
 
 /** Chrome from PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, an installed channel, or Playwright's own. */
-function launchOptions() {
+export function launchOptions() {
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) return { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH };
   if (process.env.PLAYWRIGHT_CHROMIUM_CHANNEL) return { channel: process.env.PLAYWRIGHT_CHROMIUM_CHANNEL };
   return {};
@@ -32,7 +32,7 @@ function launchOptions() {
  * app, and run `check(context)`. Sets a failing exit code instead of throwing,
  * because Next installs its own process-level error listeners.
  */
-export async function withApp(name, check, { viewport = { width: 1280, height: 800 } } = {}) {
+export async function withApp(name, check, { viewport = { width: 1280, height: 800 }, phoneAccess = undefined } = {}) {
   const originalFetch = globalThis.fetch;
   const dataDir = await mkdtemp(path.join(os.tmpdir(), "albarque-web-test-"));
   const resultsDir = path.join(process.env.ALBARQUE_TEST_RESULTS || path.join(appDir, "test-results"), name);
@@ -53,7 +53,7 @@ export async function withApp(name, check, { viewport = { width: 1280, height: 8
   try {
     const started = performance.now();
     await startServer({ port, secret, encryptionKey: randomBytes(32).toString("base64"),
-      dev: false, appDir, dataDir, temporarySession: true });
+      dev: false, appDir, dataDir, temporarySession: true, phoneAccess });
     const serverStartMs = performance.now() - started;
     browser = await chromium.launch({ headless: true, ...launchOptions() });
     context = await browser.newContext({ viewport, locale: "en-US", serviceWorkers: "block" });

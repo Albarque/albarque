@@ -45,6 +45,14 @@
     "test": "tests/desktop/manual.mjs"
   },
   {
+    "id": "phone-access",
+    "status": "active",
+    "route": "/settings/phone",
+    "availability": "local",
+    "source": "src/components/settings/PhoneAccessSettings.tsx",
+    "test": "desktop/phone-access.test.mjs"
+  },
+  {
     "id": "today-suggestion-reminders",
     "status": "retired",
     "reason": "Outside the documented manual workflows in this source edition."
