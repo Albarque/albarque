@@ -27,7 +27,8 @@ await withApp("phone-access", async ({ page, origin, errors, resultsDir }) => {
     };
   });
   await openWorkspace(page, origin, expect);
-  await page.goto(origin + "/settings/app");
+  await page.goto(origin + "/settings/phone");
+  await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Phone" })).toBeVisible();
   const card = page.getByRole("region", { name: "Phone access" });
   await card.getByLabel("Allow connected phones").click();
   await expect(card.getByText(/^tailscale serve --bg \d+$/)).toBeVisible();
@@ -62,7 +63,7 @@ await withApp("phone-access", async ({ page, origin, errors, resultsDir }) => {
     await expect(phone.locator("main").first()).toBeVisible();
     await expect(card.getByText("iPhone", { exact: true })).toBeVisible();
 
-    for (const route of ["today", "inbox", "calendar", "projects", "relationships", "knowledge", "settings/app"]) {
+    for (const route of ["today", "inbox", "calendar", "projects", "relationships", "knowledge", "settings/app", "settings/phone"]) {
       await phone.goto(`https://${HOST}/${route}`);
       await phone.waitForTimeout(1000);
       // Redirects, such as the language one, must not send the phone to the computer's own address.
@@ -71,7 +72,10 @@ await withApp("phone-access", async ({ page, origin, errors, resultsDir }) => {
       if (route === "today" || route === "calendar") await phone.screenshot({ path: path.join(resultsDir, `phone-${route}.png`) });
       console.log("Opened on phone", route);
     }
+    // The last page opened was Settings > Phone, which only the computer's window can use.
+    await expect(phone.getByText("Open this page in Albarque on your computer", { exact: false })).toBeVisible();
     await expect(phone.getByRole("region", { name: "Phone access" })).toHaveCount(0);
+    await expect(phone.locator('option[value="/settings/phone"], a[href$="/settings/phone"]')).toHaveCount(0);
     assert.deepEqual([...failures], []);
 
     // A change on the phone reaches the computer, and the computer-only parts stay shut.
@@ -83,7 +87,7 @@ await withApp("phone-access", async ({ page, origin, errors, resultsDir }) => {
     const refused = await phone.evaluate(async () => [(await fetch("/api/workspace/export")).status, (await fetch("/api/workspace/reset", { method: "POST", body: "{}" })).status]);
     assert.deepEqual(refused, [403, 403]);
 
-    await page.goto(origin + "/settings/app");
+    await page.goto(origin + "/settings/phone");
     await card.getByRole("button", { name: "Remove iPhone" }).click();
     await expect(card.getByText("iPhone", { exact: true })).toHaveCount(0);
     await phone.goto(`https://${HOST}/inbox`);

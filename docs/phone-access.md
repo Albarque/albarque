@@ -5,7 +5,7 @@ Phone access opens the Albarque running on your computer from your own phone. Th
 ## Set it up
 
 1. Install [Tailscale](https://tailscale.com/download) on the computer and the phone, signed in to the same account. Turn on MagicDNS and HTTPS certificates for the tailnet if Tailscale asks.
-2. In Albarque on the computer, open Settings → Desktop app → Phone access and turn on **Allow connected phones**.
+2. In Albarque on the computer, open Settings → Phone and turn on **Allow connected phones**.
 3. Run the command it shows, `tailscale serve --bg <port>`, and paste the `https://….ts.net` address that it prints.
 4. Choose **Connect a phone**, scan the code with the phone's camera and tap **Connect**. The browser can then add Albarque to the home screen. If the home screen copy asks to connect, get a new code and type it in.
 

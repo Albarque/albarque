@@ -4,21 +4,21 @@
 const TEXT = {
   en: {
     lang: "en", title: "Connect to Albarque",
-    body: "On your computer, open Albarque, go to Settings, then Desktop app, and choose Connect a phone. Enter the code it shows.",
+    body: "On your computer, open Albarque, go to Settings, then Phone, and choose Connect a phone. Enter the code it shows.",
     label: "Code", button: "Connect", busy: "Connecting…",
     wrong: "That code doesn't match. Check it and try again.", expired: "That code has expired. Get a new one on your computer.",
     full: "Too many phones are connected. Remove one on your computer.", failed: "Couldn't reach your computer. Check that it's awake, then try again."
   },
   ja: {
     lang: "ja", title: "Albarque に接続",
-    body: "パソコンで Albarque を開き、「設定」の「デスクトップアプリ」で「スマートフォンを接続」を選び、表示されたコードを入力してください。",
+    body: "パソコンで Albarque を開き、「設定」の「スマートフォン」で「スマートフォンを接続」を選び、表示されたコードを入力してください。",
     label: "コード", button: "接続", busy: "接続中…",
     wrong: "コードが一致しません。確認してもう一度お試しください。", expired: "コードの有効期限が切れました。パソコンで新しいコードを表示してください。",
     full: "接続中のスマートフォンが上限に達しています。パソコンで 1 台削除してください。", failed: "パソコンに接続できませんでした。スリープしていないか確認して、もう一度お試しください。"
   },
   zh: {
     lang: "zh-CN", title: "连接到 Albarque",
-    body: "在电脑上打开 Albarque，进入“设置”中的“桌面应用”，选择“连接手机”，然后输入显示的代码。",
+    body: "在电脑上打开 Albarque，进入“设置”中的“手机”，选择“连接手机”，然后输入显示的代码。",
     label: "代码", button: "连接", busy: "正在连接…",
     wrong: "代码不正确，请检查后重试。", expired: "代码已过期，请在电脑上获取新代码。",
     full: "已连接的手机过多，请在电脑上移除一部。", failed: "无法连接到你的电脑。请确认电脑没有休眠，然后重试。"

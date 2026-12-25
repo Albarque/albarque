@@ -54,7 +54,7 @@ parentPort.on("message", (/** @type {{ data: any }} */ event) => {
       // A temporary session leaves nothing behind, so it takes no phones.
       phoneAccess: message.temporarySession === true ? undefined : {
         onPaired: (name) => parentPort.postMessage({
-          type: "notify", title: "Phone connected", body: `${name} can now open Albarque. If this wasn't you, remove it in Settings, Desktop app.`, url: "/settings/app"
+          type: "notify", title: "Phone connected", body: `${name} can now open Albarque. If this wasn't you, remove it in Settings, Phone.`, url: "/settings/phone"
         })
       },
       onSignInReturn: (path) => parentPort.postMessage({ type: "sign-in-return", path })

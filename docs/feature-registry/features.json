@@ -47,7 +47,7 @@
   {
     "id": "phone-access",
     "status": "active",
-    "route": "/settings/app",
+    "route": "/settings/phone",
     "availability": "local",
     "source": "src/components/settings/PhoneAccessSettings.tsx",
     "test": "desktop/phone-access.test.mjs"
