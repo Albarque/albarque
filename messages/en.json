@@ -2387,32 +2387,32 @@
       "signIn": "Sign in",
       "brandEyebrow": "Albarque",
       "title": "Privacy Policy",
-      "effective": "Effective 26 August 2026",
+      "effective": "Effective 24 December 2026",
       "sections": {
         "intro": {
           "heading": "What this policy covers",
-          "body": "This policy explains how Albarque handles personal information and Google user data when you use its workspace, email, and calendar features."
+          "body": "This policy explains how the Albarque app handles personal information and Google user data. Albarque runs on your computer. There is no Albarque server that holds your data, and the people who make Albarque do not receive your mail, calendar, notes, settings, passwords or AI keys."
         },
         "processing": {
-          "heading": "Information we process",
-          "intro": "We process the following categories of information:",
+          "heading": "Information the app handles",
+          "intro": "The app handles these categories of information on your computer:",
           "items": {
-            "account": "Account and workspace information.",
-            "gmail": "Gmail data.",
-            "calendar": "Google Calendar data."
+            "account": "Workspace information, such as notes, projects, people and settings.",
+            "gmail": "Gmail data, if you connect a Gmail account: messages, threads, labels and attachments, and the ability to send mail and change labels and read status.",
+            "calendar": "Google Calendar and Google Tasks data, if you connect your calendar: your list of calendars, events and tasks, and the ability to create and change events and tasks."
           }
         },
         "use": {
-          "heading": "How we use and share information",
-          "body": "We use this information only to operate, secure, and improve the features you request, including email organization, work planning, calendar sync, and user-requested automation. We do not sell Google user data or use it for advertising. We share information only with service providers needed to operate Albarque, including hosting, database, security, and—when you use a model-backed feature—Albarque's self-hosted AI runtime and the configured model provider that processes relevant workspace content to produce your requested result. We may also disclose information when required by law or to protect users and the service."
+          "heading": "How information is used and shared",
+          "body": "Albarque uses this information only for the features you use, such as email, work planning, and calendar and task sync. It is not sold, used for advertising or used to train general-purpose AI models. The app sends data directly from your computer to the services you connect. Your mail provider receives what is needed to fetch, organize and send your mail. If you connect a hosted AI provider, it receives the text needed for each AI task, which can include email content, and its own terms apply. With no AI provider, or with a model running on your computer, that text is not sent to an AI service."
         },
         "storage": {
           "heading": "Storage, security, and retention",
-          "body": "Albarque stores workspace data in tenant-scoped records. Google OAuth access and refresh tokens are encrypted before server-side storage. We retain information while it is needed to provide the service and meet legal or security obligations. You can disconnect Gmail or Google Calendar in Albarque settings; disconnecting removes the stored connector record and requests token revocation from Google when available."
+          "body": "Albarque keeps workspace data, including its copy of Google user data, in the app's data folder on your computer. Google sign-in tokens are encrypted before they are saved there. You can disconnect Gmail or Google Calendar in Albarque settings. Disconnecting removes the saved sign-in and asks Google to revoke it when possible."
         },
         "choices": {
           "heading": "Your choices",
-          "body": "You can choose whether to connect Google services, revoke Albarque access from your Google Account, and request access to or correction of your Albarque data by contacting us. Disconnecting a service stops future access; it does not automatically remove workspace records that were created from that service before disconnection."
+          "body": "You can choose whether to connect Google services, and you can revoke Albarque's access from your Google Account at any time. Disconnecting a service stops future access. It does not automatically remove workspace records created from that service before you disconnected. Your data is on your computer, so you can view, export or delete it there."
         },
         "google": {
           "heading": "Google API Services",
