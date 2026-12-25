@@ -197,7 +197,7 @@ async function readGmailAccessToken(
   if (!connector.encrypted_oauth_refresh_token) {
     throw new GmailSyncReauthRequiredError();
   }
-  if (!connector.oauth_scopes || !connector.oauth_scopes.includes("gmail.readonly") || !connector.oauth_scopes.includes("gmail.modify")) {
+  if (!connector.oauth_scopes || !connector.oauth_scopes.includes("gmail.modify")) {
     throw new GmailSyncReauthRequiredError();
   }
   if (!options.forceRefresh && connector.encrypted_oauth_access_token && connector.oauth_access_token_expires_at) {

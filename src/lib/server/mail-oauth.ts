@@ -1,6 +1,7 @@
 import { getAlbarqueAppOrigin } from "@/lib/host-routing";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { encryptSecret, decryptSecret } from "./secret-crypto";
+import { GMAIL_OAUTH_SCOPE } from "./gmail-oauth";
 import { MailAccountError, requireMailAccounts, saveMailAccount } from "./mail-accounts";
 import type { MailProvider } from "@/lib/email-accounts";
 import type { MailAccountConnectPreferences } from "./mail-accounts";
@@ -114,7 +115,7 @@ export function beginMailOAuth(
       .digest("base64url"),
     code_challenge_method: "S256",
     scope: cfg.google
-      ? "openid email https://www.googleapis.com/auth/gmail.modify"
+      ? GMAIL_OAUTH_SCOPE
       : preferences?.readOnly
         ? "openid email offline_access User.Read Mail.Read"
         : "openid email offline_access User.Read Mail.ReadWrite Mail.Send",
