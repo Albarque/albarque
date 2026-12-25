@@ -441,7 +441,8 @@
         "language": "Language",
         "danger": "Data & reset",
         "usage": "AI usage",
-        "app": "Desktop app"
+        "app": "Desktop app",
+        "phone": "Phone"
       },
       "groups": {
         "you": "You",
@@ -3623,7 +3624,7 @@
       },
       "phone-access": {
         "title": "Use Albarque on your phone",
-        "body": "Under Desktop app, turn on Phone access. Install Tailscale on the computer and the phone, run the command shown, and paste the address it prints. Choose Connect a phone and scan the code. The computer must be on and awake. Remove a lost phone from the same page to cut it off at once."
+        "body": "In Settings, open Phone and turn on Allow connected phones. Install Tailscale on the computer and the phone, run the command shown, and paste the address it prints. Choose Connect a phone and scan the code. The computer must be on and awake. Remove a lost phone from the same page to cut it off at once."
       }
     }
   },
@@ -4533,6 +4534,8 @@
     }
   },
   "phoneAccess": {
+    "pageTitle": "Phone",
+    "unavailable": "Open this page in Albarque on your computer to connect or remove phones. Temporary sessions can't connect phones.",
     "title": "Phone access",
     "description": "Open this computer's Albarque on your phone, over a private connection. Your data stays on this computer, which must be on and awake.",
     "enable": "Allow connected phones",

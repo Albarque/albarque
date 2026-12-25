@@ -5,12 +5,14 @@ import type { Route } from "next";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { WorkspacePageHeader } from "@/components/manager-workspace/page-header";
+import { useManagesPhones } from "@/components/settings/phone-access-bridge";
 import { settingsGroups } from "@/components/settings/settings-sections";
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const t = useTranslations("settings.layout");
-  const groups = settingsGroups();
+  const managesPhones = useManagesPhones();
+  const groups = settingsGroups().map((group) => ({ ...group, sections: group.sections.filter((section) => section.id !== "phone" || managesPhones) }));
   const sections = groups.flatMap((group) => group.sections);
   const path = pathname?.replace(/^\/(?:en|ja|zh-CN)(?=\/)/, "");
   const activeSection = sections.find(section =>

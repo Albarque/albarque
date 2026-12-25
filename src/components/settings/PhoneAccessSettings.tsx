@@ -3,30 +3,16 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Smartphone, Trash2 } from "lucide-react";
 import QRCode from "qrcode";
-/** desktop/phone-access.mjs */
-type PhoneAccessState = {
-  enabled: boolean; running: boolean; port: number | null; address: string | null;
-  pairing: { code: string; url: string; expiresAt: number } | null;
-  /** Missing or null until there is a relay to use (desktop/phone-relay.mjs). */
-  relay?: { enabled: boolean; status: "off" | "connecting" | "not-allowed" | "certificate" | "certificate-failed" | "ready"; name: string | null } | null;
-  phones: { id: string; name: string; createdAt: number; lastSeenAt: number }[];
-};
-type PhoneAccessAction = "get" | "enable" | "address" | "relay" | "pair" | "cancel" | "remove";
-type PhoneAccessBridge = {
-  /** Older desktop builds leave it out. */
-  phoneAccess?(action: PhoneAccessAction, value?: string | boolean): Promise<{ state?: PhoneAccessState; error?: string }>;
-};
+import { phoneBridge, type PhoneAccessAction, type PhoneAccessState } from "@/components/settings/phone-access-bridge";
 const ERRORS = ["invalid-address", "not-ready", "full"] as const;
-function phoneBridge() {
-  return typeof window === "undefined" ? undefined : (window as Window & { albarqueDesktop?: PhoneAccessBridge }).albarqueDesktop?.phoneAccess;
-}
-/** Settings > Desktop app: open this computer's Albarque on the user's own phone, through Tailscale. */
+/** Settings > Phone: open this computer's Albarque on the user's own phone, through Tailscale. */
 export function PhoneAccessSettings() {
   const t = useTranslations("phoneAccess");
   const locale = useLocale();
   const [state, setState] = useState<PhoneAccessState | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   const [qr, setQr] = useState<{ url: string; image: string } | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -38,7 +24,10 @@ export function PhoneAccessSettings() {
 
   // Offered only where the server supports it: not in a browser, on a phone or in a temporary session.
   useEffect(() => {
-    void phoneBridge()?.("get").then((answer) => { if (answer.state) setState(answer.state); }).catch(() => undefined);
+    void Promise.resolve(phoneBridge()?.("get")).catch(() => undefined).then((answer) => {
+      if (answer?.state) setState(answer.state);
+      else setUnavailable(true);
+    });
   }, []);
 
   // The connection and certificate take a few seconds, and may change later.
@@ -70,7 +59,7 @@ export function PhoneAccessSettings() {
     } catch { setError(t("errors.failed")); } finally { setBusy(false); }
   }
 
-  if (!state) return null;
+  if (!state) return unavailable ? <section className="om-card"><p>{t("unavailable")}</p></section> : null;
   const pairing = state.pairing ? (
     <div role="group" aria-label={t("connect")}>
       <p>{t("scan")}</p>
@@ -92,7 +81,6 @@ export function PhoneAccessSettings() {
   return (
     <section className="om-card" aria-labelledby="phone-access-title">
       <h3 id="phone-access-title" className="om-card-title">{t("title")}</h3>
-      <p className="om-hint">{t("description")}</p>
       {relay ? (
         <>
           <label className="om-check-row">
