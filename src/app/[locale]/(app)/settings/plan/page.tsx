@@ -1,4 +1,5 @@
 "use client";
+import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { isLocalMode } from "@/lib/local-user";
 import { useProductTransport } from "@/lib/product-transport/context";
@@ -11,7 +12,7 @@ import { useOptionalManagerWorkspace } from "@/components/manager-workspace/Mana
 import { PlanBadge } from "@/components/chrome/PlanBadge";
 type PlanResponse = { entitlement?: ServerEmailMatchingEntitlement; plan?: AccountPlan; error?: string };
 export default function PlanSettingsPage() {
-  if (isLocalMode()) redirect("/settings/account");
+  if (isLocalMode()) redirect("/settings/account" as Route);
   return <HostedPlanSettings />;
 }
 
