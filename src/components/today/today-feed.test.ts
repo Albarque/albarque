@@ -12,6 +12,15 @@ vi.mock("@/lib/email-sender-kind", async original => ({
   emailSenderKind: (mail: { fromEmail: string }) => automated.senders.has(mail.fromEmail) ? "automated" : "person",
 }));
 
+// The fixture uses local wall times. Keep the snapshot's UTC spelling while
+// preserving the exact local date, time and milliseconds from each instant.
+function snapshotTime(value: string) {
+  if (!value.endsWith("Z")) return value; // Date-only proposals use local noon without an offset.
+  const instant = new Date(value);
+  expect(instant.toISOString()).toBe(value);
+  return new Date(instant.getTime() - instant.getTimezoneOffset() * 60_000).toISOString();
+}
+
 const words: TodayFeedWords = {
   reviewOverdueTarget: "Review the overdue target", reviewHandoff: "Review handoff", projectUpdated: "Project updated",
   projectTargetOverdue: "Project target is overdue.", milestone: "Milestone", project: "Project", todo: "To-do",
@@ -21,7 +30,7 @@ const words: TodayFeedWords = {
   calendarColorMismatch: title => `“${title}” uses a different color from your calendar scheme.`,
   previouslyCompleted: "Previously completed item",
   date: value => Number.isFinite(Date.parse(value)) ? `[${value.slice(0, 10)}]` : "",
-  colorDate: event => `<${event.startsAt.slice(0, 10)}>`,
+  colorDate: event => `<${snapshotTime(event.startsAt).slice(0, 10)}>`,
   list: values => values.join(" & "),
 };
 function feedFor(sources: TodaySources = fixtureSources(), extra: Partial<TodayFeedInput> = {}) {
@@ -29,7 +38,7 @@ function feedFor(sources: TodaySources = fixtureSources(), extra: Partial<TodayF
   return todayFeed({
     projection, completed: fixtureCompleted(), state: sources.state, proposals: sources.proposals,
     sharedActions: sources.updateActions.actions, focusSources: projection.focusSources, tasks: sources.workspace.tasks, ...extra,
-  }, words);
+  }, { ...words, date: value => words.date(snapshotTime(value)) });
 }
 const describeOpen = (open: TodayFeedOpen) => "update" in open ? `update ${open.update}`
   : `${open.seen ? `see ${open.seen.card} [${open.seen.keys.join(", ")}], ` : ""}${open.detail.kind} ${
@@ -44,11 +53,15 @@ const describeControls = (controls?: TodayFeedControls) => !controls ? undefined
 describe("the activity feed", () => {
   it("words, orders and equips every row", () => {
     const rows = feedFor().activity.map(row => ({
-      key: row.key, kind: row.kind, also: row.also, title: row.title, summary: row.summary, at: row.at, deadline: row.deadline,
+      key: row.key, kind: row.kind, also: row.also, title: row.title, summary: row.summary, at: snapshotTime(row.at), deadline: row.deadline,
       flags: [row.unread && "unread", row.pinned && "pinned", row.urgent && "urgent", row.completed && "completed", row.deliveryProblem && "delivery problem"].filter(Boolean).join(" "),
       operation: row.operation, fileCount: row.fileCount, message: row.message?.id,
       open: describeOpen(row.open), controls: describeControls(row.controls),
-      notes: Object.fromEntries(Object.entries({ ...row.notes, sharedActions: row.notes.sharedActions?.map(action => action.id) }).filter(([, value]) => value !== undefined)),
+      notes: Object.fromEntries(Object.entries({
+        ...row.notes,
+        calendar: row.notes.calendar?.date ? { ...row.notes.calendar, date: snapshotTime(row.notes.calendar.date) } : row.notes.calendar,
+        sharedActions: row.notes.sharedActions?.map(action => action.id),
+      }).filter(([, value]) => value !== undefined)),
     }));
     expect(rows.map(row => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined && value !== "")))).toMatchInlineSnapshot(`
       [
@@ -307,7 +320,7 @@ describe("Do next", () => {
 describe("Done and Dismissed", () => {
   it("lists confirmed requests, Done records (legacy ones titled from what is loaded), done to-dos, newest first", () => {
     const feed = feedFor();
-    expect(feed.done.map(item => `${item.type} ${item.key} ${item.type === "confirmation" ? item.request.title : `${item.card}: ${item.title}`} @ ${item.at ?? "-"}`)).toMatchInlineSnapshot(`
+    expect(feed.done.map(item => `${item.type} ${item.key} ${item.type === "confirmation" ? item.request.title : `${item.card}: ${item.title}`} @ ${item.at == null ? "-" : snapshotTime(item.at)}`)).toMatchInlineSnapshot(`
       [
         "done email:m-paid mail: Pay the deposit @ 2026-12-16T08:30:00.000Z",
         "task task:t-done-manual work: Pay rent @ 2026-12-16T07:30:00.000Z",
