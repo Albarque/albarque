@@ -86,4 +86,10 @@ describe("extension dates and exercise scope", () => {
     expect(stats(blocks).find(b => b.label === "Exercise logged, 7 days")).toMatchObject({ value: 0, caption: expect.stringContaining("Nutrition") });
     expect(blocks.find(b => b.type === "list" && b.collection === "exercise")).toMatchObject({ rows: [], empty: expect.stringContaining("Nutrition") });
   });
+  it.each(["en", "zh-CN", "ja"] as const)("does not advertise an unavailable Workout extension in Nutrition (%s)", async (locale) => {
+    const { blocks } = await resolveView(context(nutritionExtension, {}), "today", locale);
+    const exercise = blocks.find(b => b.type === "list" && b.collection === "exercise");
+    expect(exercise).toMatchObject({ rows: [], empty: expect.stringMatching(/Nutrition|营养|栄養/) });
+    expect(exercise).toMatchObject({ empty: expect.not.stringMatching(/Workout|运动训练|ワークアウト/) });
+  });
 });

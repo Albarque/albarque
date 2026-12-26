@@ -354,7 +354,7 @@ export const nutritionExtension: ExtensionManifest = {
           empty: { en: "Meals you logged in the last 7 days appear here, to log again in one tap or save as a meal.", "zh-CN": "近 7 天记录的餐会出现在这里，可一键再记一次或保存为套餐。", ja: "過去7日間に記録した食事がここに表示され、ワンタップでもう一度記録したり、セットとして保存したりできます。" } },
         { type: "form", label: { en: "Add by hand", "zh-CN": "手动添加", ja: "手入力で追加" }, collection: "food_entries", fields: ["meal", "meal_time", "item", "grams", "kcal", "protein_g", "fat_g", "carbs_g", "fibre_g", "salt_g"], submit: { en: "Add", "zh-CN": "添加", ja: "追加" } },
         { type: "list", label: { en: "Exercise today", "zh-CN": "今天的运动", ja: "今日の運動" }, collection: "exercise", range: "today", columns: ["activity", "minutes", "intensity", "kcal"],
-          empty: { en: "No exercise logged in Nutrition today. Add it below if you haven’t already logged it in Workout.", "zh-CN": "今天还没有在营养中记录运动。已在运动训练中记录的项目无需重复添加。", ja: "今日は栄養での運動記録がありません。ワークアウトで記録済みなら、ここでの追加は不要です。" } },
+          empty: { en: "No exercise logged in Nutrition today. Skip any exercise already counted in your daily total.", "zh-CN": "今天还没有在营养中记录运动。已计入今日总量的运动无需重复添加。", ja: "今日は栄養での運動記録がありません。今日の合計に含まれている運動は、再入力する必要はありません。" } },
         { type: "form", label: { en: "Add exercise", "zh-CN": "添加运动", ja: "運動を追加" }, collection: "exercise", fields: ["activity", "minutes", "intensity", "kcal"], submit: { en: "Add", "zh-CN": "添加", ja: "追加" } },
       ],
     },
