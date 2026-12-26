@@ -2,7 +2,7 @@
 // The shared setup in harness.mjs saves a screenshot and trace on failure.
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
-import { openWorkspace, ROUTES, withApp } from "./harness.mjs";
+import { openWorkspace, ROUTES, waitForRoute, withApp } from "./harness.mjs";
 
 await withApp("desktop-smoke", async ({ page, origin, errors, failures }) => {
   await openWorkspace(page, origin, expect);
@@ -19,9 +19,8 @@ await withApp("desktop-smoke", async ({ page, origin, errors, failures }) => {
   });
   for (const route of ROUTES) {
     await page.goto(origin + "/" + route);
-    await page.waitForTimeout(1500);
+    await waitForRoute(page, route, expect);
     assert.ok(new URL(page.url()).pathname.endsWith("/"+route));
-    await expect(page.locator("main").first()).toBeVisible();
     if (route === "knowledge" || route === "relationships") {
       const name = route === "knowledge" ? "Seminar checklist" : "Jules Stone";
       await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
