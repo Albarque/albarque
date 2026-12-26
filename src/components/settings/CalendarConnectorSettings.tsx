@@ -76,7 +76,7 @@ export function CalendarConnectorSettings() {
       </> : <p role="status">{t("loading")}</p>}
     </section> : <article className="om-card om-calendar-connector-card">
       {error ? <p className="om-banner om-banner-warning" role="alert">{t(error)}</p> : null}
-      <div className="om-settings-card-head"><div className="om-object-row-body"><div className="om-object-row-title"><CalendarDays size={18} /> Google Calendar</div><div className="om-object-row-meta">{reauthRequired ? t("reauthHint") : connected ? t("connectedAs", { email: status?.email ?? "" }) : t("notConnected")}</div></div><span className={"om-badge " + (reauthRequired ? "om-badge-amber" : connected ? "om-badge-green" : "om-badge-amber")}>{reauthRequired ? t("reauthBadge") : connected ? t("connectedBadge") : t("notConnectedBadge")}</span></div>
+      <div className="om-settings-card-head"><div className="om-object-row-body"><div className="om-object-row-title"><CalendarDays size={18} /> Google Calendar</div>{reauthRequired || connected ? <div className="om-object-row-meta">{reauthRequired ? t("reauthHint") : t("connectedAs", { email: status?.email ?? "" })}</div> : null}</div><span className={"om-badge " + (reauthRequired ? "om-badge-amber" : connected ? "om-badge-green" : "om-badge-amber")}>{reauthRequired ? t("reauthBadge") : connected ? t("connectedBadge") : t("notConnectedBadge")}</span></div>
       <p className="quiet">{t.rich("privacyBody", {
         privacyLink: (chunks) => <a href={privacyPolicyUrl}>{chunks}</a>
       })}</p>

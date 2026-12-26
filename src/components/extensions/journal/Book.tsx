@@ -15,6 +15,7 @@ type Entry = { id: string; date: string; data: RecordData; createdAt: string };
 type PageSize = "A4" | "A5" | "Letter";
 type DesktopPdf = { savePdf?: (request: { fileName: string; pageSize: PageSize; pageNumbers: boolean }) => Promise<{ saved: boolean }> };
 const PREVIEW = 8;
+const entryCount = (n: number) => `${n} ${n === 1 ? "entry" : "entries"}`;
 /** The cover fills the first page: the page height less its margins. */
 const COVER: Record<PageSize, string> = { A4: "250mm", A5: "170mm", Letter: "235mm" };
 const desktop = () => (typeof window === "undefined" ? undefined : (window as Window & { albarqueDesktop?: DesktopPdf }).albarqueDesktop);
@@ -108,7 +109,7 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
         <BookOpen size={28} aria-hidden="true" />
         <h1>{cover}</h1>
         <p>{span}</p>
-        <p className={styles.muted}>{c(`${pages.length} entries`, `${pages.length} 篇日记`, `${pages.length}件の日記`)}</p>
+        <p className={styles.muted}>{c(entryCount(pages.length), `${pages.length} 篇日记`, `${pages.length}件の日記`)}</p>
       </section>
       <BookPages ctx={ctx} config={config} entries={all ? pages : pages.slice(0, PREVIEW)} newPage={newPage} />
     </>
@@ -126,7 +127,7 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
           <label><input type="radio" name="book-range" checked={range === "year"} onChange={() => setRange("year")} />{c("A year", "一整年", "1年分")}</label>
           <select value={year} disabled={range !== "year"} onChange={(e) => { setYear(e.target.value); setTitle(null); }} aria-label={c("Year", "年份", "年")}>
             {(block.years.length ? block.years : [{ year: today.slice(0, 4), entries: 0 }]).map((y) => (
-              <option key={y.year} value={y.year}>{y.year} · {c(`${y.entries} entries`, `${y.entries} 篇`, `${y.entries}件`)}</option>
+              <option key={y.year} value={y.year}>{y.year} · {c(entryCount(y.entries), `${y.entries} 篇`, `${y.entries}件`)}</option>
             ))}
           </select>
           <label><input type="radio" name="book-range" checked={range === "custom"} onChange={() => setRange("custom")} />{c("From", "从", "開始")}</label>
@@ -161,7 +162,7 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
         <span className={styles.muted} role="status">
           {entries === null ? c("Gathering your entries…", "正在整理日记…", "日記を集めています…")
             : saved ? c("Saved. Your book stays on this computer.", "已保存，这本书只在你的电脑上。", "保存しました。本はこのパソコンにだけあります。")
-            : c(`${pages.length} entries and ${photos} photos. Private entries are included; nothing leaves this computer unless you share the file.`,
+            : c(`${entryCount(pages.length)} and ${photos} ${photos === 1 ? "photo" : "photos"}. Private entries are included. The file stays on this computer until you share it.`,
               `${pages.length} 篇日记，${photos} 张照片。私密日记也会包括在内；除非你分享文件，否则不会离开这台电脑。`,
               `日記${pages.length}件、写真${photos}枚。非公開の日記も入ります。ファイルを共有しない限り、このパソコンから出ません。`)}
         </span>

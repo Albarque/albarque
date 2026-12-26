@@ -15,10 +15,10 @@ export const POST = withRouteAuth(async (user, request) => {
   if (!input || typeof input.id !== "string" || !projectUuid.test(input.id) ||
       typeof input.title !== "string" || !input.title.trim() || input.title.length > 120 ||
       typeof input.description !== "string" || !input.description.trim() || input.description.length > 1600 ||
-      !Array.isArray(input.ids) || !input.ids.length || input.ids.length > PROJECT_EMAIL_LIMIT ||
+      !Array.isArray(input.ids) || (input.manual === true ? input.ids.length !== 0 : !input.ids.length) || input.ids.length > PROJECT_EMAIL_LIMIT ||
       input.ids.some((id: unknown) => typeof id !== "string" || !projectUuid.test(id)) ||
       !isAppLocale(input.locale)) {
-    return NextResponse.json({ error: "Enter a project name and select at least one reviewed email." }, { status: 400 });
+    return NextResponse.json({ error: "Enter a project name and description. To link mail, select at least one reviewed email." }, { status: 400 });
   }
   return NextResponse.json(await saveCorrespondenceProject(user.id, {
     id: input.id, title: input.title.trim(), description: input.description.trim(),

@@ -13,6 +13,7 @@ import { NoteLinkedItems } from "./NoteActions";
 import { useManagerWorkspace } from "./ManagerWorkspaceProvider";
 import { NoteVersionHistory } from "./NoteVersionHistory";
 import { NoteEditor } from "./NoteEditor";
+import { useNoteDrafts } from "./NoteDrafts";
 import { NotesMenu, notesMenuAnchor, type NotesMenuAnchor } from "./NotesMenu";
 import "./notes-workspace.css";
 const ROOT = "Notes";
@@ -76,8 +77,7 @@ export function NotesWorkspace({ notes, toolbarEnd, showManagerNoteRecovery = fa
   const [formError, setFormError] = useState("");
   const [status, setStatus] = useState("");
   const busy = useRef(false);
-  const drafts = useRef(new Map<string, string>());
-  const assistedDrafts = useRef(new Set<string>());
+  const { bodies: drafts, assisted: assistedDrafts } = useNoteDrafts();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   // Memory paths belong to internal notes. Keep legacy managed entries out of
@@ -462,15 +462,15 @@ export function NotesWorkspace({ notes, toolbarEnd, showManagerNoteRecovery = fa
         onArchive={organize && isLibraryNote(selected) ? () => archiveNote({
           kind: "note", id: selected.id, revision: selected.library?.revision ?? 0,
         }, "archive") : undefined}
-        initialEdit={autoEdit === selected.id} initialDraft={drafts.current.get(selected.id)} onDraft={(body, savedVersion) => {
-        if (body !== undefined) drafts.current.set(selected.id, body);
-        else if (drafts.current.get(selected.id) === savedVersion) {
-          drafts.current.delete(selected.id);
-          assistedDrafts.current.delete(selected.id);
+        initialEdit={autoEdit === selected.id} initialDraft={drafts.get(selected.id)} onDraft={(body, savedVersion) => {
+        if (body !== undefined) drafts.set(selected.id, body);
+        else if (drafts.get(selected.id) === savedVersion) {
+          drafts.delete(selected.id);
+          assistedDrafts.delete(selected.id);
         }
-      }} onAssisted={() => assistedDrafts.current.add(selected.id)} onSave={async bodyMd => {
+      }} onAssisted={() => assistedDrafts.add(selected.id)} onSave={async bodyMd => {
         await manager.persistWorkspaceMutation({ action: "apply", mutation: { kind: "update_note", noteId: selected.id,
-          ...(assistedDrafts.current.has(selected.id) ? { assisted: true } : {}), patch: { bodyMd } } });
+          ...(assistedDrafts.has(selected.id) ? { assisted: true } : {}), patch: { bodyMd } } });
       }} onApprove={selected.trustState === "working" ? () => perform(async () => {
         await manager.persistWorkspaceMutation(trust(selected.id, "approved"));
       }) : undefined} /> : <div className="om-notes-empty"><div><BookOpen size={26} aria-hidden /><h3>{t("emptyTitle")}</h3><p>{t("emptyBody")}</p></div></div>}

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdmin } from "@/lib/server/supabase-admin";
 import type { DateRange, ExtensionCollection, ExtensionManifest, RecordFilter } from "@/lib/extensions/manifest";
-import { addDays, checkRecord, cleanSender, matchText, rangeStart, tidyVocabulary, vocabularyOf, type RecordData } from "@/lib/extensions/records";
+import { addDays, checkRecord, cleanSender, matchText, rangeEnd, rangeStart, tidyVocabulary, vocabularyOf, type RecordData } from "@/lib/extensions/records";
 import { effectiveManifest, optionCollections, optionKey } from "@/lib/extensions/options";
 import type { TipsState } from "@/lib/extensions/option-tips";
 import { companionSettings, companionState, type CompanionSettings, type CompanionState } from "@/lib/extensions/companion";
@@ -543,8 +543,9 @@ export class ExtensionRecords {
       }
     }
     const from = options.from ?? (options.range && options.today ? rangeStart(options.range, options.today) : undefined);
+    const to = options.to ?? (options.range && options.range !== "all" && options.today ? rangeEnd(options.range, options.today) ?? options.today : undefined);
     if (collection.dateField && from) query = query.gte("record_date", from);
-    if (collection.dateField && options.to) query = query.lte("record_date", options.to);
+    if (collection.dateField && to) query = query.lte("record_date", to);
     const ascending = options.oldestFirst === true;
     if (collection.dateField) query = query.order("record_date", { ascending });
     const limit = Math.min(options.limit ?? RECORD_READ_LIMIT, RECORD_READ_LIMIT);
