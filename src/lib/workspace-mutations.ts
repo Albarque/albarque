@@ -183,7 +183,7 @@ export function applyWorkspaceMutationResult(
   if (action.action === "apply" && mutation.kind === "create_note") {
     const noteId = appliedRef?.objectId ?? `note-${mutation.id}`;
     withServerId = { ...withServerId, notes: withServerId.notes.map(note => note.id === noteId
-      ? { ...note, frontmatter: { owner: "user", trustState: "working" }, trustState: "working", tags: [] }
+      ? { ...note, createdBy: "user", createdAt: note.updatedAt, frontmatter: { owner: "user", trustState: "working" }, trustState: "working", tags: [] }
       : note) };
   }
   return removeEmptyProposalBatch(withServerId, mutation.proposalBatchId);

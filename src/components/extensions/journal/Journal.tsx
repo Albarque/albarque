@@ -136,7 +136,8 @@ function dataOf(config: JournalConfig, draft: Draft): RecordData {
   if (fields.private && draft.private !== null) data[fields.private] = draft.private;
   return data;
 }
-const hasContent = (draft: Draft) => Boolean(draft.mark || draft.photos.length || serializeRichText(draft.doc));
+const hasContent = (draft: Draft, preview: RichDoc | null) =>
+  Boolean(draft.mark || draft.energy || draft.photos.length || (draft.doc !== preview && serializeRichText(draft.doc)));
 /**
  * The composer: a mood in one tap, words on a template, photos and drawings.
  * Every change is saved by itself, so a tired day takes one tap and nothing is
@@ -158,6 +159,8 @@ export function EntryEditor({ ctx, config, date, record, onSaved, onDeleted, aut
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef(draft);
+  // Editing creates a new document. Only our untouched prompts can be replaced or skipped.
+  const preview = useRef<RichDoc | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const marks = markOptions(config, locale);
   const today = date === localToday();
@@ -166,7 +169,7 @@ export function EntryEditor({ ctx, config, date, record, onSaved, onDeleted, aut
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     chain.current = chain.current.then(async () => {
       const current = latest.current;
-      if (!idRef.current && !hasContent(current)) return;
+      if (!idRef.current && !hasContent(current, preview.current)) return;
       setStatus("saving");
       try {
         const data = dataOf(config, current);
@@ -260,10 +263,13 @@ export function EntryEditor({ ctx, config, date, record, onSaved, onDeleted, aut
 
   const chooseTemplate = (id: string) => {
     const look = manifest.templates?.find((t) => t.id === id);
-    const empty = !serializeRichText(latest.current.doc);
-    const doc: RichDoc = empty && look?.sections?.length
-      ? { v: 1, blocks: look.sections.flatMap((s) => [{ t: "h" as const, text: text(s, locale) }, { t: id === "good_things" ? "li" as const : "p" as const, text: "" }]) }
-      : latest.current.doc;
+    let doc = latest.current.doc;
+    if (doc === preview.current || !serializeRichText(doc)) {
+      doc = look?.sections?.length
+        ? { v: 1, blocks: look.sections.flatMap((s) => [{ t: "h" as const, text: text(s, locale) }, { t: id === "good_things" ? "li" as const : "p" as const, text: "" }]) }
+        : { v: 1, blocks: [{ t: "p", text: "" }] };
+      preview.current = doc;
+    }
     // A template alone is not an entry yet; it is saved with the first words, mood or photo.
     change({ template: id, doc }, idRef.current ? "now" : "soon");
   };
@@ -552,7 +558,7 @@ export function PixelsBlock({ block, ctx }: { block: Block<"pixels">; ctx: Journ
     <section className={styles.section}>
       <header className={styles.sectionHead}>
         <h2 className={styles.dayTitle}>{block.label}</h2>
-        <span className={styles.muted}>{ctx.copy(`${block.year} · ${block.days.length} days written`, `${block.year} 年 · 写了 ${block.days.length} 天`, `${block.year}年 · ${block.days.length}日分`)}</span>
+        <span className={styles.muted}>{ctx.copy(`${block.year} · ${block.days.length} ${block.days.length === 1 ? "day" : "days"} written`, `${block.year} 年 · 写了 ${block.days.length} 天`, `${block.year}年 · ${block.days.length}日分`)}</span>
         <span className={styles.toolGap} />
         <MonthNav ctx={ctx} at={`${block.year}-01-01`} step={(n) => `${year + n}-01-01`} unit="year" />
       </header>

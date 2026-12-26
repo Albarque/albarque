@@ -10,6 +10,7 @@
   },
   {
     "id": "saved-replies",
+    "coverage": ["Keep unfinished replies in memory while switching pages, separately for each owner and mailbox or shared defaults"],
     "status": "active",
     "route": "/settings/email/drafting",
     "availability": "all",
@@ -217,7 +218,7 @@
   },
   {
     "id": "project-lifecycle",
-    "coverage": ["Open a saved project without loading assistant chat"],
+    "coverage": ["Create a project without email", "Open a saved project without loading assistant chat"],
     "status": "active",
     "route": "/projects",
     "availability": "all",
@@ -268,6 +269,7 @@
   },
   {
     "id": "connector-picker",
+    "coverage": ["Choose Email or Calendar under Connectors and see the current connection status"],
     "status": "active",
     "route": "/settings/connectors",
     "availability": "all",
@@ -276,7 +278,7 @@
   },
   {
     "id": "relationship-directory",
-    "coverage": ["Browse saved people without assistant suggestions"],
+    "coverage": ["Browse saved people without assistant suggestions", "Add people and organizations by name and filter due follow-ups"],
     "status": "active",
     "route": "/relationships",
     "availability": "all",
@@ -303,6 +305,7 @@
   },
   {
     "id": "knowledge-library",
+    "coverage": ["Filter personal and daily notes by creator"],
     "status": "active",
     "route": "/knowledge",
     "availability": "all",
@@ -321,7 +324,7 @@
   },
   {
     "id": "knowledge-notes",
-    "coverage": ["Edit saved notes without assistant actions"],
+    "coverage": ["Edit saved notes without assistant actions", "Keep in-memory drafts across workspace navigation"],
     "status": "active",
     "route": "/knowledge",
     "availability": "all",
@@ -351,6 +354,7 @@
   },
   {
     "id": "profile",
+    "coverage": ["Edit the workspace display name"],
     "status": "active",
     "route": "/settings/account",
     "availability": "all",
@@ -416,6 +420,7 @@
   },
   {
     "id": "hosted-plan",
+    "coverage": ["Show subscription details for hosted users and redirect local installs to Profile"],
     "status": "active",
     "route": "/settings/plan",
     "availability": "hosted",
@@ -456,7 +461,7 @@
     "route": "/extensions",
     "availability": "all",
     "source": "src/lib/extensions/bundled/expenses.ts",
-    "test": "tests/desktop/manual.mjs"
+    "test": "src/lib/server/extensions/view-dates.test.ts"
   },
   {
     "id": "workout",
@@ -474,7 +479,7 @@
     "route": "/extensions",
     "availability": "all",
     "source": "src/lib/extensions/bundled/nutrition.ts",
-    "test": "tests/desktop/manual.mjs"
+    "test": "src/lib/server/extensions/view-dates.test.ts"
   },
   {
     "id": "diary",
@@ -638,7 +643,7 @@
     "route": "/extensions",
     "availability": "all",
     "source": "src/components/extensions/journal/Journal.tsx",
-    "test": "tests/desktop/manual.mjs"
+    "test": "src/components/extensions/journal/Journal.test.tsx"
   },
   {
     "id": "desktop-channel",
@@ -687,7 +692,7 @@
     "route": "/extensions",
     "availability": "all",
     "source": "src/components/extensions/journal/Book.tsx",
-    "test": "tests/desktop/manual.mjs"
+    "test": "src/components/extensions/journal/Journal.test.tsx"
   },
   {
     "id": "notification-rule-proposals",

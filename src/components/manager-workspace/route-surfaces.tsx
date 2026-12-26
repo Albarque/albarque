@@ -243,6 +243,7 @@ export function RelationshipsRouteSurface() {
             }
             relationshipQuery={query}
             relationshipFollowUpOnly={followUpOnly}
+            onClearFollowUp={() => setFollowUpOnly(false)}
             relationshipTags={relationshipTags.tags}
             relationshipTagSuggestions={relationshipTags.suggestions}
             relationshipSelectedTagId={selectedTagId}
@@ -318,6 +319,7 @@ export function ObjectRouteSurface({
   embedded = false,
   relationshipQuery,
   relationshipFollowUpOnly = false,
+  onClearFollowUp,
   relationshipTags = [],
   relationshipTagSuggestions = [],
   relationshipSelectedTagId = "",
@@ -332,6 +334,7 @@ export function ObjectRouteSurface({
   embedded?: boolean;
   relationshipQuery?: string;
   relationshipFollowUpOnly?: boolean;
+  onClearFollowUp?: () => void;
   relationshipTags?: RelationshipTag[];
   relationshipTagSuggestions?: RelationshipTagSuggestion[];
   relationshipSelectedTagId?: string;
@@ -396,8 +399,15 @@ export function ObjectRouteSurface({
         }}
         key={manager.editingContactId ? "editing" : "list"}
         rows={[]}
-        customList={
-          <RelationshipsObjectList
+        customList={relationshipFollowUpOnly && !peopleCounts ? (
+          <EmptyState
+            title={t("relationships.directory.noneDue")}
+            description={t("relationships.directory.noneDueHelp")}
+            actions={onClearFollowUp && <button type="button" className="om-button om-button-secondary" onClick={onClearFollowUp}>
+              {t("relationships.directory.clearDue")}
+            </button>}
+          />
+        ) : <RelationshipsObjectList
             contacts={filteredContacts}
             allContacts={manager.workspace.contacts}
             query={relationshipQuery}
@@ -434,6 +444,7 @@ export function ObjectRouteSurface({
           <ObjectForm onSubmit={manager.createContact}>
             <ObjectField
               label={t("relationships.form.name")}
+              required
               value={manager.contactForm.label}
               onChange={(value) =>
                 manager.setContactForm((current) => ({
@@ -718,12 +729,14 @@ function ObjectField({
   value,
   type = "text",
   maxLength,
+  required,
 }: {
   label: string;
   onChange: (value: string) => void;
   value: string;
   type?: "text" | "email" | "tel";
   maxLength?: number;
+  required?: boolean;
 }) {
   return (
     <label className="om-field">
@@ -731,6 +744,8 @@ function ObjectField({
       <input
         className="om-input"
         type={type}
+        required={required}
+        pattern={required ? ".*\\S.*" : undefined}
         value={value}
         maxLength={maxLength}
         onChange={(event) => onChange(event.target.value)}

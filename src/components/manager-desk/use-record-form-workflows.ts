@@ -36,7 +36,7 @@ export function useContactWorkflow(core: WorkspaceCore) {
       };
 
       await core.persistWorkspaceMutation(saveContactCommand(contact, editingContactId));
-      setContactForm(emptyContactForm);
+      setContactForm(current => current === contactForm ? { ...emptyContactForm, entityType: contact.entityType } : current);
       setEditingContactId(undefined);
     } catch (error) {
       core.setAgentStatus(error instanceof Error ? error.message : String(error));

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdmin } from "@/lib/server/supabase-admin";
 import { needsConversion, transactionCurrency, categoryColor, currencyDigits } from "@/lib/extensions/ledger";
-import { accessKey, canAsk, NUTRITION } from "@/lib/extensions/access";
+import { accessKey, canAsk, NUTRITION, WORKOUT } from "@/lib/extensions/access";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
 import { permissionsGranted, type Aggregate, type Binding, type DateRange, type ExtensionManifest, type ExtensionTool, type JournalFields, type RecordFilter, type ViewBlock } from "@/lib/extensions/manifest";
 import { lookBack, mediaIds, richTextPlain } from "@/lib/extensions/journal";
@@ -107,7 +107,8 @@ function lister(context: ExtensionContext): Lister {
     if (!cache.has(key)) {
       const base = excludeToday ? addDays(context.today, -1) : context.today;
       const from = rangeStart(range, base, context.period);
-      const to = rangeEnd(range, base, context.period) ?? (excludeToday ? base : undefined);
+      // Only an unrestricted list (for example, planned sessions) can extend into the future.
+      const to = rangeEnd(range, base, context.period) ?? (range === "all" && !excludeToday ? undefined : base);
       cache.set(key, context.records.list(collection, { from, to, where: pushed }).then(rows => homeRows(context, collection, rows)));
     }
     return cache.get(key)!;
@@ -802,11 +803,27 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
     const home = await unitOf("=settings.currency");
     if (home) {
       const range = view.id === "month" ? "month" : "period";
-      const raw = await context.records.list("expenses", { from: rangeStart(range, context.today, context.period), to: rangeEnd(range, context.today, context.period) });
+      const raw = await context.records.list("expenses", { from: rangeStart(range, context.today, context.period), to: rangeEnd(range, context.today, context.period) ?? context.today });
       const pending = raw.filter(r => needsConversion(r.data, home)).map(({ id, data }) => ({ id, data, date: String(data.date),
         merchant: String(data.merchant), currency: transactionCurrency(data), amount: Number(data.amount) }));
       if (pending.length) blocks.unshift({ type: "conversion", home, rows: pending });
     }
+  }
+  // Keep future-dated entries accessible for correction without counting them as history.
+  const workout = context.manifest.id === WORKOUT && view.id === "sessions";
+  if ((money && view.id === "month") || workout) {
+    const collection = workout ? "sessions" : "expenses";
+    const where = workout ? [{ field: "status", is: ["completed", "cancelled"] }] : undefined;
+    const future = filtered(await context.records.list(collection, {
+      from: addDays(context.today, 1), oldestFirst: true, where, limit: 50,
+    }), where);
+    if (future.length) blocks.push({
+      type: "list", collection,
+      label: text({ en: "Future entries", "zh-CN": "未来记录", ja: "今後の記録" }),
+      columns: workout ? ["date", "activity", "minutes", "intensity", "status"] : ["date", "merchant", "kind", "currency", "amount"],
+      edit: workout ? ["status"] : ["kind"],
+      rows: future.map(({ id, data }) => ({ id, data })),
+    });
   }
   const setup = context.manifest.setup;
   if (setup) {

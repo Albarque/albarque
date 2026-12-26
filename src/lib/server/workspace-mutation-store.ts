@@ -755,6 +755,7 @@ export async function openDailyNote(userId: string, date: string, db: SupabaseLi
   }
   return { appliedRefs: [], created: !!inserted, note: {
     id, title: row.title, folderPath: row.folder_path, bodyMd: row.body_md, noteType: "user",
+    createdBy: row.created_by, createdAt: row.created_at,
     frontmatter: row.frontmatter_json, trustState: row.trust_state, tags: row.tags, sourceRefs: [], updatedAt: row.updated_at,
   } };
 }

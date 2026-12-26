@@ -19,6 +19,7 @@ import { useSetupGuideVisibility } from "@/components/use-setup-guide-visibility
 import { isWorkspaceBootstrapReady } from "@/lib/bootstrap-status";
 import type { BootstrapAnswers, ChatMessage, EmailProvider, OnboardingTodoItem, Workspace } from "@/lib/types";
 import { DraftProgressProvider } from "./DraftProgress";
+import { NoteDraftProvider } from "./NoteDrafts";
 import { AssistantIdentityProvider } from "../primitives/assistant-identity";
 import { WorkspaceEmailSendProvider } from "./WorkspaceEmailSendProvider";
 import { clearClientResourceCacheForUser } from "@/lib/client-resource-cache";
@@ -434,7 +435,9 @@ export function ManagerWorkspaceProvider({
             updateWorkspaceState(current => applyChatWorkspaceChanges(current, changes));
             // Fetch originals through the normal scoped loader. Receipts contain IDs only.
             if (changes.noteIds?.length) void workflows.ensureWorkspaceContent(true).catch(() => undefined);
-          }}><DraftProgressProvider userId={userId}>{children}</DraftProgressProvider></ManagerChatRunsProvider>
+          }}>
+            <DraftProgressProvider userId={userId}><NoteDraftProvider>{children}</NoteDraftProvider></DraftProgressProvider>
+          </ManagerChatRunsProvider>
         </WorkspaceEmailSendProvider>
       )}
       {emailWizardMounted && <EmailSetupWizard

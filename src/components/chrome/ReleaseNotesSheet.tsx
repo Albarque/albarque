@@ -34,6 +34,7 @@ export function ReleaseNotesSheet({ open, onClose, notes, newVersion }: ReleaseN
       ) : (
         <ol className="om-release-list">
           {notes.map(note => {
+            const releaseUrl = note.date && !note.upcoming ? releaseNoteUrl(note.version) : null;
             const groups = RELEASE_NOTE_KINDS
               .map(kind => ({ kind, lines: note.highlights.filter(item => item.kind === kind) }))
               .filter(group => group.lines.length > 0);
@@ -60,8 +61,8 @@ export function ReleaseNotesSheet({ open, onClose, notes, newVersion }: ReleaseN
                     </ul>
                   </section>
                 ))}
-                {note.date && !note.upcoming ? (
-                  <a className="om-release-link" href={releaseNoteUrl(note.version)} rel="noopener noreferrer" target="_blank">
+                {releaseUrl ? (
+                  <a className="om-release-link" href={releaseUrl} rel="noopener noreferrer" target="_blank">
                     {t("githubLink")}
                   </a>
                 ) : null}

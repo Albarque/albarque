@@ -127,7 +127,7 @@ export function MailingListsPage() {
    <div className={styles.coverage} aria-live="polite">
      <p>{c.coverage}</p>
      {scans.map(scan=><p key={scan.account_id}>{data?.accounts.find(a=>a.id===scan.account_id)?.email}: {scan.status==="complete"?c.scanComplete:scan.status==="failed"?c.scanFailed:c.scanning} · {scan.inspected} {c.inspected}</p>)}
-     {accounts.filter(a=>a.status!=="connected" || a.enabled===false).map(a=><p key={a.id}>{a.email}: {c.reconnect} <Link href={{pathname:"/settings/account"}}>{c.settings}</Link></p>)}
+     {accounts.filter(a=>a.status!=="connected" || a.enabled===false).map(a=><p key={a.id}>{a.email}: {c.reconnect} <Link href={{pathname:"/settings/email"}}>{c.settings}</Link></p>)}
      {accounts.filter(a=>!a.scanSupported).map(a=><p key={a.id}>{a.email}: {c.unavailableScan}</p>)}
    </div>
    {notice?<p role="status" className={styles.notice}>{notice}</p>:null}
@@ -138,7 +138,7 @@ export function MailingListsPage() {
      {selected.length?<><span>{selected.length} {c.selected}</span><button type="button" ref={bulkButton} className="om-button om-button-secondary" disabled={busy} onClick={()=>setReview(true)}>{c.bulk}</button></>:null}
      {eligible.length>10?<span className={styles.limit}>{c.limit}</span>:null}
    </div>
-   {!rows.length?<div className={styles.empty}><h2>{c.empty}</h2><p>{data.accounts.length?c.emptyHelp:c.noAccounts}</p>{!data.accounts.length?<Link href={{pathname:"/settings/account"}}>{c.settings}</Link>:null}</div>:<div className={styles.list} aria-busy={busy}>
+   {!rows.length?<div className={styles.empty}><h2>{c.empty}</h2><p>{data.accounts.length?c.emptyHelp:c.noAccounts}</p>{!data.accounts.length?<Link href={{pathname:"/settings/email"}}>{c.settings}</Link>:null}</div>:<div className={styles.list} aria-busy={busy}>
      <div className={styles.tableHead} aria-hidden="true"><span/><span>{c.sender}</span><span>{c.account}</span><span>{c.activity}</span><span>{c.status}</span><span>{c.action}</span></div>
      {rows.map(row=>{
        const canConfirm=row.status!=="confirmed" && row.attempt?.canConfirm;

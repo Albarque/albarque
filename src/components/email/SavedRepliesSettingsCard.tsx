@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import { invalidateClientResource, readClientResource, writeClientResource } from "@/lib/client-resource-cache";
 import { ArrowDown, ArrowUp, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSavedReplies } from "./saved-replies";
@@ -11,11 +12,23 @@ type Status = { tone: "status" | "alert"; text: string } | null;
  * Settings → Email → Drafting: the saved replies for the chosen scope (Shared, or one mailbox),
  * added, edited, reordered and deleted here. Composers offer shared replies plus their mailbox's own.
  */
-export function SavedRepliesSettingsCard({ userId, accountId, accountEmail }: { userId: string; accountId: string | null; accountEmail?: string }) {
+type CardProps = { userId: string; accountId: string | null; accountEmail?: string };
+export function SavedRepliesSettingsCard(props: CardProps) {
+  return <ScopedSavedReplies key={JSON.stringify([props.userId, props.accountId])} {...props} />;
+}
+
+function ScopedSavedReplies({ userId, accountId, accountEmail }: CardProps) {
   const t = useTranslations("savedReplies.settings");
   const locale = useLocale();
   const saved = useSavedReplies(userId);
-  const [editing, setEditing] = useState<Editing | null>(null);
+  // Keep unfinished text in the owner's in-memory cache only, separate from saved templates.
+  const draftKey = "saved-reply-draft:" + (accountId ?? "shared");
+  const [editing, showEditor] = useState(() => readClientResource<Editing>(userId, draftKey) ?? null);
+  function setEditing(next: Editing | null) {
+    if (next) writeClientResource(userId, draftKey, next);
+    else invalidateClientResource(userId, draftKey);
+    showEditor(next);
+  }
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -32,15 +45,18 @@ export function SavedRepliesSettingsCard({ userId, accountId, accountEmail }: { 
     if (!editing) return;
     const input: SavedReplyInput = { name: editing.name.trim(), body: editing.body, accountId, language: editing.language || null };
     if (!input.name || !input.body.trim()) { setStatus({ tone: "alert", text: t("required") }); return; }
+    const existing = editing.id ? scoped.find(reply => reply.id === editing.id) : undefined;
+    if (editing.id && !existing) { setStatus({ tone: "alert", text: t("saveError") }); return; }
     setBusy(true);
     setStatus(null);
-    const existing = editing.id ? scoped.find(reply => reply.id === editing.id) : undefined;
     const result = existing
       ? await saved.update(existing.id, { ...input, position: existing.position })
       : await saved.create({ ...input, position: scoped.length ? Math.min(1000, Math.max(...scoped.map(reply => reply.position)) + 1) : 0 });
     setBusy(false);
     if (result.ok) {
-      setEditing(null);
+      // A remounted editor may already contain a newer draft when a slow save completes.
+      if (readClientResource(userId, draftKey) === editing) invalidateClientResource(userId, draftKey);
+      showEditor(null);
       setStatus({ tone: "status", text: t("saved", { name: input.name }) });
     } else setStatus({ tone: "alert", text: failure(result) });
   }
@@ -106,11 +122,11 @@ export function SavedRepliesSettingsCard({ userId, accountId, accountEmail }: { 
                 <div className="om-actions-row">
                   <button type="button" className="om-icon-button" aria-label={t("moveUp", { name: reply.name })} disabled={busy || index === 0} onClick={() => void move(index, -1)}><ArrowUp size={14} aria-hidden="true" /></button>
                   <button type="button" className="om-icon-button" aria-label={t("moveDown", { name: reply.name })} disabled={busy || index === scoped.length - 1} onClick={() => void move(index, 1)}><ArrowDown size={14} aria-hidden="true" /></button>
-                  <button type="button" className="om-button om-button-secondary" aria-label={t("editNamed", { name: reply.name })} disabled={busy}
+                  <button type="button" className="om-button om-button-secondary" aria-label={t("editNamed", { name: reply.name })} disabled={busy || Boolean(editing)}
                     onClick={() => { setStatus(null); setEditing({ id: reply.id, name: reply.name, body: reply.body, language: reply.language ?? "" }); }}>
                     <Pencil size={14} aria-hidden="true" />{t("edit")}
                   </button>
-                  <button type="button" className="om-button om-button-quiet" aria-label={t("deleteNamed", { name: reply.name })} disabled={busy} onClick={() => setConfirmDelete(reply.id)}>
+                  <button type="button" className="om-button om-button-quiet" aria-label={t("deleteNamed", { name: reply.name })} disabled={busy || Boolean(editing)} onClick={() => setConfirmDelete(reply.id)}>
                     <Trash2 size={14} aria-hidden="true" />{t("delete")}
                   </button>
                 </div>
@@ -144,7 +160,7 @@ export function SavedRepliesSettingsCard({ userId, accountId, accountEmail }: { 
             </select>
           </label>
           <div className="om-actions-row">
-            <button type="submit" className="om-button om-button-primary" disabled={busy}><Save size={14} aria-hidden="true" />{t("save")}</button>
+            <button type="submit" className="om-button om-button-primary" disabled={busy || !saved.loaded}><Save size={14} aria-hidden="true" />{t("save")}</button>
             <button type="button" className="om-button om-button-quiet" disabled={busy} onClick={() => setEditing(null)}>{t("cancel")}</button>
           </div>
         </form>
