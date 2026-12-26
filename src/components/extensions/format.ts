@@ -13,7 +13,9 @@ export function formatValue(field: ExtensionField, value: RecordData[string], lo
   if (field.type === "media") { const n = mediaIds(value).length; return n ? `📷 ${n}` : ""; }
   if (typeof value === "number") return `${formatNumber(value, locale)}${field.unit ? ` ${field.unit}` : ""}`;
   if (field.type === "date" && typeof value === "string") {
-    return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+    const date = new Date(`${value}T00:00:00Z`);
+    const year = date.getUTCFullYear() === new Date().getFullYear() ? undefined : "numeric";
+    return new Intl.DateTimeFormat(locale, { year, month: "short", day: "numeric", timeZone: "UTC" }).format(date);
   }
   if (typeof value === "boolean") return value ? "✓" : "";
   return String(value);

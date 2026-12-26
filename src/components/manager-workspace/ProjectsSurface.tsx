@@ -313,8 +313,9 @@ function ProjectSetup({ seed, existing, onSaved, onCancel }: { seed: string | nu
     }
   }
 
-  async function save() {
-    if (!searchIsCurrent || !checked.length || !title.trim()) return;
+  async function save(withoutMail = false) {
+    if (busy || !title.trim()) return;
+    if (withoutMail ? existing || !description.trim() : !searchIsCurrent || !checked.length) return;
     const id = existing?.id ?? submissionId ?? crypto.randomUUID();
     setSubmissionId(id);
     setBusy("save");
@@ -324,7 +325,9 @@ function ProjectSetup({ seed, existing, onSaved, onCancel }: { seed: string | nu
         await projectsApi.saveCorrespondence(id, { expectedUpdatedAt: existing.updatedAt, ids: checked, locale });
         onSaved?.();
       } else {
-        const result = await projectsApi.create<{ id: string }>({ id, title, description, ids: checked, locale });
+        const result = await projectsApi.create<{ id: string }>({
+          id, title, description, locale, ...(withoutMail ? { manual: true, ids: [] } : { ids: checked })
+        });
         openProject(result.id);
       }
     } catch (failure) {
@@ -338,11 +341,13 @@ function ProjectSetup({ seed, existing, onSaved, onCancel }: { seed: string | nu
     <button className={styles.back} disabled={Boolean(busy)} onClick={() => onCancel ? onCancel() : navigateClient("/projects")}><ArrowLeft size={16} />{t(existing ? "backToProject" : "back")}</button>
     <div className={styles.manager}>
       <span className={styles.bot}><AlbatrossIcon size={21} /></span>
-      <div><h2>{existing ? t("addTitle", { title: existing.title }) : t("setupTitle")}</h2><p>{t("managerPrompt")}</p></div>
+      <div><h2>{existing ? t("addTitle", { title: existing.title }) : t("setupTitle")}</h2><p>{t(existing ? "managerPrompt" : "setupPrompt")}</p></div>
     </div>
     <form className={styles.form} onSubmit={event => {
       event.preventDefault();
-      if (!busy && canSearch) void searchMail({ query: description.trim(), since, seeds }, 0, "search");
+      if (busy || !canSearch) return;
+      if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "manual") void save(true);
+      else void searchMail({ query: description.trim(), since, seeds }, 0, "search");
     }}>
       {!existing && <label>{t("projectName")}<input required maxLength={120} value={title} disabled={Boolean(busy)} onChange={event => setTitle(event.target.value)} placeholder={t("nameExample")} /></label>}
       <label>{t("description")}<textarea required={!existing?.linkedEmails.length} maxLength={1600} value={description} disabled={Boolean(busy)} onChange={event => setDescription(event.target.value)} placeholder={t("descriptionExample")} rows={3} /></label>
@@ -376,9 +381,15 @@ function ProjectSetup({ seed, existing, onSaved, onCancel }: { seed: string | nu
           </label>)}
         </div>
       </details>
-      <button className="om-button om-button-primary" disabled={Boolean(busy) || !canSearch || !title.trim()}>
-        <Search size={16} />{busy === "search" ? t("searching") : t("findMatches")}
-      </button>
+      <div className={styles.setupActions}>
+        {!existing && !seeds.length && !checked.length && <button type="submit" value="manual" className="om-button om-button-primary"
+          disabled={Boolean(busy) || !canSearch || !title.trim()}>
+          {busy === "save" ? t("saving") : t("createWithoutMail")}
+        </button>}
+        <button type="submit" className="om-button" disabled={Boolean(busy) || !canSearch || !title.trim()}>
+          <Search size={16} />{busy === "search" ? t("searching") : t("findMatches")}
+        </button>
+      </div>
     </form>
     {search && <section className={styles.review} aria-label={t("reviewTitle")}>
       <h2>{t("reviewTitle")}</h2>

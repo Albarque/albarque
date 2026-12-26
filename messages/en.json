@@ -431,7 +431,7 @@
         "updates": "Activity history",
         "account": "Profile",
         "manager": "Alba",
-        "email": "Mail accounts",
+        "email": "Connectors",
         "emailDrafting": "Drafting",
         "emailCategories": "Categories & Rules",
         "plan": "Plan & subscription",
@@ -547,11 +547,11 @@
     },
     "account": {
       "title": "Account",
-      "description": "Your sign-in email and display name. The display name is how Alba will refer to you in chat.",
+      "description": "Your sign-in email and the display name on your profile.",
       "emailLabel": "Email",
       "notAvailable": "not available",
       "displayNameLabel": "Display name",
-      "displayNamePlaceholder": "How should Alba refer to you?",
+      "displayNamePlaceholder": "Your display name",
       "savedToast": "Account settings saved.",
       "loadFailed": "Could not load account settings.",
       "saveFailed": "Could not save account settings.",
@@ -608,7 +608,7 @@
       "privacyPolicyLink": "View Privacy Policy",
       "contactSupportLink": "Contact support",
       "localTitle": "Profile",
-      "localDescription": "How Alba addresses you. Albarque has no account: it runs on this computer for you alone.",
+      "localDescription": "This name identifies your profile on this computer. Albarque runs locally without a sign-in.",
       "localPrivacyTitle": "Privacy",
       "localPrivacyDescription": "Your mail, notes and settings stay on this computer. Albarque sends mail only to your mail provider, and text for AI work only to the AI provider you chose in AI providers. Nothing goes to Albarque."
     },
@@ -1170,6 +1170,9 @@
         "noMatches": "No matching contacts",
         "ordering": "Ordered by follow-up date, then recent activity",
         "openCalendar": "Open Calendar",
+        "noneDue": "No follow-ups due",
+        "noneDueHelp": "There are no follow-ups due in this list.",
+        "clearDue": "Clear follow-up filter",
         "emptyPeopleTitle": "No relationships yet",
         "emptyPeopleDescription": "Add important people with their organization, contact details, and private context.",
         "emptyOrganizationsTitle": "No organizations yet",
@@ -3492,7 +3495,7 @@
       },
       "project-lifecycle": {
         "title": "Manage a project",
-        "body": "Open the projects list to create a project or select an existing one. Use the project menu for lifecycle actions and check the project name before confirming a change."
+        "body": "In Projects, choose New project, enter a name and description, then select Create without email. To link mail instead, find matches and review your selection before saving. Use the project menu to change its status."
       },
       "calendar-events": {
         "title": "Manage calendar events",
@@ -3504,11 +3507,11 @@
       },
       "connector-picker": {
         "title": "Choose a mail or calendar connection",
-        "body": "Choose Mail to manage mailbox accounts or Calendar to configure calendar access. Check the connection status in the corresponding panel."
+        "body": "Choose Email to manage mailboxes or Calendar to manage calendar access. Each panel shows its connection status."
       },
       "relationship-directory": {
         "title": "Manage people and organizations",
-        "body": "Open Relationships to create and edit contact records."
+        "body": "Open Relationships to create and edit contact records. Choose Add person or Add organization and enter a name. Use Follow-up due to see reminders that are due. Clear the filter to return to the full list."
       },
       "relationship-map": {
         "title": "Explore relationship links",
@@ -3516,11 +3519,11 @@
       },
       "knowledge-library": {
         "title": "Organize and archive saved work",
-        "body": "In Knowledge → Library, search titles, folders and note text or filter by creator. Last 30 days includes new and edited items. Pin an item or use Organize to add it to multiple collections and set a relevant date. Archive hides it from active lists. Choose Undo or open Archive and select Restore. Deleted notes stay separate. Library also lists saved creations. Archive a creation without changing its sources."
+        "body": "In Knowledge → Library, search titles, folders and note text or filter by creator. Last 30 days includes new and edited items. Pin an item or use Organize to add it to multiple collections and set a relevant date. Archive hides it from active lists. Choose Undo or open Archive and select Restore. Deleted notes stay separate. Library also lists saved creations. Archive a creation without changing its sources. Created by me includes notes you write and daily notes."
       },
       "knowledge-notes": {
         "title": "Write and edit a note",
-        "body": "Open Knowledge and choose Notes. Create a note, edit its contents and save it locally."
+        "body": "Open Knowledge and choose Notes. Create a note, edit its contents and save it locally. Unsaved edits stay available while you switch pages in this workspace. Save before reloading, signing out or closing the app."
       },
       "knowledge-files": {
         "title": "Find a workspace file",
@@ -3532,7 +3535,7 @@
       },
       "profile": {
         "title": "Edit your display name",
-        "body": "Open Profile, edit the display name and save the change. The account panel shows which identity is active."
+        "body": "In Profile, edit your display name and save the change."
       },
       "appearance": {
         "title": "Change the workspace appearance",
@@ -3560,11 +3563,11 @@
       },
       "expense-book": {
         "title": "Record expenses and recurring bills",
-        "body": "Choose your currency and optional monthly budget during installation. Pick spending, income or transfer before entering the amount. Use separate income sources and spending categories. Edit names and colors in the category list. In Report, switch groups and expand a row to see entries. Refunds reduce spending. Confirm foreign amounts in your own currency before they count. Recurring bills show repeated payments."
+        "body": "Choose your currency and optional monthly budget during installation. Pick spending, income or transfer before entering the amount. Use separate income sources and spending categories. Edit names and colors in the category list. In Report, switch groups and expand a row to see entries. Refunds reduce spending. Confirm foreign amounts in your own currency before they count. Future entries stay separate until their date. Recurring bills show repeated payments."
       },
       "nutrition-log": {
         "title": "Keep a nutrition log",
-        "body": "Log meals, water and exercise without a profile, or set up daily targets during installation. Check serving sizes and whether nutrition values came from a label or an estimate. Enter local meal time if known. Review the activity level, weigh-in and days logged behind your target. Logged exercise minutes include all intensities."
+        "body": "Log meals, water and exercise without a profile, or set up daily targets during installation. Check serving sizes and whether nutrition values came from a label or an estimate. Enter local meal time if known. Review the activity level, weigh-in and days logged behind your target. The exercise total counts all intensities logged in Nutrition. When Workout is connected, review both logs under Training and nutrition."
       },
       "feedback-local": {
         "title": "Contact support or report an issue",
@@ -3596,7 +3599,7 @@
       },
       "diary-media": {
         "title": "Add media to a diary entry",
-        "body": "In Diary, open an entry and choose photos, drawing or voice. Review any microphone or external photo permissions before adding the media. Removing a photo from a recap keeps the photo in any other entry that uses it."
+        "body": "In Diary, preview a page template, then write, choose a mood or add a photo or drawing to save the entry. Switching templates keeps your writing. You can also use voice input. Review any microphone or external photo permissions before adding the media. Removing a photo from a recap keeps the photo in any other entry that uses it."
       },
       "inbox-shortcuts": {
         "title": "Look up Inbox shortcuts",
@@ -3612,11 +3615,11 @@
       },
       "mail-accounts": {
         "title": "Connect a mailbox",
-        "body": "In Settings → Mail accounts, choose Add account and follow the prompts. Select Sync now beside an account to check for new mail. Expand the account. Under Mailbox, open Import older mail, choose an earlier start date and select Start import. Under Sending, choose the primary account or edit Name on sent mail and select Save name. Review imported mail in Inbox."
+        "body": "In Settings → Connectors → Email, choose Add account and follow the prompts. Select Sync now beside an account to check for new mail. Expand the account. Under Mailbox, open Import older mail, choose an earlier start date and select Start import. Under Sending, choose the primary account or edit Name on sent mail and select Save name. Review imported mail in Inbox."
       },
       "saved-replies": {
         "title": "Create a saved reply",
-        "body": "In Saved replies, add a reply and give it a name you can recognize while composing. Enter the reply text, choose its language and save it."
+        "body": "In Saved replies, add a reply and give it a name you can recognize while composing. Enter the reply text, choose its language and save it. When switching pages, an unfinished reply stays in memory for up to 30 minutes after the last edit. Return to the same mailbox or shared defaults to resume. Save before reloading or closing Albarque."
       },
       "desktop-data": {
         "title": "Find your desktop data folder",
@@ -3629,7 +3632,7 @@
     }
   },
   "contextHelp": {
-    "account": "The display name is how Alba can address you.",
+    "account": "This name identifies your workspace profile.",
     "affiliations": "An affiliation links this person to an organization. A person can have several affiliations.",
     "plan": "The AI-first allowance counts semantic evaluations. One evaluation can check several rules together.",
     "runtime": "AI assistance and starting background tasks have separate availability checks. Recheck refreshes the current status.",
@@ -4661,7 +4664,7 @@
     "retry": "Try again",
     "loading": "Loading projects…",
     "emptyTitle": "Keep a piece of work together",
-    "emptyBody": "Create a project and link emails to it.",
+    "emptyBody": "Create a project with or without email. You can link messages later.",
     "back": "All projects",
     "setupTitle": "Set up with Alba",
     "managerPrompt": "Tell me what the work is about, who’s involved, and what I should look for. You can add email examples or mention an alternate address.",
@@ -4692,6 +4695,8 @@
     "noMatches": "No matching emails. Try a different subject, phrase, address, or example.",
     "noSubject": "No subject",
     "searching": "Finding emails…",
+    "createWithoutMail": "Create without email",
+    "setupPrompt": "Describe your project. You can create it now or review matching emails first.",
     "findMatches": "Find email matches",
     "reviewTitle": "Review email matches",
     "reviewHelp": "Check the emails that belong to this project. Open any email to verify its context.",

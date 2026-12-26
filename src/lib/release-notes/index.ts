@@ -67,7 +67,10 @@ export function localizeReleaseText(text: LocalizedText, locale: string): string
   return (locale === "zh-CN" || locale === "ja" ? text[locale] : null) || text.en;
 }
 export function releaseNoteUrl(version: string) {
-  return `https://github.com/SYU8384/albarque/releases/tag/v${version}`;
+  // The public release feed starts at 0.2.0. Earlier notes shipped in-app only.
+  const parsed = parseVersion(version);
+  if (!parsed || parsed.pre || compareCore(parsed.core, [0, 2, 0]) < 0) return null;
+  return `https://github.com/Albarque/albarque/releases/tag/${parsed.core.join(".")}`;
 }
 /** The version this build was made as (next.config.mjs reads package.json). */
 export const INSTALLED_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "";

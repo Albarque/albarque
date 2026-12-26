@@ -76,6 +76,9 @@ describe("settling a manual change", () => {
     const again = await applyWorkspaceMutationAction({ action: "open_daily_note", date: "2026-12-21" });
     expect(first).toMatchObject({ created: true, note: { id: "b5b7ab7f-b80d-80a7-add3-3f41326431c5", title: "2026-12-21" } });
     expect(again).toMatchObject({ created: false, note: { id: "b5b7ab7f-b80d-80a7-add3-3f41326431c5" } });
+    for (const opened of [first, again]) {
+      expect(opened.note).toMatchObject({ createdBy: "user", createdAt: expect.any(String) });
+    }
   });
 });
 

@@ -115,6 +115,20 @@ export async function saveCorrespondenceProject(userId: string, input: ProjectSa
   if (input.expectedUpdatedAt && existing.data?.updated_at !== input.expectedUpdatedAt) {
     throw new ProjectInputError("The project changed. Reopen it and review the emails again.", 409);
   }
+  if (!input.ids.length) {
+    if (input.expectedUpdatedAt || !input.title || !input.description) throw new ProjectInputError("Missing project details.");
+    // A manual project has no correspondence. Never overwrite an existing project on an ID collision.
+    input.signal?.throwIfAborted();
+    const saved = await db.from("workspace_plans").upsert({
+      id: input.id, user_id: userId, title: input.title, summary: input.description,
+      kind: "other", status: "active", outcome: input.title
+    }, { onConflict: "id", ignoreDuplicates: true }).select("id").maybeSingle();
+    if (saved.error) throw new Error("Project could not be saved.");
+    if (saved.data) return { id: input.id };
+    const winner = await db.from("workspace_plans").select("title,summary,correspondence").eq("user_id", userId).eq("id", input.id).maybeSingle();
+    if (winner.error || !winner.data) throw new Error("Project could not be saved.");
+    return confirmProjectRetry(winner.data, input);
+  }
   const title = existing.data?.title ?? input.title;
   const description = existing.data?.summary ?? input.description;
   const previous = existing.data?.correspondence as Snapshot | null | undefined;

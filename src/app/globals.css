@@ -239,9 +239,8 @@ html[data-desktop-title-bar]:not([data-desktop-fullscreen]) .desktop-title-bar {
   display: block;
   height: var(--desktop-title-bar-height);
   overflow: hidden;
-  background: Canvas;
-  color: CanvasText;
-  color-scheme: light dark;
+  background: var(--panel);
+  color: var(--ink);
   user-select: none;
 }
 
@@ -288,8 +287,8 @@ html[data-desktop-title-bar]:not([data-desktop-fullscreen]) .desktop-title-bar {
 
 .desktop-title-bar button:hover,
 .desktop-title-bar button:focus-visible {
-  background: ButtonFace;
-  color: ButtonText;
+  background: var(--panel-soft);
+  color: var(--ink);
 }
 
 .desktop-title-bar button:focus-visible {
@@ -15941,9 +15940,12 @@ html[data-density="compact"] .om-empty { padding: var(--space-5) var(--space-4);
 .om-ai-features-table td { padding: var(--space-3); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .om-ai-features-table thead th { color: var(--muted); font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
 .om-ai-features-table tbody th { width: 22%; font-weight: 600; }
+.om-ai-features-label { display: none; }
 .om-ai-features-privacy p { margin: var(--space-2) 0 0; }
 @media (max-width: 720px) {
   .om-ai-features-table thead { display: none; }
+  .om-ai-features-table tbody th { width: auto; }
+  .om-ai-features-label { display: block; color: var(--muted); font-weight: 600; margin-top: var(--space-1); }
   .om-ai-features-table tr { display: grid; gap: var(--space-1); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
   .om-ai-features-table th, .om-ai-features-table td { padding: 0; border: 0; width: auto; }
 }

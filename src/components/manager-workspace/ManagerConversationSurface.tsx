@@ -14,6 +14,7 @@ import { announceChange } from "@/lib/change-events";
 import { groupManagerChats } from "@/lib/manager-chat-history";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams as useNextSearchParams } from "next/navigation";
+import { ConfirmDialog } from "@/components/primitives/ConfirmDialog";
 import { useLocale, useTranslations } from "next-intl";
 import { Archive, MoreHorizontal, Pin, PinOff, PanelLeft, Plus, Trash2, X } from "lucide-react";
 import { ChatSurface } from "@/components/manager-desk/chat-surface";
@@ -161,6 +162,11 @@ function ManagerChatSurface({ active = true, notice }: { active?: boolean; notic
   const [identities] = useState(createSubmissionIdentities);
   const admissionInFlight=useRef(0);
 
+  const [renaming, setRenaming] = useState<ManagerConversation>();
+  const [renameTitle, setRenameTitle] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState("");
+  const common = useTranslations("common");
   const [menuId, setMenuId] = useState<string>();
   const [railOpen, setRailOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -429,10 +435,25 @@ function ManagerChatSurface({ active = true, notice }: { active?: boolean; notic
     setMenuId(undefined);
   }
 
-  async function renameConversation(conversation: ManagerConversation) {
-    const title = window.prompt(t("renamePrompt"), conversation.title)?.trim();
-    if (!title || title === conversation.title) return;
-    await patchConversation(conversation.id, { title });
+  function renameConversation(conversation: ManagerConversation) {
+    setRenaming(conversation);
+    setRenameTitle(conversation.title);
+    setRenameError("");
+    setMenuId(undefined);
+  }
+
+  async function saveRename() {
+    const title = renameTitle.trim();
+    if (!renaming || renameBusy || !title) return;
+    setRenameBusy(true);
+    try {
+      if (title !== renaming.title) await patchConversation(renaming.id, { title });
+      setRenaming(undefined);
+    } catch {
+      setRenameError(t("errorUpdateConversation"));
+    } finally {
+      setRenameBusy(false);
+    }
   }
 
   async function deleteConversation(conversation: ManagerConversation) {
@@ -496,7 +517,7 @@ function ManagerChatSurface({ active = true, notice }: { active?: boolean; notic
   useEffect(() => {
     const resumed = active && !wasUpdatesActive.current;
     wasUpdatesActive.current = active;
-    if (!active || pane.kind !== "chat" || pane.id !== updates?.conversationId || busy) return;
+    if (!active || pane.kind !== "chat" || !pane.id || pane.id !== updates?.conversationId || busy) return;
     let disposed = false;
     const refresh = () => {
       if (document.hidden) return;
@@ -691,6 +712,19 @@ function ManagerChatSurface({ active = true, notice }: { active?: boolean; notic
             onRotateChatSession={pane.kind === "chat" && !pane.id ? manager.rotateChatSession : undefined}
           />
       </main>
+      {active && renaming && (
+        <ConfirmDialog open title={t("renamePrompt")} onClose={() => { if (!renameBusy) setRenaming(undefined); }}
+          actions={<>
+            <button type="button" className="om-button" disabled={renameBusy} onClick={() => setRenaming(undefined)}>{common("cancel")}</button>
+            <button type="submit" form="rename-chat" className="om-button om-button-primary" disabled={renameBusy || !renameTitle.trim()}>{common("save")}</button>
+          </>}>
+          <form id="rename-chat" onSubmit={event => { event.preventDefault(); void saveRename(); }}>
+            <input aria-label={t("renamePrompt")} className="om-input" value={renameTitle} disabled={renameBusy}
+              onChange={event => setRenameTitle(event.target.value)} />
+            {renameError && <p role="alert">{renameError}</p>}
+          </form>
+        </ConfirmDialog>
+      )}
       {active && updateDetail && updates?.conversationId && (
         <TodayDetailWindow title={t("updates.title")} wide
           closeLabel={localizedCopy(interfaceLocale, "Close", "关闭", "閉じる")}

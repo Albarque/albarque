@@ -127,7 +127,7 @@
 .manager h2, .review h2 { margin: 0; font-size: 1.2rem; }
 .bot { display: grid; place-items: center; flex: 0 0 38px; height: 38px; background: var(--green-soft); border-radius: 8px; }
 .form { display: grid; gap: 14px; max-width: 640px; }
-.form > button { justify-self: start; }
+.setupActions { display: flex; flex-wrap: wrap; gap: 10px; }
 .form > label { display: grid; gap: 5px; font-weight: 600; }
 .form input:not([type="checkbox"]), .form textarea {
   width: 100%;
