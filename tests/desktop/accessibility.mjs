@@ -10,7 +10,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { expect } from "@playwright/test";
-import { appDir, openWorkspace, ROUTES, withApp } from "./harness.mjs";
+import { appDir, openWorkspace, ROUTES, waitForRoute, withApp } from "./harness.mjs";
 
 const require = createRequire(import.meta.url);
 const axeSource = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
@@ -31,8 +31,7 @@ await withApp("accessibility", async ({ page, origin, errors }) => {
     await page.setViewportSize(viewport);
     for (const route of ROUTES) {
       await page.goto(origin + "/" + route);
-      await expect(page.locator("main").first()).toBeVisible();
-      await page.waitForTimeout(1000);
+      await waitForRoute(page, route, expect);
       await page.addScriptTag({ content: axeSource });
       const violations = await page.evaluate(async () => {
         const result = await window.axe.run(document, { resultTypes: ["violations"], runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] } });
@@ -51,10 +50,7 @@ await withApp("accessibility", async ({ page, origin, errors }) => {
 /** The workspace can be opened and the app navigated with the keyboard alone. */
 async function keyboardChecks(page, origin) {
   await page.goto(origin + "/today");
-  await expect(page.locator("main").first()).toBeVisible();
-  // The navigation shell mounts before Today. Start the Tab sequence when
-  // there are controls beyond the theme switch and the initial load is done.
-  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await waitForRoute(page, "today", expect);
   const seen = new Set();
   for (let step = 0; step < 15; step++) {
     await page.keyboard.press("Tab");

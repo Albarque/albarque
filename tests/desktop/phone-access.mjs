@@ -11,7 +11,7 @@ import path from "node:path";
 import { expect } from "@playwright/test";
 import { chromium, devices } from "playwright";
 import { phoneAccessCommand } from "../../desktop/app-server.mjs";
-import { launchOptions, openWorkspace, withApp } from "./harness.mjs";
+import { launchOptions, openWorkspace, waitForRoute, withApp } from "./harness.mjs";
 
 const HOST = "my-pc.example.ts.net";
 
@@ -65,10 +65,9 @@ await withApp("phone-access", async ({ page, origin, errors, resultsDir }) => {
 
     for (const route of ["today", "inbox", "calendar", "projects", "relationships", "knowledge", "settings/app", "settings/phone"]) {
       await phone.goto(`https://${HOST}/${route}`);
-      await phone.waitForTimeout(1000);
+      await waitForRoute(phone, route, expect);
       // Redirects, such as the language one, must not send the phone to the computer's own address.
       assert.equal(new URL(phone.url()).host, HOST);
-      await expect(phone.locator("main").first()).toBeVisible();
       if (route === "today" || route === "calendar") await phone.screenshot({ path: path.join(resultsDir, `phone-${route}.png`) });
       console.log("Opened on phone", route);
     }

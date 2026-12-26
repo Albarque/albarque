@@ -20,6 +20,24 @@ export const appDir = fileURLToPath(new URL("../../", import.meta.url));
 /** Routes every browser check visits. */
 export const ROUTES = ["inbox", "calendar", "knowledge", "relationships", "projects", "extensions", "today", "settings/help"];
 
+// The navigation shell can show main while the route still displays a loading placeholder.
+export async function waitForRoute(page, route, expect) {
+  const main = page.locator("main").first();
+  await expect(main).toBeVisible();
+  await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
+  if (route === "projects") {
+    // A fresh profile has an empty-state heading, the smoke profile has project rows.
+    const list = main.getByRole("region", { name: "Projects", exact: true });
+    await expect(list.locator("h2, button strong").first()).toBeVisible();
+  } else if (route === "extensions") {
+    await expect(main.getByRole("heading", { name: "Official", exact: true })).toBeVisible();
+  } else if (route === "today") {
+    await expect(main.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  } else if (route === "settings/help") {
+    await expect(main.getByRole("heading", { name: "Help", exact: true })).toBeVisible();
+  }
+}
+
 /** Chrome from PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, an installed channel, or Playwright's own. */
 export function launchOptions() {
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) return { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH };
