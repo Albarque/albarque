@@ -36,7 +36,8 @@
     "check:e2e": "npm run check:smoke && npm run check:phone && npm run check:a11y",
     "check:performance": "node tests/desktop/performance.mjs",
     "check:all": "npm run check && npm run check:integration && npm run check:licenses && npm run check:security && npm run check:build && npm run check:e2e",
-    "check:release": "npm run check:all && npm run desktop:package && node scripts/release-artifacts.mjs"
+    "check:release": "npm run check:all && npm run desktop:package && node scripts/release-artifacts.mjs",
+    "postinstall": "node scripts/ensure-cheerio-compat.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
@@ -145,6 +146,8 @@
     },
     "node-exports-info": {
       "semver@6": "6.3.2"
-    }
+    },
+    "domutils": "4.1.2",
+    "parse5": "8.1.1"
   }
 }
