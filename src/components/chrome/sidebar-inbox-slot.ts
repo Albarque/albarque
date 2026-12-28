@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useSyncExternalStore } from "react";
 /**
- * The place in the desktop sidebar, under Inbox, where the Inbox shows its mail status and
+ * The place in the desktop sidebar where the Inbox shows its mail status and
  * category list. The sidebar owns the element; the Inbox renders into it while it is on screen.
  */
 let slot: HTMLElement | null = null;

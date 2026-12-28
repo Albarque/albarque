@@ -5,7 +5,7 @@ import { AlbatrossIcon } from "@/components/primitives/AlbatrossIcon";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { localizedCopy } from "@/lib/preferences";
-import { requestInboxMailbox, requestInboxSelection, setInboxOnlyView } from "@/lib/inbox-view-selection";
+import { requestInboxMailbox } from "@/lib/inbox-view-selection";
 import { useSidebarMailbox } from "@/lib/use-inbox-view-selection";
 import { setSidebarInboxSlot, useSidebarInboxClaimed } from "./sidebar-inbox-slot";
 /** An extension pinned to the top bar. `id` is its URL slug (the manifest's toolPrefix); its nav id is `ext:<slug>`. */
@@ -16,12 +16,6 @@ type NavigationSectionsProps = {
   counts?: Partial<Record<string, number>>;
   onPrefetch?: (id: string) => void;
   onSelect: (id: string) => void;
-  /** Leaves room under Inbox for its mail status and category list. */
-  inboxSlot?: boolean;
-  /** The mail status and category list to show while the Inbox page is not showing its own. */
-  inboxSections?: ReactNode;
-  /** Only the Mail section: the desktop sidebar, where the pages are in the top bar. */
-  mailOnly?: boolean;
   /** Extensions pinned to the top bar, in the user's order. */
   pins?: PinnedExtension[];
 };
@@ -31,12 +25,8 @@ export function NavigationSections({
   counts,
   onPrefetch,
   onSelect,
-  inboxSlot = false,
-  inboxSections,
-  mailOnly = false,
   pins = []
 }: NavigationSectionsProps) {
-  const inboxClaimed = useSidebarInboxClaimed();
   // On the Inbox page showing Sent, Trash and so on, that mailbox is marked instead of Inbox.
   const otherMailbox = useSidebarMailbox();
   const t = useTranslations("nav");
@@ -73,7 +63,7 @@ export function NavigationSections({
     ) : undefined;
     const unreadLabel = unreadToday ?? unreadInbox;
     const accessibleLabel = unreadLabel ? `${item.label} · ${unreadLabel}` : collapsed ? item.label : undefined;
-    const navButton = (
+    return (
       <button
         key={item.id}
         type="button"
@@ -86,11 +76,6 @@ export function NavigationSections({
         onPointerEnter={() => onPrefetch?.(item.id)}
         onClick={() => {
           if (item.id === "inbox" && otherMailbox && requestInboxMailbox("inbox")) return;
-          // On the Inbox page, Inbox goes back to all of it: no status, category, folder or search.
-          if (item.id === "inbox" && inboxClaimed) {
-            setInboxOnlyView(null);
-            requestInboxSelection({ statuses: [], categories: [], q: "" });
-          }
           onSelect(item.id);
         }}
       >
@@ -103,20 +88,7 @@ export function NavigationSections({
         ) : null}
       </button>
     );
-    const slot = item.id === "inbox" && inboxSlot
-      ? <div key="inbox-folders" className="om-sidebar-inbox-folders">
-        <div ref={setSidebarInboxSlot} className="om-sidebar-inbox-folders-slot" />
-        {inboxClaimed ? null : inboxSections}
-      </div>
-      : null;
-    return slot ? [navButton, slot] : navButton;
   }
-
-  if (mailOnly) return (
-    <nav className="om-sidebar-section om-sidebar-mail" aria-label={t("mailSection")}>
-      {navItem(INBOX)}
-    </nav>
-  );
 
   return (
     <>
@@ -147,11 +119,17 @@ export function NavigationSections({
  * Desktop: the pages, Inbox included, run along the top bar. The sidebar is all mail and the shell
  * shows it on the Inbox page only: its mail status, categories and folders scroll as one list.
  */
-export function Sidebar(props: NavigationSectionsProps) {
+export function Sidebar({ collapsed, inboxSections }: { collapsed: boolean; inboxSections?: ReactNode }) {
   const t = useTranslations("nav");
+  const inboxClaimed = useSidebarInboxClaimed();
   return (
-    <aside className="om-sidebar" data-collapsed={props.collapsed ? "true" : "false"} aria-label={t("mailSection")} hidden={props.collapsed}>
-      <NavigationSections {...props} inboxSlot={!props.collapsed} mailOnly />
+    <aside className="om-sidebar" data-collapsed={collapsed ? "true" : "false"} aria-label={t("mailSection")} hidden={collapsed}>
+      {!collapsed ? (
+        <nav className="om-sidebar-section om-sidebar-mail" aria-label={t("mailSection")}>
+          <div ref={setSidebarInboxSlot} className="om-sidebar-inbox-folders-slot" />
+          {inboxClaimed ? null : inboxSections}
+        </nav>
+      ) : null}
     </aside>
   );
 }

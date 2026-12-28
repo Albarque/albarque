@@ -5446,8 +5446,7 @@ h3 {
   text-align: center;
 }
 
-/* Inbox mail status and categories, nested under Inbox in the desktop sidebar */
-.om-sidebar-inbox-folders:empty,
+/* Mail status, categories and folders in the desktop sidebar. */
 .om-sidebar-inbox-folders-slot:empty { display: none; }
 .om-inbox-folders {
   display: flex;
@@ -5460,8 +5459,9 @@ h3 {
 /* The sidebar is all mail and scrolls as one list; section headings stay in view while their
    rows scroll under them. */
 .om-sidebar-mail .om-inbox-folder-heading { position: sticky; top: 0; z-index: 1; background: var(--panel); }
-/* In the sidebar's own Mail section the list lines up with Inbox instead of hanging under it. */
+/* Align the first group with the top of the sidebar and space the following groups apart. */
 .om-sidebar-mail .om-inbox-folders { margin: var(--space-2) 0 0; padding-left: 0; border-left: 0; gap: var(--space-3); }
+.om-sidebar-mail .om-inbox-folders:first-child { margin-top: 0; }
 .om-sidebar-mail .om-inbox-folder-heading { padding-left: var(--space-3); }
 .om-sidebar-mail .om-inbox-folder { padding-left: calc(var(--space-3) + 18px + var(--space-2) - 34px); }
 /* Albarque's own sorting is marked in colour (a dot per mail status, a tag per category); the

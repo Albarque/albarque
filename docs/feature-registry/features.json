@@ -140,11 +140,12 @@
   },
   {
     "id": "mail-reader",
+    "coverage": ["Return to the unfiltered Inbox from the desktop tab and open Inbox from the mobile drawer"],
     "status": "active",
     "route": "/inbox",
     "availability": "all",
     "source": "src/components/email/EmailConversationReader.tsx",
-    "test": "tests/desktop/manual.mjs"
+    "test": "tests/desktop/accessibility.mjs"
   },
   {
     "id": "compose-send",

@@ -535,6 +535,11 @@ export function inboxSelectionTarget(request: InboxSelectionRequest, otherMailbo
   if (otherMailbox) return href;
   return requestInboxSelection(request) ? "/inbox" : href;
 }
+/** The desktop Inbox tab returns to the unfiltered list, including when the list is kept mounted off screen. */
+const resetRequests = requestChannel<void>();
+export const requestInboxReset = resetRequests.request;
+export const onInboxResetRequest = resetRequests.listen;
+
 const mailboxRequests = requestChannel<string>();
 /** Hands a mailbox picked in the sidebar to the Inbox page when it is loaded. Returns whether one took it. */
 export const requestInboxMailbox = mailboxRequests.request;
