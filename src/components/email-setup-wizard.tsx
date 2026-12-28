@@ -435,7 +435,7 @@ export function EmailSetupWizard({
                 {t("emailLabel")}
                 <input
                   onChange={(event) => setFromEmail(event.target.value)}
-                  placeholder={provider === "gmail" ? t("emailPlaceholderGmail") : t("emailPlaceholderOutlook")}
+                  placeholder={t("emailPlaceholder")}
                   type="email"
                   value={fromEmail}
                 />
