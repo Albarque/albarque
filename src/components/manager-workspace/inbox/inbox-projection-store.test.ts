@@ -149,6 +149,7 @@ describe("InboxProjectionStore", () => {
     expect(preview.page?.messages.map(item => item.id)).toEqual(["work"]);
     expect(preview.page?.nextCursor).toBeUndefined();
     expect(preview.ready).toBe(false);
+    expect(store.getSnapshot().pageKey).toBe(inboxCacheKey(base));
     expect(preview.counts).toBeNull();
     expect(preview.page?.countsExact).toBe(false);
     expect(store.view({ ...query, category: ["!different"] }).page).toBeNull();
@@ -159,10 +160,25 @@ describe("InboxProjectionStore", () => {
     rows.release();
     await loading;
     expect(store.view(query).ready).toBe(true);
+    expect(store.getSnapshot().pageKey).toBe(inboxCacheKey(query));
     expect(ids(store.view(query).page!.messages)).toEqual(["work", "older"]);
     store.setActiveQuery(base);
     expect(ids(store.view(base).page!.messages)).toEqual(["work", "other"]);
     expect(store.view(base).page?.nextCursor).toBe("previous");
+    detach();
+  });
+
+  it("rolls a failed change back without restoring a selection from a different filter", async () => {
+    const { store, gate, message, restoreSelection, detach } = setup();
+    await store.load();
+    const command = gate.hold("runEmailMessageCommand");
+    const saving = store.runMessageCommand(message("a"), "flag");
+    const query: InboxQuery = { ...inbox, workflows: ["important"] };
+    store.setActiveQuery(query);
+    command.fail(new Error("save failed"));
+    await expect(saving).rejects.toThrow("save failed");
+    expect(store.view(query).page?.messages[0].isFlagged).toBeFalsy();
+    expect(restoreSelection).not.toHaveBeenCalled();
     detach();
   });
 

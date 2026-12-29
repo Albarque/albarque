@@ -25,3 +25,12 @@ it("prepares a replacement status in the sidebar and a combined status for chips
   expect(candidates(false)).toContainEqual({ ...active, workflows: ["important", "fyi"] });
   expect(candidates(false)).toContainEqual({ ...active, workflows: regularMailStatuses });
 });
+
+it("warms each single reset without issuing a separate request to clear both filters", () => {
+  const active = inboxPrefetchQuery(base, ["important"], ["one"], leftOut);
+  const candidates = candidateInboxPrefetchQueries(active, ["important"], ["one"], [], leftOut, false);
+  expect(candidates).toContainEqual(inboxPrefetchQuery(base, [], ["one"], leftOut));
+  expect(candidates).toContainEqual(inboxPrefetchQuery(base, ["important"], [], leftOut));
+  expect(candidates).not.toContainEqual(inboxPrefetchQuery(base, [], [], leftOut));
+  expect(candidates).toHaveLength(6);
+});

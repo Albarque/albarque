@@ -36,7 +36,6 @@ export function candidateInboxPrefetchQueries(
 
   add([], categories);
   add(statuses, []);
-  add([], []);
   for (const [index, status] of visibleMailStatuses.entries()) {
     add(pick(statuses, status), categories);
     const label = categoryOrder[index];

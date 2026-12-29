@@ -37,6 +37,7 @@ export type InboxProjectionState = {
   page: InboxPage;
   /** The query the page belongs to. */
   pageQuery: InboxQuery;
+  pageKey: string;
   firstLoadComplete: boolean;
   hasRemoteData: boolean;
   loading: boolean;
@@ -226,6 +227,7 @@ export class InboxProjectionStore {
       userId,
       page: cachedPage ?? this.fallbackPage(initialQuery),
       pageQuery: initialQuery,
+      pageKey: inboxCacheKey(initialQuery),
       firstLoadComplete: !mailSetupReady || Boolean(cachedPage && (cachedPage.countsExact || cachedPage.messages.length > 0)),
       hasRemoteData: Boolean(cachedPage),
       loading: false,
@@ -331,7 +333,7 @@ export class InboxProjectionStore {
   view(query: InboxQuery, state = this.state) {
     const key = inboxCacheKey(query);
     const scope = inboxCountScopeKey(this.userId, query);
-    const page = inboxCacheKey(state.pageQuery) === key ? state.page : this.pages.getPage(key) ?? getCachedInboxPage(this.userId, query);
+    const page = state.pageKey === key ? state.page : this.pages.getPage(key) ?? getCachedInboxPage(this.userId, query);
     const preview = !page && state.hasRemoteData ? previewInboxFilter(state.page, state.pageQuery, query) : null;
     const counts = state.countSnapshot?.scope === scope
       ? state.countSnapshot.snapshot
@@ -418,7 +420,7 @@ export class InboxProjectionStore {
       hasPinned: payload.hasPinned ?? false,
       hasUnpinned: payload.hasUnpinned ?? false,
     }));
-    this.set({ page, pageQuery: query, hasRemoteData: true });
+    this.set({ page, pageQuery: query, pageKey: key, hasRemoteData: true });
   }
 
   retry() {
@@ -467,7 +469,7 @@ export class InboxProjectionStore {
         this.exactCountScope = countScope;
         if (!inboxQueryHasCountFilters(query)) setCachedInboxUnreadCounts(userId, currentCounts.unreadCounts);
       }
-      this.set({ page: readState.reconcile(this.pages.applyDraftOverrides(cached)), pageQuery: query, hasRemoteData: true });
+      this.set({ page: readState.reconcile(this.pages.applyDraftOverrides(cached)), pageQuery: query, pageKey: key, hasRemoteData: true });
     }
     // Unread changes the same state represented by workflow badges. Reuse a
     // snapshot for workflow-only navigation, but refresh it for this filter
@@ -548,7 +550,7 @@ export class InboxProjectionStore {
       if (fresh.countsExact && readState.mutations.size === 0) readState.needsExactCounts = false;
       this.lastNotifiedError = null;
       this.pages.cachePage(query, fresh);
-      this.set({ page: fresh, pageQuery: query, hasRemoteData: true });
+      this.set({ page: fresh, pageQuery: query, pageKey: key, hasRemoteData: true });
       this.events.rowsLoaded?.();
     } catch (error) {
       if (isAbortError(error) || !this.isCurrent(ticket)) return;
@@ -558,7 +560,7 @@ export class InboxProjectionStore {
         this.lastNotifiedError = message;
         this.events.error?.(message);
       }
-      if (!cached) this.set({ page: this.fallbackPage(query), pageQuery: query, hasRemoteData: false });
+      if (!cached) this.set({ page: this.fallbackPage(query), pageQuery: query, pageKey: key, hasRemoteData: false });
     } finally {
       if (!cached) loadCounts();
       if (this.runningLoad?.ticket === ticket) this.runningLoad = null;
@@ -580,7 +582,7 @@ export class InboxProjectionStore {
     const cursor = current.nextCursor;
     const query = this.activeQuery;
     const key = inboxCacheKey(query);
-    if (!cursor || inboxCacheKey(this.state.pageQuery) !== key || this.loadMoreController) return;
+    if (!cursor || this.state.pageKey !== key || this.loadMoreController) return;
     const readRevision = this.readState.revision;
     const controller = new AbortController();
     this.loadMoreController = controller;
@@ -645,7 +647,7 @@ export class InboxProjectionStore {
     const current = this.state.page;
     const query = this.activeQuery;
     const key = inboxCacheKey(query);
-    if (inboxCacheKey(this.state.pageQuery) !== key) return;
+    if (this.state.pageKey !== key) return;
     const ticket: InboxRequestTicket = { generation: this.generation, queryKey: key, readRevision: this.readState.revision };
     const [rawFirstPage, navigationUnreadCounts] = await Promise.all([
       fetchInboxPage(this.transport, query, {
@@ -717,6 +719,7 @@ export class InboxProjectionStore {
    */
   private change(apply: () => void) {
     const pages = this.pages.snapshot();
+    const selectionKey = inboxCacheKey(this.activeQuery);
     const restoreSelection = this.host.captureSelection();
     apply();
     return () => {
@@ -726,7 +729,7 @@ export class InboxProjectionStore {
         this.host.refreshCategoryCounts();
         return;
       }
-      restoreSelection();
+      if (selectionKey === inboxCacheKey(this.activeQuery)) restoreSelection();
     };
   }
 
