@@ -164,16 +164,6 @@
   visibility: hidden;
 }
 
-/* Needs action counts open conversations; the dot says some of them are unread. */
-.unreadDot {
-  width: 6px;
-  height: 6px;
-  margin-left: -2px;
-  border-radius: 50%;
-  background: var(--accent, #2563eb);
-  flex: none;
-}
-
 /* Reserve the selection marker so toggling a filter cannot reflow the rows. */
 .selectionMarker {
   display: inline-block;

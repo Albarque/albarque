@@ -70,6 +70,14 @@ async function keyboardChecks(page, origin) {
 }
 
 async function inboxNavigationChecks(page, origin) {
+  const created = await page.evaluate(async () => {
+    const response = await fetch("/api/email/labels", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Work", applicationMode: "manual" }),
+    });
+    return response.ok;
+  });
+  expect(created).toBe(true);
   await page.goto(origin + "/inbox?workflow=suggestions&category=work&flagged=true&unread=true&q=meeting&sort=priority");
   await waitForRoute(page, "inbox", expect);
   const tab = page.locator('.om-top-nav [data-guide-nav="inbox"]');
@@ -79,6 +87,17 @@ async function inboxNavigationChecks(page, origin) {
   await expect(tab).toBeVisible();
   await expect(sidebar.locator('[data-guide-nav="inbox"]')).toHaveCount(0);
   await expect(sidebar.getByRole("button", { name: "Sent", exact: true })).toBeVisible();
+  for (const name of ["Needs action", "Work"]) {
+    const filter = sidebar.getByRole("button", { name, exact: true });
+    const count = filter.locator(".om-inbox-folder-count");
+    await expect(filter).toHaveAttribute("aria-pressed", "true");
+    await expect(count).toHaveText("0");
+    await filter.hover();
+    await expect(count).toBeVisible();
+    await filter.focus();
+    await tab.hover();
+    await expect(count).toBeVisible();
+  }
   await expect(unread).toHaveAttribute("aria-pressed", "true");
   await expect(flagged).toHaveAttribute("aria-pressed", "true");
   await tab.press("Enter");

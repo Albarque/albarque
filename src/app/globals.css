@@ -5543,7 +5543,6 @@ h3 {
 .om-inbox-folder-marker { width: 8px; flex: none; font-weight: 700; }
 .om-inbox-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .om-inbox-folder-count { flex: none; color: var(--muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.om-inbox-folder-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 .om-inbox-folder-pin.om-icon-button { flex: none; width: 24px; height: 24px; min-height: 24px; color: var(--muted); opacity: 0; }
 .om-inbox-folder-row:hover .om-inbox-folder-pin,
 .om-inbox-folder-row:focus-within .om-provider-folder-actions .om-inbox-folder-pin,
@@ -5558,7 +5557,7 @@ h3 {
 .om-inbox-folder-row:not(:hover, :focus-within) .om-provider-folder-actions { background: transparent; pointer-events: none; }
 .om-provider-folders .om-inbox-folder-more { gap: 6px; }
 .om-provider-folder-delete-error { color: var(--red, #a4372d); }
-.om-inbox-folder-row:is(:hover, :focus-within) > .om-inbox-folder .om-inbox-folder-count { visibility: hidden; }
+.om-provider-folders .om-inbox-folder-row:is(:hover, :focus-within) > .om-inbox-folder .om-inbox-folder-count { visibility: hidden; }
 .om-provider-folders-hidden .om-inbox-folder-name { color: var(--muted); }
 .om-provider-folders { margin-top: var(--space-3); }
 .om-provider-folder-account { display: flex; flex-direction: column; gap: 1px; }
