@@ -3470,7 +3470,7 @@
     "topics": {
       "mail-reader": {
         "title": "Read and reply within a thread",
-        "body": "Open a conversation and expand the individual message you want to answer. Use that message’s reply or forward action and check the recipients in the draft. When remote images are hidden, choose Show images to load them for this view or Always show from the sender to save an exception. Some images may still be unavailable. In Current message, open Image privacy and choose Use default image settings for this sender to remove a saved exception. Open Related threads next to Timeline and Graph to separate the current thread from other threads on the same topic. Use the same menu to show related threads again."
+        "body": "On desktop, select Inbox in the top bar to return to the message list and clear the search and filters. On a phone, open the menu and select Inbox. Open a conversation and expand the individual message you want to answer. Use that message’s reply or forward action and check the recipients in the draft. When remote images are hidden, choose Show images to load them for this view or Always show from the sender to save an exception. Some images may still be unavailable. In Current message, open Image privacy and choose Use default image settings for this sender to remove a saved exception. Open Related threads next to Timeline and Graph to separate the current thread from other threads on the same topic. Use the same menu to show related threads again."
       },
       "mail-bulk": {
         "title": "Act on several messages",

@@ -44,6 +44,7 @@ await withApp("accessibility", async ({ page, origin, errors }) => {
   }
   await page.setViewportSize(VIEWPORTS.desktop);
   await keyboardChecks(page, origin);
+  await inboxNavigationChecks(page, origin);
   expect(errors).toEqual([]);
 });
 
@@ -66,6 +67,57 @@ async function keyboardChecks(page, origin) {
     seen.add(`${focused.tag}:${focused.name}`);
   }
   expect(seen.size, "Tab should reach several different controls").toBeGreaterThan(3);
+}
+
+async function inboxNavigationChecks(page, origin) {
+  await page.goto(origin + "/inbox?workflow=suggestions&category=work&flagged=true&unread=true&q=meeting&sort=priority");
+  await waitForRoute(page, "inbox", expect);
+  const tab = page.locator('.om-top-nav [data-guide-nav="inbox"]');
+  const sidebar = page.locator(".om-sidebar");
+  const unread = page.getByRole("button", { name: "Unread", exact: true });
+  const flagged = page.getByRole("button", { name: "Flagged", exact: true });
+  await expect(tab).toBeVisible();
+  await expect(sidebar.locator('[data-guide-nav="inbox"]')).toHaveCount(0);
+  await expect(sidebar.getByRole("button", { name: "Sent", exact: true })).toBeVisible();
+  await expect(unread).toHaveAttribute("aria-pressed", "true");
+  await expect(flagged).toHaveAttribute("aria-pressed", "true");
+  await tab.press("Enter");
+  await expect(page).toHaveURL(origin + "/inbox?sort=priority");
+  await expect(unread).toHaveAttribute("aria-pressed", "false");
+  await expect(flagged).toHaveAttribute("aria-pressed", "false");
+
+  await unread.click();
+  await sidebar.getByRole("button", { name: "Sent", exact: true }).click();
+  await expect(page).toHaveURL(/mailbox=sent/);
+  await tab.click();
+  await expect(page).toHaveURL(origin + "/inbox?sort=priority");
+  await expect(unread).toHaveAttribute("aria-pressed", "false");
+
+  const menu = page.locator('[data-guide-menu="true"]');
+  await menu.click();
+  await expect(sidebar).toBeHidden();
+  await flagged.click();
+  await expect(flagged).toHaveAttribute("aria-pressed", "true");
+  await tab.click();
+  await expect(flagged).toHaveAttribute("aria-pressed", "false");
+  await expect(sidebar).toBeHidden();
+
+  await unread.click();
+  await page.locator('.om-top-nav [data-guide-nav="today"]').click();
+  await waitForRoute(page, "today", expect);
+  await tab.click();
+  await expect(unread).toHaveAttribute("aria-pressed", "false");
+  if (desktopOnly) return;
+
+  await page.setViewportSize(VIEWPORTS.phone);
+  await expect(tab).toBeHidden();
+  await page.goto(origin + "/today");
+  await waitForRoute(page, "today", expect);
+  await menu.click();
+  const drawer = page.locator(".om-drawer-navigation");
+  await drawer.getByRole("button", { name: /^Inbox\b/ }).click();
+  await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL(origin + "/inbox");
 }
 
 let baseline = null;

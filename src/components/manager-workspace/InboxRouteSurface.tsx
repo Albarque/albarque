@@ -17,11 +17,11 @@ import { ProviderFolderNav, ProviderFolderSelect } from "./inbox/provider-folder
 import { MoveToFolderDialog, moveTargets } from "./inbox/move-to-folder-dialog";
 import { folderSearchQuery, moveMessagesToFolder, refreshMailFolders, requestMailRefresh, searchFolderId, useMailFolders, type MailFolderSummary } from "@/lib/mail-folders-client";
 import { setSidebarInboxClaimed, useSidebarInboxSlot } from "@/components/chrome/sidebar-inbox-slot";
-import { accountInboxPicks, backFromOnlyInboxCategory, canonicalInboxHref, categoryPicksAsSlugs, cycleInboxChip, hasInboxFilterParams, inboxEffectivePicks, inboxMailboxParams, inboxMailStatuses, inboxOnlyViewScope, inboxQueryForChipSelections, inboxSearchToolsQuery, inboxSelectionParams, inboxViewQuery, initialInboxPicks, legacyInboxMailbox, migratedInboxPicks, onInboxMailboxRequest, onInboxSelectionRequest, readInboxChipSelections, saveInboxChipSelections, setInboxOnlyView, setSidebarInboxAccounts, setSidebarMailbox, showOnlyInboxCategory, startupInboxPicks, withInboxLeaveOuts, withoutMailFolders } from "@/lib/inbox-view-selection";
+import { accountInboxPicks, backFromOnlyInboxCategory, canonicalInboxHref, categoryPicksAsSlugs, cycleInboxChip, hasInboxFilterParams, inboxEffectivePicks, inboxMailboxParams, inboxMailStatuses, inboxOnlyViewScope, inboxQueryForChipSelections, inboxSearchToolsQuery, inboxSelectionParams, inboxViewQuery, initialInboxPicks, legacyInboxMailbox, migratedInboxPicks, onInboxMailboxRequest, onInboxResetRequest, onInboxSelectionRequest, readInboxChipSelections, saveInboxChipSelections, setInboxOnlyView, setSidebarInboxAccounts, setSidebarMailbox, showOnlyInboxCategory, startupInboxPicks, withInboxLeaveOuts, withoutMailFolders } from "@/lib/inbox-view-selection";
 import { useInboxLeftOut, useInboxOnlyView } from "@/lib/use-inbox-view-selection";
 import { MAX_INBOX_CATEGORIES, visibleInboxSelection, visibleMailStatuses, resolveInboxCategorySelection, resolveInboxStatusSelection, inboxAccountIds, readInboxQueryParams } from "@/lib/inbox-query";
 import { ApprovalInbox } from "./ApprovalInbox";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { usePathname, useSearchParams as useNextSearchParams } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { mailingListNavigation } from "@/lib/mailing-lists";
@@ -857,7 +857,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
       ? Math.max(0, matchingMessageCount - bulkSelection.excludedIds.size)
       : bulkSelection.ids.size;
   const isBulkMessageSelected = (messageId: string) => bulkSelectionIncludes(bulkSelection, messageId);
-  // On desktop the mail status and category list sits in the sidebar under Inbox.
+  // On desktop the mail status and category list sits in the sidebar.
   const sidebarInboxSlot = useSidebarInboxSlot();
   const sidebarFolders = active && mailboxView === "inbox" ? sidebarInboxSlot : null;
   const claimsSidebar = Boolean(sidebarFolders);
@@ -881,6 +881,16 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   useEffect(() => active ? onInboxMailboxRequest(view => {
     if (view in inboxMailboxLabels) void changeMailboxRef.current(view as InboxMailbox);
   }) : undefined, [active]);
+  const resetInbox = useEffectEvent(async () => {
+    if (active && outboundLeaveRef.current && !await outboundLeaveRef.current()) return;
+    setInboxOnlyView(null);
+    updateChipSelections([], [], active ? mailAccountFilterKey : "");
+    clearSearchFilters();
+    setMailboxSearch("");
+    if (active) navigateMailbox("inbox");
+  });
+  useEffect(() => onInboxResetRequest(() => void resetInbox()), []);
+
   // A status or category picked in the sidebar from another page or mailbox opens the Inbox on it.
   const updateChipSelectionsRef = useRef(updateChipSelections);
   updateChipSelectionsRef.current = updateChipSelections;
@@ -1682,6 +1692,15 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     emptyActionLabel = tInbox("finishSetup.action");
   }
 
+  function clearSearchFilters() {
+    setPriorityFilter("all");
+    setFlagFilter("all");
+    setFlaggedOnly(false);
+    setUnreadOnly(false);
+    setSearchInput("");
+    setSearchQuery("");
+  }
+
   function clearMailboxFilters() {
     setMailboxAccount("");
     setMailboxRange({ days: "", since: 0 });
@@ -2078,14 +2097,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
               refineOpen={refineOpen}
               onRefineOpen={openInboxRefine}
               onRefineClose={closeInboxRefine}
-              onClear={() => {
-                setPriorityFilter("all");
-                setFlagFilter("all");
-                setFlaggedOnly(false);
-                setUnreadOnly(false);
-                setSearchInput("");
-                setSearchQuery("");
-              }}
+              onClear={clearSearchFilters}
               onFlag={setFlagFilter}
               onFlagged={setFlaggedOnly}
               onUnread={setUnreadOnly}

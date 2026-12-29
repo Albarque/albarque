@@ -13,7 +13,7 @@ import type { InboxViewCounts } from "@/lib/types";
 import { usePathname, useRouter } from "next/navigation";
 import { useOptionalManagerWorkspace } from "../manager-workspace/ManagerWorkspaceProvider";
 import { defaultInboxQuery, emptyInboxCounts, warmInboxLabels, warmInboxPage } from "../manager-workspace/inbox-cache";
-import { readInboxChipSelections } from "@/lib/inbox-view-selection";
+import { readInboxChipSelections, requestInboxReset, saveInboxChipSelections, setInboxOnlyView } from "@/lib/inbox-view-selection";
 import { useInboxLeftOut } from "@/lib/use-inbox-view-selection";
 import { inboxNeedsActionWorkflow, MAX_INBOX_CATEGORY_TOKENS, normalizeInboxQuery, resolveInboxCategorySelection, resolveInboxStatusSelection } from "@/lib/inbox-query";
 import { useLocale, useTranslations } from "next-intl";
@@ -245,6 +245,19 @@ export function AppShell({ children }: AppShellProps) {
     navigateApp(href);
   };
 
+  const onSelectTab = (next: string) => {
+    if (next === "inbox") {
+      // A mounted Inbox owns its filters, even while another page is visible.
+      const handled = requestInboxReset();
+      if (handled && pathname === "/inbox") return;
+      if (!handled && managerUserId) {
+        setInboxOnlyView(null);
+        saveInboxChipSelections(managerUserId, "", [], []);
+      }
+    }
+    onSelect(next);
+  };
+
   const isChatSurface = pathname === "/" || pathname === "/updates" || pathname === "/manager" || pathname === "/chat";
   const shouldRenderOnboardingChecklist = !isChatSurface
     && manager != null
@@ -275,10 +288,10 @@ export function AppShell({ children }: AppShellProps) {
           hasNew: releaseNotes.hasNew,
           onClick: () => setReleaseNotesOpen(true)
         } : undefined}
-        navigation={<TopNavigation active={active} counts={counts} onPrefetch={prefetchNavTarget} onSelect={onSelect} pins={pins} />}
+        navigation={<TopNavigation active={active} counts={counts} onPrefetch={prefetchNavTarget} onSelect={onSelectTab} pins={pins} />}
       />
       {showSidebar ? (
-        <Sidebar active={active} collapsed={sidebarCollapsed} counts={counts} onPrefetch={prefetchNavTarget} onSelect={onSelect}
+        <Sidebar collapsed={sidebarCollapsed}
           inboxSections={managerUserId ? <SidebarInboxSections userId={managerUserId}
             counts={inboxActions?.owner === managerUserId ? inboxActions.counts : null}
             unreadCounts={inboxActions?.owner === managerUserId ? inboxActions.unreadCounts : null} /> : null} />
