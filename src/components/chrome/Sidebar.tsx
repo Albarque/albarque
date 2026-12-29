@@ -58,8 +58,8 @@ export function NavigationSections({
     const unreadInbox = item.id === "inbox" && badge ? localizedCopy(
       locale,
       `${badge} unread in Needs action and For review`,
-      `待处理和待查看中有 ${badge} 封未读`,
-      `要対応と確認待ちに未読 ${badge} 件`,
+      `需要行动和待查看中有 ${badge} 封未读`,
+      `「アクションが必要」と「レビューが必要」に未読 ${badge} 件`,
     ) : undefined;
     const unreadLabel = unreadToday ?? unreadInbox;
     const accessibleLabel = unreadLabel ? `${item.label} · ${unreadLabel}` : collapsed ? item.label : undefined;
@@ -203,8 +203,8 @@ export function TopNavigation({ active, counts, onPrefetch, onSelect, pins = [] 
     ) : entry.id === "inbox" && badge ? localizedCopy(
       locale,
       `${badge} unread in Needs action and For review`,
-      `待处理和待查看中有 ${badge} 封未读`,
-      `要対応と確認待ちに未読 ${badge} 件`,
+      `需要行动和待查看中有 ${badge} 封未读`,
+      `「アクションが必要」と「レビューが必要」に未読 ${badge} 件`,
     ) : undefined;
     return (
       <button
@@ -222,7 +222,7 @@ export function TopNavigation({ active, counts, onPrefetch, onSelect, pins = [] 
       >
         <span className="om-top-nav-icon" aria-hidden="true">{entry.icon}</span>
         <span className="om-top-nav-label">{entry.label}</span>
-        {badge ? <span className={entry.id === "today" ? "om-top-nav-count om-nav-today-count" : "om-top-nav-count"} aria-hidden="true">{badge}</span> : null}
+        {badge ? <span className={entry.id === "today" ? "om-top-nav-count om-nav-today-count" : "om-top-nav-count"} title={entry.id === "inbox" ? unread : undefined} aria-hidden="true">{badge}</span> : null}
       </button>
     );
   };

@@ -2,8 +2,9 @@
 import { useEffect, useId, useMemo, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Check, ChevronDown, Eye, EyeOff, MailMinus, Minus, Pin, PinOff, Plus, RotateCcw, Settings2, Target, Undo2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import type { EmailLabelWithCounts, InboxViewCounts, MailStatus } from "@/lib/types";
+import type { EmailLabelWithCounts, InboxViewCounts } from "@/lib/types";
 import { MAX_INBOX_CATEGORIES, visibleMailStatuses } from "@/lib/inbox-query";
+import { useInboxFilterCounts, type InboxFilterCount } from "./use-inbox-filter-counts";
 import { cycleInboxChip, recentPicksBeforeClick, setCategoryHidden, setLeftOutOfInbox, setPicksBeforeClick, setSortingHidden, sortingKey } from "@/lib/inbox-view-selection";
 import { useHiddenSorting, useInboxLeftOut, useInboxOnlyView } from "@/lib/use-inbox-view-selection";
 import { setSidebarSectionOpen, useSidebarSectionOpen } from "@/components/chrome/sidebar-inbox-slot";
@@ -144,7 +145,7 @@ export function InboxFolderNav({ statuses, categories, labels, counts, openCount
   // Leaving every status out of the Inbox would empty it, so the last one can't be.
   const statusesInInbox = visibleMailStatuses.filter(status => !leftOut.has(sortingKey("status", status)));
 
-  const formatCount = (count: number | undefined) => count === undefined ? "" : count > 999 ? "999+" : count.toLocaleString(locale);
+  const filterCounts = useInboxFilterCounts(counts, openCounts);
   const isCombine = (event: ReactMouseEvent) => event.metaKey || event.ctrlKey;
   const selectionsFor = (kind: FolderKind) => kind === "status" ? statuses : categories;
   const applyFor = (kind: FolderKind) => kind === "status" ? onStatuses : onCategories;
@@ -194,7 +195,7 @@ export function InboxFolderNav({ statuses, categories, labels, counts, openCount
     if (hide && categories.includes("!" + value)) onCategories(categories.filter(entry => entry !== "!" + value));
   }
 
-  function entry(kind: FolderKind, value: string, label: string, count: number | undefined, select: (event: ReactMouseEvent) => void, prefetch: () => void, extra?: { unread?: number; drop?: EmailLabelWithCounts; atLimit?: boolean; tone?: string; trailing?: ReactNode }) {
+  function entry(kind: FolderKind, value: string, label: string, count: InboxFilterCount, select: (event: ReactMouseEvent) => void, prefetch: () => void, extra?: { drop?: EmailLabelWithCounts; atLimit?: boolean; tone?: string; trailing?: ReactNode }) {
     const selections = selectionsFor(kind);
     const included = selections.includes(value);
     const excluded = selections.includes("!" + value);
@@ -203,12 +204,13 @@ export function InboxFolderNav({ statuses, categories, labels, counts, openCount
     const isOnly = kind === "category" && onlyCategory === value && included;
     const drop = onDropMessages ? extra?.drop : undefined;
     const only = kind === "category" && onOnly;
+    const descriptionId = `${idPrefix}-${kind}-${value}-count`;
     return <div key={value} className={"om-inbox-folder-row om-inbox-sorting-row" + (included ? " is-checked" : "") + (isOnly ? " is-only" : "")} onContextMenu={event => openMenu(event, kind, value, label)}
       onPointerLeave={lingering === value ? () => setLingering(null) : undefined}>
       <button type="button"
       className={"om-inbox-folder" + (included ? " is-included" : "") + (excluded ? " is-excluded" : "") + (drop && dropTarget === drop.id ? " is-drop-target" : "")}
       aria-label={label}
-      aria-describedby={count === undefined && !isLeftOut ? undefined : `${idPrefix}-${value}-count`}
+      aria-describedby={descriptionId}
       aria-pressed={included ? true : excluded ? "mixed" : false}
       aria-haspopup="menu"
       disabled={extra?.atLimit}
@@ -248,10 +250,8 @@ export function InboxFolderNav({ statuses, categories, labels, counts, openCount
       <span className="om-inbox-folder-mark" data-tone={extra?.tone ?? "category"} aria-hidden="true" />
       <span className="om-inbox-folder-name">{label}</span>
       {isLeftOut ? <span className="om-inbox-folder-left-out" title={copy("leftOutOfInbox")} aria-hidden="true"><MailMinus size={12} /></span> : null}
-      {extra?.unread ? <span className="om-inbox-folder-dot" aria-hidden="true" /> : null}
-      <span id={`${idPrefix}-${value}-count`} className="om-inbox-folder-count">
-        {formatCount(count)}{isLeftOut ? <span className="om-sr-only">{` · ${copy("leftOutOfInbox")}`}</span> : null}
-      </span>
+      <span className="om-inbox-folder-count" title={count.description} aria-hidden="true">{count.text}</span>
+      <span id={descriptionId} hidden>{count.description}{isLeftOut ? ` · ${copy("leftOutOfInbox")}` : ""}</span>
     </button>
       {/* The box adds the entry to what is shown, beside what is already picked. */}
       <button type="button" role="checkbox" className="om-inbox-folder-check" aria-checked={included}
@@ -315,7 +315,7 @@ export function InboxFolderNav({ statuses, categories, labels, counts, openCount
   }
 
   function categoryEntry(label: EmailLabelWithCounts, trailing: ReactNode) {
-    return entry("category", label.slug, label.name, Math.max(0, label.counts.unread),
+    return entry("category", label.slug, label.name, filterCounts.category(label.counts.unread),
       event => onCategories(nextFolderSelection(categories, label.slug, isCombine(event))),
       () => onIntent(statuses, nextFolderSelection(categories, label.slug, false)),
       { drop: label, atLimit: categoryAtLimit(label.slug), trailing });
@@ -350,14 +350,10 @@ export function InboxFolderNav({ statuses, categories, labels, counts, openCount
         {reset(statuses, () => onStatuses([]), copy("mailStatus"))}
       </div>
       <div id={`${idPrefix}-mailStatus`} className="om-inbox-folder-list" hidden={!statusOpen}>
-      {shownStatuses.map(status => {
-        const openNeedsAction = status === "suggestions" && openCounts && counts;
-        const count = openNeedsAction ? openCounts.suggestions : status === "fyi" && counts ? counts.fyi + counts.waiting : counts?.[status as MailStatus];
-        return entry("status", status, statusCopy(status), count,
-          event => onStatuses(nextFolderSelection(statuses, status, isCombine(event))),
-          () => onIntent(nextFolderSelection(statuses, status, false), categories),
-          { unread: openNeedsAction ? counts.suggestions : undefined, tone: status });
-      })}
+      {shownStatuses.map(status => entry("status", status, statusCopy(status), filterCounts.status(status),
+        event => onStatuses(nextFolderSelection(statuses, status, isCombine(event))),
+        () => onIntent(nextFolderSelection(statuses, status, false), categories),
+        { tone: status }))}
       {hiddenList("status", hiddenStatuses.map(status => ({ value: status, name: statusCopy(status) })))}
       </div>
     </div>

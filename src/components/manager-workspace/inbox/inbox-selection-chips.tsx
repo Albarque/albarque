@@ -4,6 +4,7 @@ import { ChevronDown, RotateCcw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { EmailLabelWithCounts, InboxViewCounts, MailStatus } from "@/lib/types";
 import { MAX_INBOX_CATEGORIES, visibleMailStatuses } from "@/lib/inbox-query";
+import { useInboxFilterCounts, type InboxFilterCount } from "./use-inbox-filter-counts";
 import { cycleInboxChip } from "@/lib/inbox-view-selection";
 import styles from "./inbox-controls.module.css";
 export function InboxSelectionChips({ statuses, categories, labels, counts, openCounts, onStatus, onCategory, onClearStatus, onClearCategories, onIntent, onManage, onPin, pendingPinIds }: {
@@ -11,7 +12,6 @@ export function InboxSelectionChips({ statuses, categories, labels, counts, open
   categories: string[];
   labels: EmailLabelWithCounts[];
   counts: InboxViewCounts | null;
-  /** Open counts. Needs action shows its open count, with a dot when some are unread. */
   openCounts?: InboxViewCounts | null;
   onStatus: (value: MailStatus) => void;
   onCategory: (value: string) => void;
@@ -30,7 +30,7 @@ export function InboxSelectionChips({ statuses, categories, labels, counts, open
   const categoryChips = useRef<HTMLDivElement>(null);
   const interfaceLocale = useLocale(), zh = interfaceLocale === "zh-CN", ja = interfaceLocale === "ja";
   const descriptions = useId();
-  const t = useTranslations("inbox.queues");
+  const filterCounts = useInboxFilterCounts(counts, openCounts);
   const statusCopy = useTranslations("inbox.classification.workflows");
   const filterCopy = useTranslations("inboxFilters");
   const categoryName = (interfaceLocale === "ja" ? "カテゴリ" : zh ? "分类" : "Categories");
@@ -50,7 +50,7 @@ export function InboxSelectionChips({ statuses, categories, labels, counts, open
   }
 
 
-  function chip(value: string, label: string, count: number | undefined, selections: string[], activate: () => void, prefetch: () => void, limit?: number, unread?: number) {
+  function chip(value: string, label: string, count: InboxFilterCount, selections: string[], activate: () => void, prefetch: () => void, limit?: number) {
     const included = selections.includes(value);
     const excluded = selections.includes("!" + value);
     const state = included ? ((ja ? "含める、押すと除外" : zh ? "已包含，点击排除" : "included, activate to exclude"))
@@ -61,19 +61,18 @@ export function InboxSelectionChips({ statuses, categories, labels, counts, open
     return <button key={value} type="button" className={`${styles.chip} om-filter-chip` + (included || excluded ? " active" : "")}
       data-selection={included ? "include" : excluded ? "exclude" : "neutral"}
       aria-label={label} aria-describedby={descriptionId} aria-pressed={included ? true : excluded ? "mixed" : false} disabled={atLimit}
-      title={atLimit ? ((ja ? "カテゴリの選択数が上限に達しました" : zh ? "分类筛选已达上限" : "Category selection limit reached")) : undefined}
+      title={atLimit ? ((ja ? "カテゴリの選択数が上限に達しました" : zh ? "分类筛选已达上限" : "Category selection limit reached")) : count.description}
       onClick={activate} onPointerEnter={atLimit ? undefined : prefetch} onFocus={atLimit ? undefined : prefetch}>
-      <span id={descriptionId} hidden>{`${state}. ${count === undefined ? t("loading") : unread === undefined ? t("unreadCount", { count }) : t("openCount", { open: count, unread })}`}</span>
+      <span id={descriptionId} hidden>{`${state}. ${count.description}`}</span>
       <span className={styles.selectionMarker} aria-hidden="true">{included ? "+" : excluded ? "−" : ""}</span>
       {label}
       <span className={styles.chipCount} aria-hidden="true">
-        <span>{count === undefined ? "—" : count > 999 ? "999+" : count.toLocaleString(interfaceLocale)}</span>
+        <span>{count.text}</span>
       </span>
-      {unread !== undefined && unread > 0 ? <span className={styles.unreadDot} data-testid="chip-unread-dot" aria-hidden="true" /> : null}
     </button>;
   }
 
-  const categoryChip = (label: EmailLabelWithCounts) => chip(label.slug, label.name, Math.max(0, label.counts.unread), categories, () => onCategory(label.slug),
+  const categoryChip = (label: EmailLabelWithCounts) => chip(label.slug, label.name, filterCounts.category(label.counts.unread), categories, () => onCategory(label.slug),
     () => onIntent(statuses, cycleInboxChip(categories, label.slug)), MAX_INBOX_CATEGORIES);
   const customLabels = labels.filter(label => label.kind === "custom");
   const visibleLabels = customLabels.filter(label => label.isPinned || categories.includes(label.slug) || categories.includes("!" + label.slug));
@@ -141,13 +140,8 @@ export function InboxSelectionChips({ statuses, categories, labels, counts, open
     <div role="group" aria-label={statusName} className="om-inbox-selection-row om-inbox-status-row">
       {rowReset(statusName, resetStatusLabel, statuses, onClearStatus)}
       <div className="om-inbox-chip-strip om-inbox-status-strip">
-        {visibleMailStatuses.map(status => {
-          const openNeedsAction = status === "suggestions" && openCounts && counts;
-          return chip(status, statusCopy(status),
-            openNeedsAction ? openCounts.suggestions : status === "fyi" && counts ? counts.fyi + counts.waiting : counts?.[status],
-            statuses, () => onStatus(status), () => onIntent(cycleInboxChip(statuses, status), categories), undefined,
-            openNeedsAction ? counts.suggestions : undefined);
-        })}
+        {visibleMailStatuses.map(status => chip(status, statusCopy(status), filterCounts.status(status),
+          statuses, () => onStatus(status), () => onIntent(cycleInboxChip(statuses, status), categories)))}
       </div>
     </div>
     <div role="group" aria-label={categoryName} className="om-inbox-selection-row om-inbox-category-row-controls" onKeyDown={event => {

@@ -101,7 +101,7 @@ export function useInboxProjection({
     displayedInboxPage: view.page,
     inboxQueryReady: Boolean(view.page),
     displayedInboxUnreadCounts: view.unreadCounts,
-    /** Open (read or unread) counts for the same scope; Needs action shows these, like the Inbox badge. */
+    /** Totals for the same scope, including read conversations. */
     displayedInboxCounts: view.counts,
     foregroundLoading: store.foregroundLoading,
   };
