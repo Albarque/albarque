@@ -12,11 +12,13 @@ import { askAlbaHref, extensionsApi, onExtensionsChanged, replaceQuery, useGo, t
 import { copyFor, text, tierCopy } from "./copy";
 import { applyFieldOverrides, type FieldOverride } from "@/lib/extensions/options";
 import type { Period } from "@/lib/extensions/records";
+import type { NutritionData } from "@/lib/extensions/nutrition/model";
+import { NutritionView } from "./nutrition/NutritionView";
 import { lockApi, LockScreen, useLockKeeper } from "./Lock";
 import styles from "./extensions.module.css";
 import { WorkspacePageHeader } from "@/components/manager-workspace/page-header";
 import { useWalkthrough, WalkthroughButton, WalkthroughOffer, WalkthroughPlayer } from "./walkthrough";
-type ResolvedView = { connected?: TrainingOverview; view: string; today: string; blocks: ResolvedBlock[]; missing: ViewMissingInputs[]; fields?: FieldOverride[] };
+type ResolvedView = { connected?: TrainingOverview; view: string; today: string; blocks: ResolvedBlock[]; missing: ViewMissingInputs[]; fields?: FieldOverride[]; nutrition?: NutritionData };
 function p_note(period: Period, lang: "en" | "zh" | "ja") {
   if (period === "month") return lang === "zh" ? "与上月同一天之前对比" : lang === "ja" ? "先月の同じ日までと比較" : "Compared with last month up to the same day";
   if (period === "last_month") return lang === "zh" ? "与前一个月对比" : lang === "ja" ? "その前の月と比較" : "Compared with the month before";
@@ -81,7 +83,8 @@ export function ExtensionPage({ slug }: { slug: string }) {
     return extensionsApi.view<ResolvedView>(id, viewId, locale, period, at).then((next) => {
       if (epoch !== lockEpoch.current) return;
       // A new initial object would reset the single-record form even with a stable React key.
-      if (preserveDraft && partnerId(id)) {
+      // The Nutrition screens keep their own drafts, so they take the whole new view.
+      if (preserveDraft && partnerId(id) && !next.nutrition) {
         setView(prev => prev?.view === next.view ? { ...prev, connected: next.connected } : next);
       } else {
         setView(next);
@@ -90,7 +93,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
     })
       .catch((error: { status?: number }) => {
         if (epoch !== lockEpoch.current) return;
-        if (error.status === 423) showLock(); else if (!preserveDraft) setFailed(true);
+        if (error.status === 423) showLock(); else if (!preserveDraft || id === NUTRITION) setFailed(true);
       });
   }, [id, viewId, locale, listing?.state, period, at, showLock]);
   useEffect(() => { void load(); }, [load]);
@@ -127,8 +130,15 @@ export function ExtensionPage({ slug }: { slug: string }) {
   const selectView = (next: string) => {
     setViewId(next);
     setView(null);
+    if (id === NUTRITION) setAt(undefined);
     replaceQuery(`/extensions/${slug}?view=${encodeURIComponent(next)}`);
   };
+  const openDay = (date?: string) => {
+    if (viewId !== "today") selectView("today");
+    setAt(date);
+  };
+  const shown = view?.view === viewId ? view : null;
+  const training = shown?.connected && !manual ? <TrainingReview key={shown.connected.review?.revision} data={shown.connected} nutrition={id === NUTRITION} copy={copy} reload={() => load()} /> : null;
   const formView = (collection: string) => manifest.views.find((v) => v.blocks.some((b) => b.type === "form" && b.collection === collection));
 
   return (
@@ -170,8 +180,8 @@ export function ExtensionPage({ slug }: { slug: string }) {
             <p>{copy("Chat access is off. You can still add and edit records.", "聊天访问已关闭，仍可手动添加和编辑记录。", "チャットでの読み取りはオフです。手動で記録を追加・編集できます。")}</p>
             <button type="button" className="om-button" onClick={() => go(`/extensions?tab=installed&manage=${manifest.id}`)}>{copy("Manage access", "管理权限", "権限を管理")}</button>
           </div>}
-          {view?.connected && view.view === viewId && !manual && <TrainingReview key={view.connected.review?.revision} data={view.connected} nutrition={id === NUTRITION} copy={copy} reload={() => load()} />}
-          {view?.missing.length ? view.missing.slice(0, id === NUTRITION ? 1 : undefined).map((m) => {
+          {shown?.nutrition ? null : training}
+          {view?.missing.length && !view.nutrition ? view.missing.slice(0, id === NUTRITION ? 1 : undefined).map((m) => {
             const tool = manifest.tools.find((t) => t.name === m.tool);
             const input = tool?.kind === "compute" ? tool.input : undefined;
             const target = input ? formView(input) : undefined;
@@ -202,8 +212,9 @@ export function ExtensionPage({ slug }: { slug: string }) {
               <span className={styles.muted}>{copy(p_note(period, "en"), p_note(period, "zh"), p_note(period, "ja"))}</span>
             </div>
           ) : null}
-          {failed ? <p className={styles.error}>{copy("This view could not load. Try again in a moment.", "视图加载失败，请稍后再试。", "表示を読み込めませんでした。しばらくしてからもう一度お試しください。")}</p> : null}
-          {view && view.view === viewId ? <div className={styles.blocks}><Blocks key={viewId === "bills" ? viewId : loads} blocks={visible(view.blocks)} ctx={{ manifest, locale, copy, reload: load, setAt }} /></div>
+          {failed ? <div className={styles.banner} role="alert"><p>{copy("This view could not load. Try again in a moment.", "视图加载失败，请稍后再试。", "表示を読み込めませんでした。しばらくしてからもう一度お試しください。")}</p><button type="button" className="om-button om-button-secondary" onClick={() => void load()}>{copy("Try again", "重试", "再試行")}</button></div> : null}
+          {shown?.nutrition ? <><NutritionView data={shown.nutrition} blocks={visible(shown.blocks)} manifest={manifest} locale={locale} copy={copy} reload={load} openDay={openDay} selectView={selectView} />{training}</>
+            : view && view.view === viewId ? <div className={styles.blocks}><Blocks key={viewId === "bills" ? viewId : loads} blocks={visible(view.blocks)} ctx={{ manifest, locale, copy, reload: load, setAt }} /></div>
             : !failed ? <p className={styles.muted}>{copy("Loading…", "加载中…", "読み込み中…")}</p> : null}
         </>
       )}

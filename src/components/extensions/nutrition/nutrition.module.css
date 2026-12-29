@@ -1,0 +1,214 @@
+/* The Nutrition screens: Today, Report, Foods, Goals and weight. */
+.root { container-type: inline-size; display: grid; gap: var(--space-4); min-inline-size: 0; }
+:where(.root) :where(button, input, select, summary) { font: inherit; }
+.root button:focus-visible, .root summary:focus-visible, .root select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+:where(.root) :where(ul, ol) { margin: 0; padding: 0; list-style: none; }
+:where(.root) :where(h2, h3, p, dl, dd, figure) { margin: 0; }
+.dayLine { color: var(--ink); font-size: var(--text-md); }
+.columns, .halves { display: grid; gap: var(--space-4); align-items: start; grid-template-columns: minmax(0, 1fr); }
+.main, .aside { display: grid; gap: var(--space-4); align-content: start; min-inline-size: 0; }
+@container (min-width: 860px) {
+  .dayLine { display: none; }
+  .columns { grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr); }
+  .halves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.card { display: grid; gap: var(--space-3); min-inline-size: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.title { font-size: var(--text-lg); font-weight: 700; color: var(--ink); }
+.titleRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.label { color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+.hint { color: var(--muted); font-size: var(--text-xs); line-height: var(--leading-snug); }
+.sentence { color: var(--ink); font-size: var(--text-md); line-height: var(--leading-snug); }
+.quiet { padding-block: var(--space-2); color: var(--muted); font-size: var(--text-md); line-height: var(--leading-snug); }
+.sub { color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
+.amount { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.end { margin-inline-start: auto; }
+.rest { display: grid; gap: var(--space-4); }
+
+/* Days */
+.dayBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.dayBar h2 { font-size: var(--text-xl); color: var(--ink); }
+.dayBar input { min-block-size: 36px; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--text-sm); }
+.dayBar input:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.icon { display: inline-grid; flex: none; place-items: center; inline-size: 36px; block-size: 36px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); cursor: pointer; }
+.icon:hover:not(:disabled) { background: var(--panel-soft); color: var(--ink); }
+.icon:disabled { opacity: 0.4; cursor: default; }
+
+/* Choices, chips and small buttons */
+.choices { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.choices button, .small button:not(.link), .portions button, .chip {
+  display: inline-flex; align-items: center; gap: 6px; min-block-size: 34px; padding: 4px 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--panel); color: var(--ink); font-size: var(--text-sm); cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+.choices button:hover, .small button:not(.link):hover, .portions button:hover, .chip:hover { background: var(--panel-soft); border-color: var(--muted); }
+.choices button[aria-pressed="true"] { border-color: var(--green); background: var(--green-soft); color: var(--green); font-weight: 700; }
+.choices button > span { color: var(--muted); }
+.small, .portions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.link { padding: 4px 0; border: 0; background: none; color: var(--green); font-size: inherit; font-weight: 600; text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chip { max-inline-size: 100%; text-align: start; }
+.chip > svg { flex: none; color: var(--green); }
+.chip > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+.chip[data-done] { border-color: var(--green); background: var(--green-soft); }
+.chip[aria-disabled="true"], .wholeMeal[aria-disabled="true"], .small button[aria-disabled="true"] { opacity: 0.6; }
+
+/* Log food */
+.searchRow { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.search { display: flex; flex: 1 1 170px; align-items: center; gap: var(--space-2); min-inline-size: 0; padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--muted); }
+.search:focus-within { border-color: var(--green); outline: 2px solid var(--green); outline-offset: 0; }
+.search svg { flex: none; }
+.search input { flex: 1; min-inline-size: 0; min-block-size: 42px; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: var(--text-md); }
+.results { display: grid; gap: 2px; }
+.results[hidden] { display: none; }
+.results li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); color: var(--ink); font-size: var(--text-md); cursor: pointer; }
+.results li > svg { align-self: center; color: var(--green); }
+.results li[aria-selected="true"] { background: var(--green-soft); box-shadow: inset 2px 0 0 var(--green); }
+.resultName { font-weight: 600; overflow-wrap: anywhere; }
+.resultPortion { flex: 1; min-inline-size: 8ch; color: var(--muted); font-size: var(--text-sm); }
+.suggestions { display: grid; gap: var(--space-2); }
+.whole { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); margin-block-start: var(--space-1); }
+.wholeMeal { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-soft); color: var(--ink); text-align: start; cursor: pointer; }
+.wholeMeal:hover { border-color: var(--line-strong); }
+.wholeMeal > svg { flex: none; color: var(--green); }
+.wholeMeal > span:nth-of-type(1) { display: grid; flex: 1; min-inline-size: 0; font-size: var(--text-sm); }
+.wholeMeal .sub { overflow: hidden; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+
+/* What just happened */
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); color: var(--ink); font-size: var(--text-sm); }
+.status:empty { display: none; }
+.status svg { flex: none; color: var(--ext-good); }
+.status[data-tone="error"] svg { color: var(--red); }
+.status button { padding: 4px 6px; border: 0; background: none; color: var(--green); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* Forms */
+.fields { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); align-items: start; }
+.field { display: grid; gap: 4px; align-content: start; min-inline-size: 0; }
+.field label { color: var(--ink); font-size: var(--text-sm); font-weight: 600; }
+.optional { color: var(--muted); font-size: var(--text-xs); font-weight: 400; }
+.inputWrap { position: relative; display: flex; }
+.field input, .field select { inline-size: 100%; min-inline-size: 0; min-block-size: 38px; padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--text-md); }
+.inputWrap:has(.unit) input { padding-inline-end: 46px; }
+.field input:focus-visible, .field select:focus-visible { border-color: var(--green); outline: 2px solid var(--green); outline-offset: 0; }
+.field input[aria-invalid], .field select[aria-invalid] { border-color: var(--red); }
+.unit { position: absolute; inset-block: 0; inset-inline-end: 0; display: grid; align-items: center; padding-inline-end: 10px; color: var(--muted); font-size: var(--text-sm); pointer-events: none; }
+.problem { color: var(--red); font-size: var(--text-xs); line-height: var(--leading-snug); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.newFood, .editor, .addTo, .profileForm { display: grid; gap: var(--space-3); }
+.editor, .savedMeal, .entry > .inlineForm { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--panel-soft); }
+.inlineForm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); }
+.inlineForm > :global(.om-button) { min-block-size: 38px; }
+.inlineForm .field { flex: 1 1 130px; max-inline-size: 260px; }
+.inlineForm:has(.problem) { align-items: flex-start; }
+.inlineForm:has(.problem) > :global(.om-button) { margin-block-start: 24px; }
+.withUnit { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); grid-column: span 2; }
+.withUnit .field { flex: 1 1 130px; }
+@container (max-width: 380px) { .withUnit { grid-column: auto; } }
+.more summary { padding-block: 6px; color: var(--ink); font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+.more[open] > :not(summary) { margin-block-start: var(--space-2); }
+.preview { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--panel-soft); color: var(--ink); font-size: var(--text-md); }
+.check { display: inline-flex; align-items: center; gap: 6px; min-block-size: 36px; color: var(--ink); font-size: var(--text-sm); cursor: pointer; }
+.check input { inline-size: 16px; block-size: 16px; accent-color: var(--green); }
+
+/* The day */
+.total { display: grid; gap: var(--space-2); }
+.total > p:first-child, .bigNumber { color: var(--muted); font-size: var(--text-md); }
+.total strong, .bigNumber strong { color: var(--ink); font-size: var(--text-3xl); font-weight: 700; line-height: 1.1; }
+.bar { position: relative; display: block; block-size: 8px; border-radius: var(--radius-pill); background: var(--panel-soft); overflow: hidden; }
+.band { position: absolute; inset-block: 0; border-inline: 1px solid var(--muted); background: var(--line); }
+.fill { position: absolute; inset-block: 2px; inset-inline-start: 0; border-radius: 0 4px 4px 0; background: var(--green); transition: inline-size var(--duration-base) var(--ease-out); }
+.nutrients { display: grid; gap: var(--space-3) var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); }
+.nutrients > div { display: grid; gap: 4px; align-content: start; }
+.nutrients dt { color: var(--muted); font-size: var(--text-sm); }
+.nutrients dd { color: var(--ink); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.nutrients dd .sub { font-size: var(--text-xs); }
+.nutrients .bar { block-size: 6px; }
+.nutrients .fill { inset-block: 1px; }
+
+/* Meals */
+.meal { display: grid; gap: 2px; }
+.meal + .meal { padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); }
+.meal > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-3); }
+.meal h3 { color: var(--ink); font-size: var(--text-md); font-weight: 700; }
+.mealActions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-inline-start: auto; }
+.mealActions button { padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.mealActions button:hover { color: var(--ink); }
+.entry { border-radius: var(--radius-sm); }
+.entry[data-fresh] { animation: arrive 1.6s var(--ease-out); }
+@keyframes arrive { from { background: var(--green-soft); } to { background: transparent; } }
+.entryRow { display: flex; align-items: center; gap: 2px; }
+.entryMain { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-inline-size: 0; min-block-size: 38px; padding: 6px var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: start; cursor: pointer; }
+.entryMain:hover { background: var(--panel-soft); }
+.entryMain .sub { flex: 1; min-inline-size: 6ch; }
+.entryMain svg { align-self: center; flex: none; color: var(--muted); transition: transform var(--duration-fast) var(--ease-out); }
+.entryMain[aria-expanded="true"] svg { transform: rotate(180deg); }
+.entryName { overflow-wrap: anywhere; font-size: var(--text-md); }
+.savedMeal { display: grid; gap: var(--space-3); }
+
+/* Water, exercise, weight */
+.extra { display: grid; gap: var(--space-2); }
+.extra + .extra { padding-block-start: var(--space-3); border-block-start: 1px solid var(--line); }
+.extra header { display: flex; align-items: center; gap: var(--space-2); color: var(--muted); }
+.extra h2 { color: var(--ink); font-size: var(--text-md); font-weight: 600; }
+.extraValue { margin-inline-start: auto; color: var(--ink); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.plain li { display: flex; align-items: center; gap: var(--space-2); color: var(--ink); font-size: var(--text-md); }
+.plain .sub { flex: 1; }
+
+/* Report and goals */
+.headline { font-size: var(--text-xl); line-height: var(--leading-snug); color: var(--ink); text-wrap: balance; }
+.next { border-color: var(--green); }
+.next h3 { color: var(--ink); font-size: var(--text-lg); line-height: var(--leading-snug); }
+.next p:not(.label) { color: var(--ink); font-size: var(--text-md); line-height: var(--leading-base); }
+.next > :global(.om-button), .addTo > :global(.om-button) { justify-self: start; }
+.facts { display: grid; }
+.facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); padding-block: 7px; border-block-start: 1px solid var(--line); }
+.facts > div:first-child { border-block-start: 0; }
+.facts dt { color: var(--muted); font-size: var(--text-md); }
+.facts dd { display: grid; justify-items: end; max-inline-size: 100%; color: var(--ink); font-size: var(--text-md); font-variant-numeric: tabular-nums; text-align: end; overflow-wrap: anywhere; }
+.facts strong { font-weight: 600; }
+.steps { display: grid; gap: var(--space-2); counter-reset: step; }
+.steps li { display: flex; gap: var(--space-2); color: var(--ink); font-size: var(--text-sm); line-height: var(--leading-snug); counter-increment: step; }
+.steps li::before { content: counter(step); flex: none; inline-size: 1.4em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chart { display: grid; gap: var(--space-2); min-inline-size: 0; }
+.chart figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-3); }
+.readout { margin-inline-start: auto; color: var(--ink); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.key { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.key::before { inline-size: 16px; block-size: 10px; border-block: 1px solid var(--line-strong); background: var(--panel-soft); content: ""; }
+.plot { position: relative; block-size: 200px; margin-block-end: 24px; border-block-end: 1px solid var(--line-strong); }
+.plot ol { position: absolute; inset: 0; display: flex; }
+.plot li { position: relative; flex: 1; min-inline-size: 0; }
+.plot li button { display: flex; align-items: flex-end; justify-content: center; inline-size: 100%; block-size: 100%; padding: 0 1px; border: 0; border-radius: var(--radius-xs); background: none; cursor: pointer; }
+.plot li button:hover, .plot li button:focus-visible { background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.plotBar { inline-size: min(100%, 24px); min-block-size: 3px; border-radius: 4px 4px 0 0; background: var(--green); }
+.plotBar[data-state="part"] { border: 1px solid var(--green); border-block-end: 0; background: var(--green-soft); }
+.plotBar[data-state="empty"] { block-size: 28px; border: 1px dashed var(--line-strong); border-block-end: 0; background: none; }
+.plotBand { position: absolute; inset-inline: 0; border-block: 1px solid var(--line-strong); background: var(--panel-soft); }
+.tick { position: absolute; inset-block-start: calc(100% + 5px); inset-inline-start: 50%; color: var(--muted); font-size: var(--text-xs); white-space: nowrap; transform: translateX(-50%); }
+.weightPlot { position: relative; block-size: 170px; margin-inline: 44px 10px; margin-block: 8px 4px; touch-action: pan-y; }
+.weightPlot svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
+.weightPlot polyline { fill: none; stroke: var(--green); stroke-width: 2; stroke-linejoin: round; }
+.gridLine, .goalLine { position: absolute; inset-inline: 0; border-block-start: 1px solid var(--line); }
+.gridLine > span { position: absolute; inset-inline-end: calc(100% + 8px); color: var(--muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; transform: translateY(-50%); }
+.goalLine { border-block-start: 1px dashed var(--muted); }
+.goalLine > span { position: absolute; inset-block-end: 2px; inset-inline-start: 0; color: var(--muted); font-size: var(--text-xs); }
+.point { position: absolute; inline-size: 8px; block-size: 8px; border: 2px solid var(--panel); border-radius: 50%; background: var(--green); box-sizing: content-box; transform: translate(-50%, -50%); }
+.point[data-shown] { inline-size: 10px; block-size: 10px; }
+.axis { display: flex; justify-content: space-between; margin-inline: 44px 10px; color: var(--muted); font-size: var(--text-xs); }
+
+@container (max-width: 520px) {
+  .chips[data-short] > :nth-child(n + 7) { display: none; }
+  .entryMain { justify-content: space-between; }
+  .entryMain .entryName { flex: 1; }
+  .entryMain .sub { order: 1; flex-basis: 100%; }
+}
+@media (hover: none), (pointer: coarse) {
+  .choices button, .small button, .portions button, .chip, .icon, .mealActions button, .status button, .link, .check { min-block-size: 44px; }
+  .icon { inline-size: 44px; block-size: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .entry[data-fresh] { animation: none; background: var(--green-soft); }
+  .fill, .entryMain svg, .chip { transition: none; }
+}
+@media (forced-colors: active) {
+  .fill, .plotBar, .point { background: CanvasText; forced-color-adjust: none; }
+  .results li[aria-selected="true"], .choices button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}

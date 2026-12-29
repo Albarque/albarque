@@ -144,6 +144,8 @@ export type ExtensionTool =
 export type Aggregate = {
   collection: string; op: "sum" | "count" | "daily_avg" | "trend_per_week" | "days" | "span_days" | "latest" | "days_within"; field?: string; range: DateRange; excludeToday?: boolean;
   where?: RecordFilter[];
+  /** For `daily_avg`, `days` and `days_within`: leave out days whose total of `field` is below this (a day logged only in part). */
+  minDay?: number;
   low?: { compute: string; output: string }; high?: { compute: string; output: string };
 };
 export type Binding =
@@ -358,7 +360,7 @@ const FIELD_TYPES = new Set<FieldType>(["number", "integer", "string", "text", "
 const COMPOSER_ONLY = new Set<FieldType>(["richtext", "media"]);
 /** Field names the host writes itself. */
 const RESERVED_FIELDS = new Set(["id", "created_at", "updated_at"]);
-const MAX = { collections: 12, fields: 40, tools: 24, views: 8, blocks: 30, skill: 12_000, formulas: 24, templates: 16 };
+const MAX = { collections: 12, fields: 40, tools: 24, views: 8, blocks: 30, skill: 12_000, formulas: 32, templates: 16 };
 export class ManifestError extends Error {
   constructor(readonly problems: string[]) {
     super(`Extension manifest is not valid: ${problems.slice(0, 5).join("; ")}`);
@@ -480,7 +482,8 @@ export function validateManifest(input: unknown): ExtensionManifest {
           }
           need(hasDate(aggregate.collection) && RANGES.has(aggregate.range), `${where} needs a dated collection and a range`);
           checkWhere(aggregate.collection, aggregate.where, where);
-          if (!["days", "span_days", "count"].includes(aggregate.op)) need(["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.field ?? "")?.type ?? ""), `${where} needs a number field`);
+          need(aggregate.minDay === undefined || (["daily_avg", "days", "days_within"].includes(aggregate.op) && typeof aggregate.minDay === "number" && aggregate.minDay > 0 && Boolean(aggregate.field)), `${where} minDay needs a positive number, a field and a per-day op`);
+          if (!["days", "span_days", "count"].includes(aggregate.op) || (aggregate.op === "days" && aggregate.field !== undefined)) need(["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.field ?? "")?.type ?? ""), `${where} needs a number field`);
           known.add(name);
         }
         for (const entry of Array.isArray(t.formulas) ? t.formulas : []) {
