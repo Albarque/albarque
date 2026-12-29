@@ -966,7 +966,7 @@
     "chat": {
       "aria": "Chat thread",
       "you": "You",
-      "placeholderAskMina": "Ask Mina anything…",
+      "placeholderAskMina": "Ask a question…",
       "composerAria": "Message Mina",
       "sendAria": "Send",
       "messages": {
@@ -1440,7 +1440,7 @@
         "archivedLabel": "Archived",
         "name": "Name",
         "categoryDefinition": "Definition",
-        "categoryDefinitionExample": "Mail about Waseda University, including messages from its professors using personal addresses.",
+        "categoryDefinitionExample": "Mail about the workshop, including messages the organizers send from personal addresses.",
         "categoryCreateHint": "Leave this off to review suggested rules first. Simple conditions like a sender or domain can run without AI.",
         "useFullMeaning": "Use AI to judge each email by meaning",
         "asWritten": "Preview by meaning",
@@ -1576,7 +1576,7 @@
           "sender_domain": "example.com",
           "recipient": "team@example.com or example.com",
           "account": "",
-          "sender_name_contains": "Northwind",
+          "sender_name_contains": "Events team",
           "has_attachment": "",
           "notification_pattern": "Backup completed"
         },
@@ -2700,7 +2700,7 @@
       },
       "channels": {
         "label": "Where do you reach people?",
-        "placeholder": "Email list, Instagram, YouTube, website, clients, community..."
+        "placeholder": "Mailing list, social media, video channel, website, community…"
       },
       "contentOrOffer": {
         "label": "What do you make or offer?",
@@ -3075,8 +3075,7 @@
     "outlookOption": "Connect @outlook.com / @hotmail.com / @live.com",
     "useAuthEmail": "Use my account email ({email})",
     "emailLabel": "Email address",
-    "emailPlaceholderGmail": "you@gmail.com",
-    "emailPlaceholderOutlook": "you@outlook.com",
+    "emailPlaceholder": "you@example.com",
     "appPasswordHelpGmail": "Gmail requires an app password instead of your regular password.",
     "appPasswordHelpOutlook": "Sign in with Microsoft. No app password is needed.",
     "twoStepTitle": "Before creating a Gmail app password, turn on 2-Step Verification.",
@@ -3855,7 +3854,7 @@
     },
     "cta": {
       "emailLabel": "Work email",
-      "emailPlaceholder": "you@company.com",
+      "emailPlaceholder": "you@example.com",
       "submit": "Request access",
       "submitting": "Submitting…",
       "success": "Thanks — we got your request. We'll email you when access opens.",
@@ -4669,9 +4668,9 @@
     "setupTitle": "Set up with Alba",
     "managerPrompt": "Tell me what the work is about, who’s involved, and what I should look for. You can add email examples or mention an alternate address.",
     "projectName": "Project name",
-    "nameExample": "Paper 1 revisions with Prof. Hale",
+    "nameExample": "Report revisions",
     "description": "What should Alba look for?",
-    "descriptionExample": "Find my emails with Prof. Hale about \"Table 11\" and \"Paper 1 revisions\". He also writes from his personal address.",
+    "descriptionExample": "Find emails about the draft report and revised charts. Include messages my editor sent from a personal address.",
     "since": "Search from (optional)",
     "examples": "Example emails ({count})",
     "inboxExample": "Email selected in Inbox",
@@ -5506,7 +5505,7 @@
     },
     "customProvider": "Other address (OpenAI-compatible)",
     "localProvider": "{name} (this computer)",
-    "searchPlaceholder": "Type to search: OpenRouter, DeepSeek…",
+    "searchPlaceholder": "Search by provider name…",
     "providerList": "Providers",
     "showProviders": "Show providers",
     "providerNoMatch": "No provider matches “{query}”.",

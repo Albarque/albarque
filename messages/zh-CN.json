@@ -966,7 +966,7 @@
     "chat": {
       "aria": "聊天记录",
       "you": "你",
-      "placeholderAskMina": "向 Mina 提问…",
+      "placeholderAskMina": "输入问题…",
       "composerAria": "给 Mina 发送消息",
       "sendAria": "发送",
       "messages": {
@@ -1440,7 +1440,7 @@
         "archivedLabel": "已归档",
         "name": "名称",
         "categoryDefinition": "定义",
-        "categoryDefinitionExample": "与早稻田大学有关的邮件，包括教授用个人邮箱发来的消息。",
+        "categoryDefinitionExample": "与工作坊有关的邮件，包括主办方用个人邮箱发来的消息。",
         "categoryCreateHint": "先创建草稿，检查建议的规则后再启用。",
         "useFullMeaning": "由 AI 逐封判断邮件语义",
         "asWritten": "按语义预览",
@@ -1576,7 +1576,7 @@
           "sender_domain": "example.com",
           "recipient": "team@example.com 或 example.com",
           "account": "",
-          "sender_name_contains": "Northwind",
+          "sender_name_contains": "活动筹备组",
           "has_attachment": "",
           "notification_pattern": "备份已完成"
         },
@@ -2700,7 +2700,7 @@
       },
       "channels": {
         "label": "你在哪里触达受众？",
-        "placeholder": "邮件列表、Instagram、YouTube、网站、客户、社区..."
+        "placeholder": "邮件列表、社交媒体、视频频道、网站、社群等"
       },
       "contentOrOffer": {
         "label": "你创作或提供什么？",
@@ -3075,8 +3075,7 @@
     "outlookOption": "连接 @outlook.com / @hotmail.com / @live.com",
     "useAuthEmail": "使用我的登录邮箱（{email}）",
     "emailLabel": "邮箱地址",
-    "emailPlaceholderGmail": "you@gmail.com",
-    "emailPlaceholderOutlook": "you@outlook.com",
+    "emailPlaceholder": "you@example.com",
     "appPasswordHelpGmail": "Gmail 不能用普通密码登录，需要使用应用专用密码。",
     "appPasswordHelpOutlook": "使用 Microsoft 登录，无需应用密码。",
     "twoStepTitle": "创建 Gmail 应用专用密码前，请先开启两步验证。",
@@ -3855,7 +3854,7 @@
     },
     "cta": {
       "emailLabel": "工作邮箱",
-      "emailPlaceholder": "you@company.com",
+      "emailPlaceholder": "you@example.com",
       "submit": "申请邀请",
       "submitting": "提交中…",
       "success": "谢谢——我们已收到你的申请，开放访问时会通过邮件通知你。",
@@ -4669,9 +4668,9 @@
     "setupTitle": "与 Alba 一起创建项目",
     "managerPrompt": "告诉我工作内容、参与者和查找线索。你可以选择示例邮件，也可以提供对方的其他邮箱地址。",
     "projectName": "项目名称",
-    "nameExample": "与何教授修订论文一",
+    "nameExample": "报告修订",
     "description": "希望 Alba 查找什么？",
-    "descriptionExample": "查找我与何教授讨论“表 11”和“论文一修订”的邮件。他有时会用个人邮箱。",
+    "descriptionExample": "查找关于报告初稿和图表修改的邮件，也包括编辑用个人邮箱发来的邮件。",
     "since": "搜索起始日期（可选）",
     "examples": "示例邮件（{count}）",
     "inboxExample": "在收件箱选择的邮件",
@@ -5506,7 +5505,7 @@
     },
     "customProvider": "其他地址（兼容 OpenAI）",
     "localProvider": "{name}（本机）",
-    "searchPlaceholder": "输入以搜索：OpenRouter、DeepSeek…",
+    "searchPlaceholder": "按服务商名称搜索…",
     "providerList": "服务商",
     "showProviders": "显示服务商",
     "providerNoMatch": "没有与“{query}”匹配的服务商。",

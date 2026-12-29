@@ -966,7 +966,7 @@
     "chat": {
       "aria": "チャットスレッド",
       "you": "あなた",
-      "placeholderAskMina": "ミナに質問する…",
+      "placeholderAskMina": "質問を入力…",
       "composerAria": "ミナにメッセージを送る",
       "sendAria": "送信",
       "messages": {
@@ -1440,7 +1440,7 @@
         "archivedLabel": "アーカイブ",
         "name": "名前",
         "categoryDefinition": "定義",
-        "categoryDefinitionExample": "早稲田大学に関するメール。教授が個人アドレスから送る連絡も含める。",
+        "categoryDefinitionExample": "ワークショップに関するメール。主催者が個人のアドレスから送った連絡も含める。",
         "categoryCreateHint": "下書きを作成し、有効化する前にルールを確認します。",
         "useFullMeaning": "メールごとに AI が意味を判断する",
         "asWritten": "意味でプレビュー",
@@ -1576,7 +1576,7 @@
           "sender_domain": "example.com",
           "recipient": "team@example.com または example.com",
           "account": "",
-          "sender_name_contains": "Northwind",
+          "sender_name_contains": "イベント事務局",
           "has_attachment": "",
           "notification_pattern": "バックアップ完了"
         },
@@ -2700,7 +2700,7 @@
       },
       "channels": {
         "label": "あなたが人々にどのように接点を持っていますか？",
-        "placeholder": "メールリスト、Instagram、YouTube、ウェブサイト、クライアント、コミュニティ..."
+        "placeholder": "メーリングリスト、SNS、動画チャンネル、ウェブサイト、コミュニティなど"
       },
       "contentOrOffer": {
         "label": "あなたが作成または提供するものは何ですか？",
@@ -3075,8 +3075,7 @@
     "outlookOption": "@outlook.com / @hotmail.com / @live.comを接続",
     "useAuthEmail": "アカウントメール ({email}) を使用",
     "emailLabel": "メールアドレス",
-    "emailPlaceholderGmail": "you@gmail.com",
-    "emailPlaceholderOutlook": "you@outlook.com",
+    "emailPlaceholder": "you@example.com",
     "appPasswordHelpGmail": "Gmailでは通常のパスワードの代わりにアプリパスワードが必要です。",
     "appPasswordHelpOutlook": "Microsoftでサインイン。アプリパスワードは必要ありません。",
     "twoStepTitle": "Gmailアプリパスワードを作成する前に、2段階認証をオンにします。",
@@ -3855,7 +3854,7 @@
     },
     "cta": {
       "emailLabel": "業務用メール",
-      "emailPlaceholder": "you@company.com",
+      "emailPlaceholder": "you@example.com",
       "submit": "アクセスを要求する",
       "submitting": "送信中…",
       "success": "ありがとうございます。要求を受け付けました。アクセスが開くときにメールでお知らせします。",
@@ -4669,9 +4668,9 @@
     "setupTitle": "Albaとセットアップ",
     "managerPrompt": "作業の内容、関与する人物、確認すべき点を教えてください。メールの例を追加したり、別のアドレスを指定することもできます。",
     "projectName": "プロジェクト名",
-    "nameExample": "Paper 1 編集のための Hale 教授とのミーティング",
+    "nameExample": "報告書の修正",
     "description": "Albaが確認すべき点は？",
-    "descriptionExample": "Hale 教授とのメールで \"Table 11\" と \"Paper 1 編集\" についてのメールを探してください。彼は個人アドレスからもメールを送ります。",
+    "descriptionExample": "報告書の草稿と修正した図表に関するメールを探してください。編集担当者が個人のアドレスから送ったメールも含めてください。",
     "since": "検索期間（任意）",
     "examples": "メールの例 ({count})",
     "inboxExample": "受信トレイで選択したメール",
@@ -5506,7 +5505,7 @@
     },
     "customProvider": "その他のアドレス（OpenAI互換）",
     "localProvider": "{name}（このコンピューター）",
-    "searchPlaceholder": "入力して検索：OpenRouter、DeepSeek…",
+    "searchPlaceholder": "プロバイダー名で検索…",
     "providerList": "プロバイダー",
     "showProviders": "プロバイダーを表示",
     "providerNoMatch": "「{query}」に一致するプロバイダーはありません。",
