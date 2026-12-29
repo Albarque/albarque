@@ -7,6 +7,7 @@
  * Media fields hold ids of files kept in Albarque's data folder.
  */
 
+import type { JournalFields } from "./manifest";
 export const RICH_BLOCK_TYPES = ["p", "h", "li", "todo", "quote"] as const;
 export type RichBlockType = (typeof RICH_BLOCK_TYPES)[number];
 export type RichBlock = { t: RichBlockType; text: string; done?: boolean };
@@ -65,6 +66,16 @@ export function richTextPlain(value: unknown, maxLength = Infinity): string {
   if (!doc) return "";
   const text = doc.blocks.map((b) => (b.t === "li" ? `• ${b.text}` : b.t === "todo" ? `${b.done ? "☑" : "☐"} ${b.text}` : b.text)).filter((line) => line.trim()).join("\n");
   return text.length > maxLength ? `${text.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…` : text;
+}
+/**
+ * Whether an entry holds nothing: no words, mood, energy or photos. A page style, a layout or the
+ * private mark is not something written.
+ */
+export function isBlankEntry(fields: JournalFields, data: Record<string, unknown>) {
+  const doc = parseRichText(data[fields.text]);
+  return !doc?.blocks.some((b) => b.text.trim())
+    && !(fields.mark && data[fields.mark]) && !(fields.energy && typeof data[fields.energy] === "number")
+    && !(fields.media && mediaIds(data[fields.media]).length);
 }
 /** Media ids in a media field's stored value, in order. */
 export function mediaIds(value: unknown): string[] {

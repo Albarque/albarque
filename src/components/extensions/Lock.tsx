@@ -5,6 +5,8 @@ import type { ResolvedBlock } from "@/lib/server/extensions/runtime";
 import type { Copy } from "./copy";
 import { announceExtensionsChanged } from "./extensions-client";
 import { startVisiblePolling } from "@/lib/visible-polling";
+import { clearKept, resumeDrafts, settleDrafts } from "./journal/drafts";
+import { commitRemovals } from "./journal/removals";
 import styles from "./journal/journal.module.css";
 /**
  * The PIN lock on an extension's pages: the screen that asks for the PIN, the
@@ -21,13 +23,16 @@ async function act(extensionId: string, body: Record<string, unknown>): Promise<
   if (!response.ok) throw json as LockError;
   return json as LockStatus;
 }
+/** What couldn't be saved while the pages were locked is saved now. */
+const opened = (extensionId: string) => (status: LockStatus) => { resumeDrafts(extensionId); return status; };
 export const lockApi = {
   status: (extensionId: string) => fetch(base(extensionId), { cache: "no-store" }).then((r) => r.json() as Promise<LockStatus>),
-  unlock: (extensionId: string, pin: string) => act(extensionId, { action: "unlock", pin }),
+  unlock: (extensionId: string, pin: string) => act(extensionId, { action: "unlock", pin }).then(opened(extensionId)),
   touch: (extensionId: string) => act(extensionId, { action: "touch" }),
-  lock: (extensionId: string) => act(extensionId, { action: "lock" }),
+  /** Saves the last words first, because a locked diary refuses them. */
+  lock: (extensionId: string) => Promise.all([settleDrafts(extensionId), commitRemovals(extensionId)]).then(() => act(extensionId, { action: "lock" })),
   set: (extensionId: string, pin: string, currentPin?: string) => act(extensionId, { action: "set", pin, ...(currentPin ? { currentPin } : {}) }),
-  recover: (extensionId: string, code: string, pin: string) => act(extensionId, { action: "recover", code, pin }),
+  recover: (extensionId: string, code: string, pin: string) => act(extensionId, { action: "recover", code, pin }).then(opened(extensionId)),
   minutes: (extensionId: string, minutes: number) => act(extensionId, { action: "minutes", minutes }),
   off: (extensionId: string, pin: string) => act(extensionId, { action: "off", pin }),
 };
@@ -79,6 +84,8 @@ export function LockScreen({ extensionId, name, copy: c, onUnlocked }: { extensi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<string | null>(null);
+  // Nothing already saved stays in the page's memory behind the lock.
+  useEffect(() => clearKept(extensionId), [extensionId]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -182,7 +189,7 @@ export function LockSettingsBlock({ block, ctx }: { block: Extract<ResolvedBlock
   const ready = form === "off" ? PIN.test(current) : PIN.test(pin) && again.length > 0 && (form !== "change" || PIN.test(current));
 
   return (
-    <section className={styles.section}>
+    <section className={styles.section} data-tour="lock-settings">
       <h2 className={styles.dayTitle}>{block.label}</h2>
       {recovery ? <RecoveryCode code={recovery} c={c} onDone={() => setRecovery(null)} /> : null}
       <div className={styles.settings}>
@@ -220,12 +227,13 @@ export function LockSettingsBlock({ block, ctx }: { block: Extract<ResolvedBlock
             <div className={styles.segmented} role="radiogroup">
               {MINUTES.map((m) => (
                 <label key={m} className={styles.segment}>
-                  <input type="radio" name="lock-minutes" checked={minutes === m} onChange={() => { setMinutes(m); run(lockApi.minutes(id, m)); }} />
+                  <input type="radio" name="lock-minutes" checked={minutes === m} onChange={() => run(lockApi.minutes(id, m))} />
                   <span>{m === 60 ? c("1 hour", "1 小时", "1時間") : c(`${m} min`, `${m} 分钟`, `${m}分`)}</span>
                 </label>
               ))}
             </div>
             <span className={styles.muted}>{c("of no activity. Closing the app locks it too.", "无操作后。关闭应用也会上锁。", "操作がないとき。アプリを閉じてもロックされます。")}</span>
+            {error && !form ? <p className={styles.error} role="alert">{error}</p> : null}
           </fieldset>
         ) : null}
       </div>

@@ -1,7 +1,9 @@
 "use client";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { BookHeart, MessageCircleQuestion, Sparkles } from "lucide-react";
 import type { CompanionSettings } from "@/lib/extensions/companion";
+import { hasAssistant } from "@/lib/extensions/edition";
 import type { ResolvedBlock } from "@/lib/server/extensions/runtime";
 import { ASSISTANT_NAME } from "@/lib/assistant-name";
 import { companionApi, formatDay } from "./journal-client";
@@ -129,6 +131,15 @@ export function CompanionSettingsBlock({ block, ctx }: { block: Block<"companion
     });
   };
   const on = settings.learning === true;
+  if (!hasAssistant(ctx.manifest)) return (
+    <section className={styles.section}>
+      <h2 className={styles.dayTitle}>{c("Privacy", "隐私", "プライバシー")}</h2>
+      <p className={styles.settingsNote}>{c("Your entries, photos and drawings are kept in Albarque's data folder. This edition has no assistant, so nothing you write is sent anywhere.",
+        "日记、照片和手绘都保存在 Albarque 的数据文件夹里。这个版本没有助手，你写的内容不会发送到任何地方。",
+        "日記・写真・絵は Albarque のデータフォルダーに保存されます。この版にアシスタントはなく、書いた内容がどこかに送られることはありません。")}</p>
+      <p className={styles.settingsNote}><Link className={styles.link} href="/extensions?tab=installed">{c("Export or delete your diary", "导出或删除日记", "日記の書き出しと削除")}</Link></p>
+    </section>
+  );
   return (
     <section className={styles.section}>
       {ctx.manifest.permissions.includes("notifications") ? (

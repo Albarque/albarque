@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link2 } from "lucide-react";
 import { accessKey, canAsk, chatRead, linked, NUTRITION, WORKOUT, type SetupChoice } from "@/lib/extensions/access";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
+import { hasAssistant } from "@/lib/extensions/edition";
 import { companionSettings } from "@/lib/extensions/companion";
 import { guessCurrency, COMMON_CURRENCIES } from "./format";
 import { text, type Copy } from "./copy";
@@ -45,7 +46,8 @@ export function SetupChoices({ listing, partner, setup, copy: c, locale }: {
   const { manifest: m } = listing;
   const nutrition = m.id === NUTRITION;
   const config = m.collections.find(f => f.id === (nutrition ? "profile" : "settings"));
-  const d = x.companion;
+  // Without an assistant there is nobody to switch on.
+  const d = hasAssistant(m) ? x.companion : undefined;
   const chat = x.chat ?? x.read;
   const toggle = (label: string, on: boolean | undefined, update: (v: boolean) => void, hint?: string) =>
     <label className={styles.choice}><span>{label}{hint && <small>{hint}</small>}</span>

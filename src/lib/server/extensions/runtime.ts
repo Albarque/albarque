@@ -4,7 +4,7 @@ import { needsConversion, transactionCurrency, categoryColor, currencyDigits } f
 import { accessKey, canAsk, NUTRITION, WORKOUT } from "@/lib/extensions/access";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
 import { permissionsGranted, type Aggregate, type Binding, type DateRange, type ExtensionManifest, type ExtensionTool, type JournalFields, type RecordFilter, type ViewBlock } from "@/lib/extensions/manifest";
-import { lookBack, mediaIds, richTextPlain } from "@/lib/extensions/journal";
+import { isBlankEntry, lookBack, mediaIds, monthDay, monthsBefore, richTextPlain } from "@/lib/extensions/journal";
 import { addDays, cleanSender, localDate, matchesWhere, senderFor, rangeEnd, rangeStart, type Period, type RecordData } from "@/lib/extensions/records";
 import { evaluateFormula, FormulaInputMissing } from "@/lib/extensions/formula";
 import { catalogExtension } from "./catalog";
@@ -359,11 +359,12 @@ export type ResolvedBlock =
   | ResolvedTips
   | { type: "options"; label: string; collection: string; field: string; store: string; empty?: string;
       rows: { key: string; label: string; color?: string; builtIn: boolean; hidden: boolean; renamed: boolean; recordId: string | null; count: number }[] }
-  | { type: "composer"; label: string; collection: string; fields: JournalFields; date: string; entries: JournalEntry[]; companion?: { learning: boolean | null; defaultPrivate: boolean } }
+  | { type: "composer"; label: string; collection: string; fields: JournalFields; date: string; entries: JournalEntry[]; companion?: CompanionFlags;
+      /** Yesterday, when it has no entry although the days before it do. */
+      missed?: string }
   | { type: "month"; label: string; collection: string; fields: JournalFields; month: string; days: JournalDay[] }
   | { type: "pixels"; label: string; collection: string; fields: JournalFields; year: string; days: JournalDay[] }
   | { type: "trends"; label: string; collection: string; fields: JournalFields; trends: Trends; calendar: boolean }
-  | { type: "timeline"; label: string; collection: string; fields: JournalFields; entries: JournalEntry[]; truncated: boolean }
   /** Pins for places Alba found, the entries behind them, and who was mentioned with them (for the person filter). */
   | { type: "map"; label: string; collection: string; fields: JournalFields; pins: PlacePin[]; entries: JournalEntry[]; people: { name: string; entries: string[] }[]; waiting: number; unfound: string[]; lookups: boolean }
   /** The years that have entries, newest first, with how many; the page loads the entries it prints. */
@@ -372,6 +373,8 @@ export type ResolvedBlock =
   | { type: "companion"; label: string; collection: string; fields: JournalFields; settings: CompanionSettings; proposals: JournalEntry[]; prompt: { id: string; date: string; question: string } | null }
   | { type: "companionSettings"; label: string; settings: CompanionSettings; error: string | null }
   | { type: "lockSettings"; label: string; enabled: boolean; minutes: number | null };
+/** What the pages need to know about Alba's part to offer the private mark. */
+export type CompanionFlags = { learning: boolean | null; defaultPrivate: boolean };
 /** One record of a journal collection, as the journal blocks show it. `data` is there only when the block edits it. */
 export type JournalEntry = {
   id: string; date: string; excerpt: string; mark: string | null; media: string[]; template: string | null; layout: string | null;
@@ -383,6 +386,9 @@ export type JournalEntry = {
   /** A recap Alba wrote of the week that ends that day, or of the year. */
   recap?: "week" | "year";
   data?: RecordData;
+  /** When it was written and last changed, with `data`. */
+  createdAt?: string;
+  updatedAt?: string;
   /** What Alba found in it: chips and proposals (only where the block edits it). */
   mentions?: JournalMention[];
 };
@@ -391,7 +397,9 @@ export type JournalMention = { id: string; kind: string; label: string; ref: str
 export type JournalDay = { date: string; mark: string | null; media: string | null; excerpt: string; count: number; alba?: true };
 export type ViewMissingInputs = { tool: string; fields: string[] };
 const EXCERPT = 280;
-function journalEntry(context: ExtensionContext, collection: string, fields: JournalFields, record: StoredRecord, full = false): JournalEntry {
+/** How many days back "you missed yesterday" looks for a habit. */
+const MISSED_LOOKBACK = 14;
+export function journalEntry(context: ExtensionContext, collection: string, fields: JournalFields, record: StoredRecord, full = false): JournalEntry {
   const pick = (name?: string) => (name && typeof record.data[name] === "string" ? record.data[name] as string : null);
   return {
     id: record.id, date: dayOf(context, collection, record), excerpt: richTextPlain(record.data[fields.text], EXCERPT),
@@ -399,12 +407,30 @@ function journalEntry(context: ExtensionContext, collection: string, fields: Jou
     ...(fields.author && record.data[fields.author] === "alba" ? { alba: true as const } : {}),
     ...(fields.private && record.data[fields.private] === true ? { private: true as const } : {}),
     ...(fields.recap && (record.data[fields.recap] === "week" || record.data[fields.recap] === "year") ? { recap: record.data[fields.recap] as "week" | "year" } : {}),
-    ...(full ? { data: record.data, ...(!withinReadingScope(context.install.settings.companion, record) ? { earlier: true as const } : {}) } : {}),
+    ...(full ? { data: record.data, createdAt: record.createdAt, updatedAt: record.updatedAt, ...(!withinReadingScope(context.install.settings.companion, record) ? { earlier: true as const } : {}) } : {}),
   };
 }
-const mentionOf = (m: StoredRecord): JournalMention => ({ id: m.id, kind: String(m.data.kind), label: String(m.data.label), ref: typeof m.data.ref === "string" ? m.data.ref : null, state: String(m.data.state ?? "auto") });
-/** Alba's entries the user hasn't kept yet appear only on Alba's cards, never in the look-back views. */
-const shown = (fields: JournalFields) => (record: StoredRecord) => !(fields.author && fields.status && record.data[fields.author] === "alba" && record.data[fields.status] === "proposed");
+export const mentionOf = (m: StoredRecord): JournalMention => ({ id: m.id, kind: String(m.data.kind), label: String(m.data.label), ref: typeof m.data.ref === "string" ? m.data.ref : null, state: String(m.data.state ?? "auto") });
+/**
+ * Entries that belong in the diary's pages. Alba's entries the user hasn't kept yet appear only on
+ * Alba's cards, and an entry that was emptied of everything is not a day written.
+ */
+export const shown = (fields: JournalFields) => (record: StoredRecord) => !isBlankEntry(fields, record.data)
+  && !(fields.author && fields.status && record.data[fields.author] === "alba" && record.data[fields.status] === "proposed");
+/** Every record of a collection up to a day, newest first, past the limit of one read. */
+export async function allRecords(records: ExtensionRecords, collection: string, to: string) {
+  const all: StoredRecord[] = [];
+  for (;;) {
+    const page = await records.list(collection, { to, offset: all.length });
+    all.push(...page);
+    if (page.length < RECORD_READ_LIMIT) return all;
+  }
+}
+export function companionFlags(context: ExtensionContext, collection: string): CompanionFlags | undefined {
+  if (context.manifest.companion?.collection !== collection) return undefined;
+  const { learning, defaultPrivate } = companionSettings(context.install.settings.companion);
+  return { learning, defaultPrivate };
+}
 /** Records grouped by day (records arrive newest first, so the first one seen is the newest). */
 export function journalDays(context: ExtensionContext, collection: string, fields: JournalFields, records: StoredRecord[]): JournalDay[] {
   const days = new Map<string, JournalDay>();
@@ -420,7 +446,7 @@ export function journalDays(context: ExtensionContext, collection: string, field
   }
   return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
-const monthEnd = (month: string) => {
+export const monthEnd = (month: string) => {
   const [y, m] = month.split("-").map(Number);
   return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
 };
@@ -697,16 +723,18 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
       case "import": return { type: "import", label: text(block.label) };
       case "suggestSenders": return { type: "suggestSenders", label: text(block.label) };
       case "composer": {
-        const records = (await context.records.list(block.collection, { from: context.today, to: context.today })).filter(shown(block.fields));
-        const entries = records.map((r) => journalEntry(context, block.collection, block.fields, r, true));
-        let companion: { learning: boolean | null; defaultPrivate: boolean } | undefined;
-        if (context.manifest.companion?.collection === block.collection) {
-          const settings = companionSettings(context.install.settings.companion);
-          companion = { learning: settings.learning, defaultPrivate: settings.defaultPrivate };
+        const yesterday = addDays(context.today, -1);
+        const recent = (await context.records.list(block.collection, { from: addDays(context.today, -MISSED_LOOKBACK), to: context.today })).filter(shown(block.fields));
+        const entries = recent.filter((r) => dayOf(context, block.collection, r) === context.today).map((r) => journalEntry(context, block.collection, block.fields, r, true));
+        const companion = companionFlags(context, block.collection);
+        if (companion) {
           const mentions = await mentionsOf(context, entries.map((e) => e.id), context.today, context.today);
           for (const entry of entries) entry.mentions = mentions.filter((m) => m.data.entry === entry.id).map(mentionOf);
         }
-        return { type: "composer", label: text(block.label), collection: block.collection, fields: block.fields, date: context.today, entries, ...(companion ? { companion } : {}) };
+        // Someone who writes most days may want to fill the gap. After a longer break nothing is said.
+        const earlier = recent.map((r) => dayOf(context, block.collection, r)).filter((date) => date < context.today);
+        return { type: "composer", label: text(block.label), collection: block.collection, fields: block.fields, date: context.today, entries,
+          ...(companion ? { companion } : {}), ...(earlier.length && !earlier.includes(yesterday) ? { missed: yesterday } : {}) };
       }
       case "companion": {
         const companion = context.manifest.companion!;
@@ -762,16 +790,11 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
         const records = await context.records.list(block.collection, { from: `${year}-01-01`, to: `${year}-12-31` });
         return { type: "pixels", label: text(block.label), collection: block.collection, fields: block.fields, year, days: journalDays(context, block.collection, block.fields, records) };
       }
-      case "timeline": {
-        const records = (await context.records.list(block.collection, { to: context.today })).filter(shown(block.fields));
-        return { type: "timeline", label: text(block.label), collection: block.collection, fields: block.fields,
-          entries: records.map((r) => journalEntry(context, block.collection, block.fields, r)), truncated: records.length >= RECORD_READ_LIMIT };
-      }
       case "map": {
         const companion = context.manifest.companion;
         const settings = companionSettings(context.install.settings.companion);
-        const mentions = companion ? await context.records.list(companion.mentions, { to: context.today }) : [];
-        const records = (await context.records.list(block.collection, { to: context.today })).filter(shown(block.fields));
+        const mentions = companion ? await allRecords(context.records, companion.mentions, context.today) : [];
+        const records = mentions.length ? (await allRecords(context.records, block.collection, context.today)).filter(shown(block.fields)) : [];
         const ids = new Set(records.map((r) => r.id));
         const pins = pinsOf(mentions, ids);
         const pinned = new Set(pins.flatMap((p) => p.entries));
@@ -792,7 +815,7 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
       }
       case "book": {
         const counts = new Map<string, number>();
-        for (const r of (await context.records.list(block.collection, { to: context.today })).filter(shown(block.fields))) {
+        for (const r of (await allRecords(context.records, block.collection, context.today)).filter(shown(block.fields))) {
           const year = dayOf(context, block.collection, r).slice(0, 4);
           if (/^\d{4}$/.test(year)) counts.set(year, (counts.get(year) ?? 0) + 1);
         }
@@ -800,8 +823,14 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
           years: [...counts].sort((a, b) => b[0].localeCompare(a[0])).map(([year, entries]) => ({ year, entries })) };
       }
       case "onthisday": {
-        const records = (await context.records.list(block.collection, { to: addDays(context.today, -1) })).filter(shown(block.fields))
-          .filter((r) => lookBack(context.today, dayOf(context, block.collection, r)) !== undefined);
+        // Each day is asked for by date, so an anniversary is found however many entries came after it.
+        const [oldest] = await context.records.list(block.collection, { to: addDays(context.today, -1), oldestFirst: true, limit: 1 });
+        const first = oldest ? Number(dayOf(context, block.collection, oldest).slice(0, 4)) : Infinity;
+        const thisYear = Number(context.today.slice(0, 4));
+        const days = [monthsBefore(context.today, 1), monthsBefore(context.today, 6)];
+        for (let year = thisYear - 1; year >= Math.max(first, thisYear - 120); year--) days.push(`${String(year).padStart(4, "0")}-${monthDay(context.today)}`);
+        const records = (await Promise.all(days.filter((day) => day !== undefined).map((day) => context.records.list(block.collection, { from: day, to: day })))).flat()
+          .filter(shown(block.fields)).filter((r) => lookBack(context.today, dayOf(context, block.collection, r)) !== undefined);
         return { type: "onthisday", label: text(block.label), collection: block.collection, fields: block.fields, date: context.today,
           entries: records.map((r) => journalEntry(context, block.collection, block.fields, r)), empty: block.empty ? text(block.empty) : undefined };
       }

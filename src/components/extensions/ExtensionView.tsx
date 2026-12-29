@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useInputsChanged } from "@/lib/use-render-inputs";
 import { Fragment, useState, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
@@ -12,16 +13,17 @@ import { announceExtensionsChanged, askAlbaHref, extensionsApi, useGo } from "./
 import { text, type Copy } from "./copy";
 import styles from "./extensions.module.css";
 import { formatNumber, formatValue } from "./format";
-import { ComposerBlock, MonthBlock, OnThisDayBlock, PixelsBlock, TimelineBlock } from "./journal/Journal";
+import { ComposerBlock, MonthBlock, OnThisDayBlock, PixelsBlock } from "./journal/Journal";
 import { CompanionBlock, CompanionSettingsBlock } from "./journal/Companion";
 import { LockSettingsBlock } from "./Lock";
-import { TrendsBlock } from "./journal/Trends";
-import { BookBlock } from "./journal/Book";
-import { MapBlock } from "./journal/PlacesMap";
 import { RecurringBills } from "./RecurringBills";
 import { CurrencyInput, LimitWarnings, SetupCard, SourcesBlock, SplitPanel, SuggestSenders } from "./MoneyBlocks";
 import { currentUndoScope, pendingBatches } from "./pending-writes";
 import { OptionTips } from "./OptionTips";
+// Only a diary shows these, and not on its first view.
+const TrendsBlock = dynamic(() => import("./journal/Trends").then((m) => m.TrendsBlock));
+const BookBlock = dynamic(() => import("./journal/Book").then((m) => m.BookBlock));
+const MapBlock = dynamic(() => import("./journal/PlacesMap").then((m) => m.MapBlock));
 type Ctx = { manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void; setAt?: (date: string) => void };
 function collectionOf(manifest: ExtensionManifest, id: string) {
   return manifest.collections.find((c) => c.id === id)!;
@@ -70,7 +72,6 @@ function Block({ block, ctx }: { block: ResolvedBlock; ctx: Ctx }) {
     case "month": return <MonthBlock block={block} ctx={ctx} />;
     case "pixels": return <PixelsBlock block={block} ctx={ctx} />;
     case "trends": return <TrendsBlock block={block} ctx={ctx} />;
-    case "timeline": return <TimelineBlock block={block} ctx={ctx} />;
     case "book": return <BookBlock block={block} ctx={ctx} />;
     case "map": return <MapBlock block={block} ctx={ctx} />;
     case "onthisday": return <OnThisDayBlock block={block} ctx={ctx} />;

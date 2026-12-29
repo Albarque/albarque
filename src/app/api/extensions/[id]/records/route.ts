@@ -27,6 +27,7 @@ const BATCH = /^[A-Za-z0-9-]{8,64}$/;
 const BATCH_LIMIT = 40;
 /**
  * Add a record from one of the extension's forms (a single-record collection is replaced).
+ * A `key` names the new record, so a page that never heard back can send it again without making two.
  * With `items` and a `batch` id, adds several records together (the foods of a meal): every item is
  * checked before any is written, and each is keyed by the batch and its place, so retrying the same
  * batch after a failure writes only the items that are missing.
@@ -35,7 +36,7 @@ export const POST = withRouteAuth(async (user, request: NextRequest, context: Co
   const { id } = await context.params;
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   if (typeof body?.collection === "string" && Array.isArray(body.items)) return addBatch(user.id, request, id, body);
-  if (typeof body?.collection !== "string" || !body.data || typeof body.data !== "object") return NextResponse.json({ error: "invalid" }, { status: 400 });
+  if (typeof body?.collection !== "string" || !body.data || typeof body.data !== "object" || (body.key !== undefined && (typeof body.key !== "string" || !BATCH.test(body.key)))) return NextResponse.json({ error: "invalid" }, { status: 400 });
   try {
     const extension = await openForPage(request, user.id, id, { timeZone: cleanTimeZone(body.timeZone) });
     const collection = extension.records.collection(body.collection);
@@ -51,7 +52,7 @@ export const POST = withRouteAuth(async (user, request: NextRequest, context: Co
       data = { ...rest, [companion.fields.author]: "you" };
       if (defaults) defaults[companion.fields.private] = companionSettings(extension.install.settings.companion).defaultPrivate;
     }
-    const record = await extension.records.insert(collection.id, data, { source: { kind: "form" }, defaults });
+    const record = await extension.records.insert(collection.id, data, { source: { kind: "form" }, defaults, ...(body.key ? { key: `form:${collection.id}:${body.key as string}` } : {}) });
     return NextResponse.json({ record }, { status: 201 });
   } catch (error) {
     return extensionErrorResponse(error);

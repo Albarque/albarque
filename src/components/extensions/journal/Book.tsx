@@ -147,7 +147,7 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
             <option value="Letter">Letter</option>
           </select>
         </label>
-        {author ? <label className={styles.bookCheck}><input type="checkbox" checked={withAlba} onChange={(e) => setWithAlba(e.target.checked)} />{c("Include Alba's entries and recaps you kept", "包括你保留的 Alba 日记和回顾", "残した Alba の日記とふりかえりも入れる")}</label> : null}
+        {author && entries?.some((e) => e.data[author] === "alba") ? <label className={styles.bookCheck}><input type="checkbox" checked={withAlba} onChange={(e) => setWithAlba(e.target.checked)} />{c("Include Alba's entries and recaps you kept", "包括你保留的 Alba 日记和回顾", "残した Alba の日記とふりかえりも入れる")}</label> : null}
         <label className={styles.bookCheck}><input type="checkbox" checked={newPage} onChange={(e) => setNewPage(e.target.checked)} />{c("Start each day on a new page", "每天从新的一页开始", "1日ごとに改ページ")}</label>
       </div>
       <div className={styles.bookActions}>
@@ -172,7 +172,7 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
       {pages.length ? (
         <div className={styles.bookPreview} aria-label={c("Preview", "预览", "プレビュー")}>
           {book(false)}
-          {pages.length > PREVIEW ? <p className={styles.muted}>{c(`The preview shows the first ${PREVIEW} days; the book has all ${pages.length}.`, `预览只显示前 ${PREVIEW} 天，书里有全部 ${pages.length} 篇。`, `プレビューは最初の${PREVIEW}日分です。本には${pages.length}件すべて入ります。`)}</p> : null}
+          {pages.length > PREVIEW ? <p className={styles.muted}>{c(`The preview shows the first ${PREVIEW} entries; the book has all ${pages.length}.`, `预览只显示前 ${PREVIEW} 篇，书里有全部 ${pages.length} 篇。`, `プレビューは最初の${PREVIEW}件です。本には${pages.length}件すべて入ります。`)}</p> : null}
         </div>
       ) : null}
       {printing ? createPortal(

@@ -3601,9 +3601,17 @@
         "title": "Add reference files",
         "body": "In Knowledge → Files, use the upload control and choose a PDF or DOCX file. Select the new item in the list to check its preview or retrieve the original."
       },
+      "diary-writing": {
+        "title": "Write in the diary",
+        "body": "Open Diary and type on today's page, or tap a mood. It saves as you write, and the line under the page says when something isn't saved yet. The arrows next to the date open earlier days. At the start of a line, type \"- \" for a list, \"[] \" for a checklist, \"# \" for a heading or \"> \" for a quote. Page style changes the paper and can add questions to answer. After you delete an entry, Undo brings it back for 10 seconds."
+      },
+      "diary-entries": {
+        "title": "Read and search diary entries",
+        "body": "In Diary, open Entries to read your days in full, newest first. Search finds every word you wrote, in any order. You can also show only one mood or only entries with photos, or pick a day in the calendar to read from there. Choose Edit to change an entry in place. Trends shows a year of moods, and choosing a day there opens it."
+      },
       "diary-media": {
-        "title": "Add media to a diary entry",
-        "body": "In Diary, preview a page template, then write, choose a mood or add a photo or drawing to save the entry. Switching templates keeps your writing. You can also use voice input. Review any microphone or external photo permissions before adding the media. Removing a photo from a recap keeps the photo in any other entry that uses it."
+        "title": "Add photos and drawings to a diary entry",
+        "body": "On a diary page, choose Photos, paste or drop pictures, or choose Draw. An entry holds up to 12, and with two or more you can choose a layout. Review any external photo permissions before adding the media. After you remove a photo, Undo brings it back for 10 seconds. Removing a photo from a recap keeps the photo in any other entry that uses it."
       },
       "inbox-shortcuts": {
         "title": "Look up Inbox shortcuts",

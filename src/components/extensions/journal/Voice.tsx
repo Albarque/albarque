@@ -116,7 +116,7 @@ export function VoiceButton({ extensionId, locale, copy: c, onText }: { extensio
           <button type="button" className="om-button om-button-quiet" onClick={() => stop(true)} aria-label={c("Cancel recording", "取消录音", "録音をやめる")}><X size={14} aria-hidden="true" /></button>
         </span>
       ) : (
-        <button type="button" className="om-button om-button-secondary" disabled={state === "writing"} onClick={() => void start()}
+        <button type="button" className={styles.tool} data-wide="" disabled={state === "writing"} onClick={() => void start()}
           title={c("Speak your entry. Your AI provider writes it down; the recording isn't kept.", "说出你的日记，由 AI 服务商转成文字；录音不会保存。", "話した日記を AI プロバイダーが文字にします。録音は保存されません。")}>
           <Mic size={15} aria-hidden="true" />{state === "writing" ? c("Writing it down…", "正在转成文字…", "文字にしています…") : c("Speak", "语音", "話す")}
         </button>

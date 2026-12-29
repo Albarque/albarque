@@ -647,11 +647,27 @@
     "reason": "Outside the documented manual workflows in this source edition."
   },
   {
+    "id": "diary-writing",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/journal/Today.tsx",
+    "test": "src/components/extensions/journal/Journal.test.tsx"
+  },
+  {
+    "id": "diary-entries",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/journal/Entries.tsx",
+    "test": "src/components/extensions/journal/Entries.test.tsx"
+  },
+  {
     "id": "diary-media",
     "status": "active",
     "route": "/extensions",
     "availability": "all",
-    "source": "src/components/extensions/journal/Journal.tsx",
+    "source": "src/components/extensions/journal/Editor.tsx",
     "test": "src/components/extensions/journal/Journal.test.tsx"
   },
   {

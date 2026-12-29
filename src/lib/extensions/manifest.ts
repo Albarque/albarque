@@ -230,14 +230,12 @@ export type ViewBlock =
       limits?: { collection: string; key: string; field: string } }
   /** Write and edit records of a dated collection: a quick mark, rich text on a template, photos and drawings. */
   | { type: "composer"; label: Localized; collection: string; fields: JournalFields }
-  /** A month grid: each day shows its mark or a photo; a day opens its records. */
+  /** Every record to read, newest first, with search and a month calendar to jump to a day. */
   | { type: "month"; label: Localized; collection: string; fields: JournalFields }
   /** A year as small squares coloured by the mark (the first option is the best). */
   | { type: "pixels"; label: Localized; collection: string; fields: JournalFields }
   /** Mood and energy by week and weekday over 12 weeks, with plain observations. Needs a mark field. */
   | { type: "trends"; label: Localized; collection: string; fields: JournalFields }
-  /** Every record as a feed, newest first, with search and filters. */
-  | { type: "timeline"; label: Localized; collection: string; fields: JournalFields }
   /** Places Alba found in entries, pinned on an OpenStreetMap map (the maps permission, and the companion's mentions). */
   | { type: "map"; label: Localized; collection: string; fields: JournalFields }
   /** A printable book of entries over a year or a date range, saved as PDF or printed. */
@@ -705,7 +703,6 @@ export function validateManifest(input: unknown): ExtensionManifest {
       case "month":
       case "pixels":
       case "trends":
-      case "timeline":
       case "book":
       case "map":
       case "onthisday":
