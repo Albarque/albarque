@@ -113,23 +113,37 @@ async function inboxNavigationChecks(page, origin) {
   await expect(unread).toHaveAttribute("aria-pressed", "false");
 
   const menu = page.locator('[data-guide-menu="true"]');
-  await menu.click();
-  await expect(sidebar).toBeHidden();
+  await expect(menu).toBeHidden();
+  const divider = sidebar.getByRole("separator", { name: "Resize mail sidebar" });
+  await expect(sidebar).toHaveCSS("width", "196px");
+  const handle = await divider.boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + 40, handle.y + handle.height / 2);
+  await page.mouse.up();
+  await expect(sidebar).toHaveCSS("width", "236px");
+  await divider.press("ArrowLeft");
+  await expect(sidebar).toHaveCSS("width", "228px");
   await flagged.click();
   await expect(flagged).toHaveAttribute("aria-pressed", "true");
   await tab.click();
   await expect(flagged).toHaveAttribute("aria-pressed", "false");
-  await expect(sidebar).toBeHidden();
+  await expect(sidebar).toBeVisible();
 
   await unread.click();
   await page.locator('.om-top-nav [data-guide-nav="today"]').click();
   await waitForRoute(page, "today", expect);
   await tab.click();
   await expect(unread).toHaveAttribute("aria-pressed", "false");
+  await expect(sidebar).toHaveCSS("width", "228px");
+  await divider.dblclick();
+  await expect(sidebar).toHaveCSS("width", "196px");
   if (desktopOnly) return;
 
   await page.setViewportSize(VIEWPORTS.phone);
   await expect(tab).toBeHidden();
+  await expect(sidebar).toBeHidden();
+  await expect(menu).toBeVisible();
   await page.goto(origin + "/today");
   await waitForRoute(page, "today", expect);
   await menu.click();

@@ -5117,17 +5117,14 @@ h3 {
     grid-template-rows: auto 1fr;
   }
 
-  /* The sidebar is all mail, so hiding it gives the page the whole width. */
-  .om-app-shell-sidebar-collapsed {
-    grid-template-columns: 0 minmax(0, 1fr);
+  .om-app-shell[data-sidebar="mail"] {
+    grid-template-columns: max-content minmax(0, 1fr);
   }
-
-  /* Only the Inbox page has the mail sidebar; other pages use the full width and need no menu toggle. */
   .om-app-shell[data-sidebar="none"] {
     grid-template-columns: minmax(0, 1fr);
   }
   .om-app-shell[data-sidebar="none"] .om-main { grid-column: 1; }
-  .om-app-shell[data-sidebar="none"] .om-brand-header > [data-guide-menu] { display: none; }
+  .om-app-shell .om-brand-header > [data-guide-menu] { display: none; }
 }
 
 /* Brand header (top bar) */
@@ -5335,69 +5332,35 @@ h3 {
 }
 @media (min-width: 1024px) {
   .om-sidebar { display: flex; }
-  .om-sidebar[hidden] { display: none; }
 }
-.om-sidebar[data-collapsed="true"] {
-  align-items: stretch;
-  padding-inline: 6px;
-}
-.om-sidebar[data-collapsed="true"] .om-sidebar-kicker,
-.om-sidebar[data-collapsed="true"] .om-nav-item-label,
-.om-sidebar[data-collapsed="true"] .om-nav-item-count {
-  display: none;
-}
-.om-sidebar[data-collapsed="true"] .om-sidebar-section {
-  align-items: center;
-  width: 100%;
-}
-.om-sidebar[data-collapsed="true"] .om-nav-item {
+.om-mail-sidebar {
   position: relative;
-  justify-content: center;
-  padding-inline: 0;
-  width: 44px;
+  overflow: visible;
+  padding: 0;
 }
-.om-sidebar[data-collapsed="true"] .om-nav-today-count {
-  display: block;
+.om-mail-sidebar > .om-sidebar-mail {
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-2);
+}
+.om-sidebar-resize {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  padding: 0 4px;
-  min-width: 14px;
-  font-size: 10px;
-  line-height: 14px;
+  z-index: 2;
+  inset: 0 -7px 0 auto;
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
 }
-.om-sidebar[data-collapsed="true"] .om-sidebar-admin {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-}
-.om-sidebar[data-collapsed="true"] .om-sidebar-admin > button {
-  width: 44px;
-}
-.om-sidebar[data-collapsed="true"] .om-sidebar-admin-toggle-indicator {
-  display: flex;
+.om-sidebar-resize::after {
+  content: "";
   position: absolute;
-  inset-block-start: 1px;
-  inset-inline-end: 1px;
-  width: 14px;
-  height: 14px;
-  border-radius: var(--radius-pill);
-  background: var(--panel-soft);
-  color: var(--muted);
-  border: 1px solid var(--line);
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-  pointer-events: none;
-  transition: all var(--duration-fast) var(--ease-out);
+  inset: calc(50% - 16px) 5px;
+  border-radius: 2px;
+  background: var(--muted);
 }
-.om-sidebar[data-collapsed="true"] .om-nav-item:hover .om-sidebar-admin-toggle-indicator {
+.om-sidebar-resize:is(:hover, :focus-visible, :active)::after {
+  inset-block: 0;
   background: var(--green);
-  color: var(--on-accent);
-  border-color: var(--green);
 }
 .om-sidebar-section > [data-utility="true"]:not([data-utility="true"] + [data-utility="true"]) { border-top: 1px solid var(--line); margin-top: 8px; }
 .om-sidebar-section { display: flex; flex-direction: column; gap: var(--space-1); }

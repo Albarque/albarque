@@ -59,7 +59,6 @@ export function AppShell({ children }: AppShellProps) {
   const transport = useProductTransport();
   const { updates } = useProductTransport();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const tNav = useTranslations("nav");
   const tCommon = useTranslations("common");
   const locale = useLocale();
@@ -267,22 +266,12 @@ export function AppShell({ children }: AppShellProps) {
   // The mail folder sidebar belongs to the Inbox page; every other page gets the full width.
   const showSidebar = active === "inbox";
 
-  const handleMenuClick = () => {
-    const isDesktop = typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches;
-    if (isDesktop) {
-      setDrawerOpen(false);
-      setSidebarCollapsed((current) => !current);
-      return;
-    }
-    setDrawerOpen(true);
-  };
-
   return (
-    <div className={sidebarCollapsed && showSidebar ? "om-app-shell om-app-shell-sidebar-collapsed" : "om-app-shell"} data-sidebar={showSidebar ? "mail" : "none"} data-button-density={active === "inbox" ? "inbox" : "compact"}>
+    <div className="om-app-shell" data-sidebar={showSidebar ? "mail" : "none"} data-button-density={active === "inbox" ? "inbox" : "compact"}>
       <a href="#om-main-content" className="om-skip-link">{tCommon("skipToMain")}</a>
       <TopBar plan={plan}
         menuLabel={tCommon("openMenu")}
-        onMenuClick={handleMenuClick}
+        onMenuClick={() => setDrawerOpen(true)}
         releaseNotes={releaseNotes.notes.length > 0 ? {
           label: tNav("releaseNotes.openLabel"),
           hasNew: releaseNotes.hasNew,
@@ -291,7 +280,7 @@ export function AppShell({ children }: AppShellProps) {
         navigation={<TopNavigation active={active} counts={counts} onPrefetch={prefetchNavTarget} onSelect={onSelectTab} pins={pins} />}
       />
       {showSidebar ? (
-        <Sidebar collapsed={sidebarCollapsed}
+        <Sidebar
           inboxSections={managerUserId ? <SidebarInboxSections userId={managerUserId}
             counts={inboxActions?.owner === managerUserId ? inboxActions.counts : null}
             unreadCounts={inboxActions?.owner === managerUserId ? inboxActions.unreadCounts : null} /> : null} />

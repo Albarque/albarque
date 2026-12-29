@@ -5,6 +5,7 @@ import { AlbatrossIcon } from "@/components/primitives/AlbatrossIcon";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { localizedCopy } from "@/lib/preferences";
+import { useBrowserState } from "@/lib/use-render-inputs";
 import { requestInboxMailbox } from "@/lib/inbox-view-selection";
 import { useSidebarMailbox } from "@/lib/use-inbox-view-selection";
 import { setSidebarInboxSlot, useSidebarInboxClaimed } from "./sidebar-inbox-slot";
@@ -115,21 +116,75 @@ export function NavigationSections({
     </>
   );
 }
-/**
- * Desktop: the pages, Inbox included, run along the top bar. The sidebar is all mail and the shell
- * shows it on the Inbox page only: its mail status, categories and folders scroll as one list.
- */
-export function Sidebar({ collapsed, inboxSections }: { collapsed: boolean; inboxSections?: ReactNode }) {
+const WIDTH_KEY = "albarque.inbox.sidebarWidth";
+const DEFAULT_WIDTH = 196;
+const MIN_WIDTH = 176;
+const MAX_WIDTH = 320;
+
+function sidebarWidth(value: number) {
+  return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(value)));
+}
+
+function readSidebarWidth() {
+  try {
+    const saved = Number(window.localStorage.getItem(WIDTH_KEY));
+    if (Number.isFinite(saved) && saved > 0) return sidebarWidth(saved);
+  } catch { /* Storage may be disabled. */ }
+  return DEFAULT_WIDTH;
+}
+
+export function Sidebar({ inboxSections }: { inboxSections?: ReactNode }) {
   const t = useTranslations("nav");
   const inboxClaimed = useSidebarInboxClaimed();
+  const [width, setWidth] = useBrowserState(DEFAULT_WIDTH, readSidebarWidth);
+  const drag = useRef<{ id: number; x: number; width: number } | null>(null);
+
+  function commitWidth(value: number) {
+    const next = sidebarWidth(value);
+    setWidth(next);
+    try { window.localStorage.setItem(WIDTH_KEY, String(next)); } catch { /* Keep the in-memory width. */ }
+  }
+
   return (
-    <aside className="om-sidebar" data-collapsed={collapsed ? "true" : "false"} aria-label={t("mailSection")} hidden={collapsed}>
-      {!collapsed ? (
-        <nav className="om-sidebar-section om-sidebar-mail" aria-label={t("mailSection")}>
-          <div ref={setSidebarInboxSlot} className="om-sidebar-inbox-folders-slot" />
-          {inboxClaimed ? null : inboxSections}
-        </nav>
-      ) : null}
+    <aside className="om-sidebar om-mail-sidebar" aria-label={t("mailSection")} style={{ width }}>
+      <nav className="om-sidebar-section om-sidebar-mail" aria-label={t("mailSection")} id="om-mail-folders">
+        <div ref={setSidebarInboxSlot} className="om-sidebar-inbox-folders-slot" />
+        {inboxClaimed ? null : inboxSections}
+      </nav>
+      <div
+        className="om-sidebar-resize"
+        role="separator"
+        tabIndex={0}
+        aria-label={t("resizeMailSidebar")}
+        aria-controls="om-mail-folders"
+        aria-orientation="vertical"
+        aria-valuemin={MIN_WIDTH}
+        aria-valuemax={MAX_WIDTH}
+        aria-valuenow={width}
+        onPointerDown={event => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { id: event.pointerId, x: event.clientX, width };
+        }}
+        onPointerMove={event => {
+          const start = drag.current;
+          if (start?.id === event.pointerId) setWidth(sidebarWidth(start.width + event.clientX - start.x));
+        }}
+        onLostPointerCapture={event => {
+          if (drag.current?.id !== event.pointerId) return;
+          drag.current = null;
+          commitWidth(width);
+        }}
+        onDoubleClick={() => commitWidth(DEFAULT_WIDTH)}
+        onKeyDown={event => {
+          if (event.key === "ArrowLeft") commitWidth(width - 8);
+          else if (event.key === "ArrowRight") commitWidth(width + 8);
+          else if (event.key === "Home") commitWidth(MIN_WIDTH);
+          else if (event.key === "End") commitWidth(MAX_WIDTH);
+          else return;
+          event.preventDefault();
+        }}
+      />
     </aside>
   );
 }
