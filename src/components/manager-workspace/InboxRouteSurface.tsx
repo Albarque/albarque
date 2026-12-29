@@ -12,14 +12,15 @@ import { useMailAccounts } from "@/components/email/use-mail-accounts";
 import { MailAccountPicker } from "@/components/email/MailAccountPicker";
 import { EmailSearchTools, MailboxSearch } from "@/components/email/EmailSearchTools";
 import { InboxSelectionChips } from "./inbox/inbox-selection-chips";
+import { candidateInboxPrefetchQueries, inboxPrefetchQuery } from "./inbox/inbox-prefetch";
 import { InboxFolderNav, INBOX_MESSAGE_DRAG_TYPE } from "./inbox/inbox-folder-nav";
 import { ProviderFolderNav, ProviderFolderSelect } from "./inbox/provider-folder-nav";
 import { MoveToFolderDialog, moveTargets } from "./inbox/move-to-folder-dialog";
 import { folderSearchQuery, moveMessagesToFolder, refreshMailFolders, requestMailRefresh, searchFolderId, useMailFolders, type MailFolderSummary } from "@/lib/mail-folders-client";
 import { setSidebarInboxClaimed, useSidebarInboxSlot } from "@/components/chrome/sidebar-inbox-slot";
-import { accountInboxPicks, backFromOnlyInboxCategory, canonicalInboxHref, categoryPicksAsSlugs, cycleInboxChip, hasInboxFilterParams, inboxEffectivePicks, inboxMailboxParams, inboxMailStatuses, inboxOnlyViewScope, inboxQueryForChipSelections, inboxSearchToolsQuery, inboxSelectionParams, inboxViewQuery, initialInboxPicks, legacyInboxMailbox, migratedInboxPicks, onInboxMailboxRequest, onInboxResetRequest, onInboxSelectionRequest, readInboxChipSelections, saveInboxChipSelections, setInboxOnlyView, setSidebarInboxAccounts, setSidebarMailbox, showOnlyInboxCategory, startupInboxPicks, withInboxLeaveOuts, withoutMailFolders } from "@/lib/inbox-view-selection";
+import { accountInboxPicks, backFromOnlyInboxCategory, canonicalInboxHref, categoryPicksAsSlugs, cycleInboxChip, hasInboxFilterParams, inboxEffectivePicks, inboxMailboxParams, inboxMailStatuses, inboxOnlyViewScope, inboxSearchToolsQuery, inboxSelectionParams, inboxViewQuery, initialInboxPicks, legacyInboxMailbox, migratedInboxPicks, onInboxMailboxRequest, onInboxResetRequest, onInboxSelectionRequest, readInboxChipSelections, saveInboxChipSelections, setInboxOnlyView, setSidebarInboxAccounts, setSidebarMailbox, showOnlyInboxCategory, startupInboxPicks, withoutMailFolders } from "@/lib/inbox-view-selection";
 import { useInboxLeftOut, useInboxOnlyView } from "@/lib/use-inbox-view-selection";
-import { MAX_INBOX_CATEGORIES, visibleInboxSelection, visibleMailStatuses, resolveInboxCategorySelection, resolveInboxStatusSelection, inboxAccountIds, readInboxQueryParams } from "@/lib/inbox-query";
+import { visibleInboxSelection, resolveInboxCategorySelection, resolveInboxStatusSelection, inboxAccountIds, readInboxQueryParams } from "@/lib/inbox-query";
 import { ApprovalInbox } from "./ApprovalInbox";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { usePathname, useSearchParams as useNextSearchParams } from "next/navigation";
@@ -311,7 +312,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   const activeInboxQueryKey = inboxCacheKey(activeInboxQuery);
   const onInboxRowsLoaded = useCallback(() => loadCategoriesRef.current(), []);
   const {
-    inboxPage, inboxPageRef, inboxFirstLoadComplete, inboxPageHasRemoteData,
+    inboxPageRef, inboxFirstLoadComplete, inboxPageHasRemoteData,
     inboxLoading, inboxLoadingMore, inboxLoadMoreError, inboxError, inboxCountError,
     inboxLiveUpdateNotice, setInboxLiveUpdateNotice,
     inboxPageStore, readState, activeInboxQueryRef, displayedInboxPage, inboxQueryReady,
@@ -1196,9 +1197,8 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
 
   const prefetchChipSelection = (statuses: string[], categories: string[]) => {
     if (!active || !mailSetupReady || !inboxPreferencesReady || !inboxFirstLoadComplete || foregroundLoading.current !== null) return;
-    const next = withInboxLeaveOuts(statuses, categories, inboxLeftOut, searchQuery.trim().length > 0);
-    const query = inboxQueryForChipSelections(activeInboxQuery, next.statuses, next.categories);
-    if (inboxCacheKey(query) !== activeInboxQueryKey) void prefetchInboxPage(query);
+    const query = inboxPrefetchQuery(activeInboxQuery, statuses, categories, inboxLeftOut);
+    if (inboxCacheKey(query) !== activeInboxQueryKey) void prefetchInboxPage(query, "intent");
   };
 
   const staleSetupRefreshRef = useRef(false);
@@ -1228,7 +1228,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     let cancelled = false;
     const cancelIdle = scheduleInboxIdle(() => {
       void (async () => {
-        for (const query of candidateInboxPrefetchQueries(activeInboxQuery, statusSelection, categoryFilter, categoryLabels)) {
+        for (const query of candidateInboxPrefetchQueries(activeInboxQuery, statusSelection, categoryFilter, categoryLabels, inboxLeftOut, claimsSidebar)) {
           if (cancelled || foregroundLoading.current !== null) break;
           await prefetchInboxPage(query);
         }
@@ -1243,6 +1243,8 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
     activeInboxQuery,
     categoryFilter,
     categoryLabels,
+    claimsSidebar,
+    inboxLeftOut,
     foregroundLoading,
     inboxFirstLoadComplete,
     inboxLoading,
@@ -2196,7 +2198,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
                 onDraftSaved={draftSaved}
               />
             ) : <>
-            {(!inboxQueryReady || (inboxAwaitingFirstLoad && visibleMessages.length === 0)) && !explicitlySelectedMessage ? (
+            {(!inboxQueryReady || inboxAwaitingFirstLoad) && visibleMessages.length === 0 && !explicitlySelectedMessage ? (
               <div className="om-inbox-split-layout">
                 <div className="om-inbox-message-list">
                   <div className="om-page-loading om-inbox-loading quiet" role="status" aria-busy="true" aria-label={inboxAwaitingFirstLoad ? loadingInboxLabel : undefined}>
@@ -2210,7 +2212,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
             ) : (
               <>
                 <div className="om-inbox-split-layout">
-                  {visibleMessages.length === 0 && !inboxPage.nextCursor &&
+                  {visibleMessages.length === 0 && !displayedInboxPage?.nextCursor &&
                   !explicitlySelectedMessage ? (
                     <>
                     <div className="om-inbox-message-list"><EmptyState
@@ -2256,7 +2258,8 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
                         onScroll={handleInboxScroll}
                       >
                         {inboxAwaitingFirstLoad ? <div className="om-page-loading om-inbox-loading quiet" role="status" aria-busy="true" aria-label={loadingInboxLabel}>{loadingInboxText}</div> : null}
-                        <InboxBulkActionBar
+                        {!inboxAwaitingFirstLoad && !inboxQueryReady && !visibleMessages.length ? <div className="om-page-loading om-inbox-loading quiet" role="status">{lc("Updating Inbox...", "正在更新收件箱…", "受信トレイを更新中…")}</div> : null}
+                        {displayedInboxPage ? <InboxBulkActionBar
                           mailStatusFilter={mailStatusFilter}
                           selectedCount={selectedBulkCount}
                           matchingCount={displayedInboxPage?.countsExact ? matchingMessageCount : null}
@@ -2299,7 +2302,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
                               });
                             });
                           }}
-                        />
+                        /> : null}
                         {displayedInboxPage?.hasPinned ? (
                           <div
                             className="om-inbox-group-header"
@@ -2417,7 +2420,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
                           role="status"
                         >
                           {inboxLoadingMore ? lc("Loading more messages...", "正在加载更多邮件…", "さらにメールを読み込み中…") : null}
-                          {inboxPage.nextCursor && !inboxLoadingMore ? (
+                          {displayedInboxPage?.nextCursor && !inboxLoadingMore ? (
                             <button
                               type="button"
                               className="om-button om-button-secondary"
@@ -2428,13 +2431,13 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
                                 : localizedCopy(mailLocale, "Load more messages", "加载更多邮件", "さらにメールを読み込む")}
                             </button>
                           ) : null}
-                          {!inboxPage.nextCursor &&
+                          {inboxQueryReady && !displayedInboxPage?.nextCursor &&
                           !inboxLoadingMore &&
                           !inboxLoadMoreError
                             ? lc(`All ${visibleMessages.length} messages loaded.`, `已加载全部 ${visibleMessages.length} 封邮件。`, `${visibleMessages.length} 件すべてのメールを読み込みました。`)
                             : null}
                         </div>
-                        {!inboxPage.nextCursor && !inboxLoadingMore ? wholeMailboxSearchSection : null}
+                        {inboxQueryReady && !displayedInboxPage?.nextCursor && !inboxLoadingMore ? wholeMailboxSearchSection : null}
                       </div>
                       {longPressMessage &&
                       longPressActionModel &&
@@ -2897,46 +2900,6 @@ function scheduleInboxIdle(callback: () => void) {
   }
   const id = window.setTimeout(callback, 0);
   return () => window.clearTimeout(id);
-}
-function candidateInboxPrefetchQueries(
-  active: InboxQuery,
-  statuses: string[],
-  categories: string[],
-  labels: EmailLabelWithCounts[],
-) {
-  const statusIsSelected = (status: MailStatus) => statuses.includes(status) || statuses.includes("!" + status);
-  const statusOrder = [
-    ...visibleMailStatuses.filter(statusIsSelected),
-    ...visibleMailStatuses.filter(status => !statusIsSelected(status)),
-  ];
-  const statusQueries = statusOrder.map(status =>
-    inboxQueryForChipSelections(active, cycleInboxChip(statuses, status), categories));
-  const customLabels = labels.filter(label => label.kind === "custom");
-  const categoryIsSelected = (label: EmailLabelWithCounts) =>
-    categories.includes(label.slug) || categories.includes("!" + label.slug);
-  const categoryOrder = [
-    ...customLabels.filter(categoryIsSelected),
-    ...(categories.length < MAX_INBOX_CATEGORIES
-      ? customLabels.filter(label => label.isPinned && !categoryIsSelected(label))
-      : []),
-  ];
-  const categoryQueries = categoryOrder.map(label =>
-    inboxQueryForChipSelections(active, statuses, cycleInboxChip(categories, label.slug)));
-  const candidates = [
-    inboxQueryForChipSelections(active, [], categories),
-    inboxQueryForChipSelections(active, statuses, []),
-    ...statusQueries.flatMap((query, index) => categoryQueries[index] ? [query, categoryQueries[index]] : [query]),
-  ];
-
-  const seen = new Set([inboxCacheKey(active)]);
-  return candidates
-    .filter((query) => {
-      const key = inboxCacheKey(query);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, 8);
 }
 export { countForLabel } from "./inbox/category-rail";
 export { EmailThreadTimeline } from "./inbox/email-thread";

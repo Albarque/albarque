@@ -44,7 +44,9 @@ export function useInboxProjection({
   // the surface's state set in the same tick, and the list and reader then render a half-updated
   // frame. Plain state keeps them in one batch. The snapshot is read again on subscribing, so a change
   // made between render and subscription is not lost.
-  const [state, setState] = useState(store.getSnapshot);
+  const [published, setState] = useState(store.getSnapshot);
+  // A new owner's first render precedes the subscription change. Never filter the previous owner's rows.
+  const state = published.userId === userId ? published : store.getSnapshot();
   useEffect(() => {
     const publish = () => setState(store.getSnapshot());
     const unsubscribe = store.subscribe(publish);
@@ -69,7 +71,7 @@ export function useInboxProjection({
     loadInbox: (options?: { background?: boolean; passive?: boolean }) => store.load(options),
     loadInboxRef: { current: (options?: { background?: boolean; passive?: boolean }) => { void store.load(options); } },
     loadMoreInbox: () => store.loadMore(),
-    prefetchInboxPage: (query: InboxQuery) => store.prefetch(query),
+    prefetchInboxPage: (query: InboxQuery, priority?: "intent") => store.prefetch(query, priority),
     clearInboxCache: () => store.clearCache(),
     /** Drops the cached pages and counts and loads the active query again. */
     reloadInbox: (options?: { background?: boolean; passive?: boolean }) => store.reload(options),
@@ -83,7 +85,6 @@ export function useInboxProjection({
   return {
     ...api,
     inboxStore: store,
-    inboxPage: state.page,
     inboxPageRef: store.pageRef,
     inboxFirstLoadComplete: state.firstLoadComplete,
     inboxPageHasRemoteData: state.hasRemoteData,
@@ -99,7 +100,7 @@ export function useInboxProjection({
     readState: store.readState,
     activeInboxQueryRef: store.activeQueryRef,
     displayedInboxPage: view.page,
-    inboxQueryReady: Boolean(view.page),
+    inboxQueryReady: view.ready,
     displayedInboxUnreadCounts: view.unreadCounts,
     /** Totals for the same scope, including read conversations. */
     displayedInboxCounts: view.counts,

@@ -1,3 +1,4 @@
+import { inboxAccountIds, type InboxQuery } from "@/lib/inbox-query";
 import type { EmailTriageV2, InboxMessageListItem, InboxRecommendedAction, MailStatus, PendingEmailDraft, RoutedEmailMessage } from "@/lib/types";
 import { emptyInboxCounts, type InboxPage } from "../inbox-cache";
 import { formatShortDate } from "./inbox-format";
@@ -9,9 +10,32 @@ export function buildFallbackInboxPage(
   accountIds: string[] = [],
 ): InboxPage {
   const page = buildFallbackInboxItems(accountIds.length ? messages.filter(message => message.accountId && accountIds.includes(message.accountId)) : messages);
+  return filterInboxPage(page, workflows, categories);
+}
+
+/** A partial list for the next filter, never a page to paginate, cache or count as complete. */
+export function previewInboxFilter(page: InboxPage, from: InboxQuery, to: InboxQuery): InboxPage | null {
+  if (from.q !== to.q || from.sort !== to.sort || from.snoozed !== to.snoozed || from.muted !== to.muted ||
+      from.conversations !== to.conversations || from.includeOutgoing !== to.includeOutgoing ||
+      inboxAccountIds(from).join() !== inboxAccountIds(to).join()) return null;
+
+  // The server checks every message in a conversation. A head label proves inclusion, but
+  // its absence cannot prove a new exclusion. Existing exclusions were already checked.
+  if (to.conversations && to.category.some(token => token.startsWith("!") && !from.category.includes(token))) return null;
+  const previous = from.category.filter(token => !token.startsWith("!"));
+  const included = previous.length && previous.every(token => to.category.includes(token));
+  const categories = included ? to.category.filter(token => token.startsWith("!")) : to.category;
+  const preview = filterInboxPage(page, to.workflows, categories, to);
+  return preview.messages.length ? preview : null;
+}
+
+function filterInboxPage(page: InboxPage, workflows: MailStatus[], categories: string[], preview?: InboxQuery): InboxPage {
   const included = categories.filter(category => !category.startsWith("!"));
   const excluded = categories.filter(category => category.startsWith("!")).map(category => category.slice(1));
   const visibleMessages = page.messages.filter((message) => {
+    if (preview && ((preview.unread && !message.isUnread) || (preview.flagged && !message.isFlagged) ||
+        (preview.priority !== "all" && message.triage.priority !== preview.priority) ||
+        (preview.flag !== "all" && !message.triage.flags.includes(preview.flag)))) return false;
     const matchesWorkflow = !categories.includes("!") && (workflows.length === 0 || workflows.includes(message.workflowState) || (message.workflowState === "waiting" && workflows.includes("fyi")));
     const matchesLabel = (values: string[]) => message.triage.labels.some(label =>
       label.kind === "custom" && (label.assignmentState === undefined || label.assignmentState === "applied") &&
@@ -20,8 +44,9 @@ export function buildFallbackInboxPage(
     return matchesWorkflow && matchesCategory;
   });
   return {
-    counts: page.counts,
-    unreadCounts: page.unreadCounts,
+    counts: preview ? emptyInboxCounts() : page.counts,
+    unreadCounts: preview ? emptyInboxCounts() : page.unreadCounts,
+    countsExact: false,
     hasPinned: visibleMessages.some((message) => message.isPinned === true),
     hasUnpinned: visibleMessages.some((message) => message.isPinned !== true),
     messages: visibleMessages,
