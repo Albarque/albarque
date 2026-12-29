@@ -3567,7 +3567,11 @@
       },
       "nutrition-log": {
         "title": "Keep a nutrition log",
-        "body": "Log meals, water and exercise without a profile, or set up daily targets during installation. Check serving sizes and whether nutrition values came from a label or an estimate. Enter local meal time if known. Review the activity level, weigh-in and days logged behind your target. The exercise total counts all intensities logged in Nutrition. When Workout is connected, review both logs under Training and nutrition."
+        "body": "On Today, pick a food you often have, or type a name and press Enter. Typing “150 g rice” sets the amount. For something new, enter its calories, copy its label or make a rough guess; ≈ marks estimates. Select a logged food to change its amount, meal or day, and use Undo to take back a change. The arrows open earlier days. Report compares whole days and suggests one thing to try; a day under 800 kcal counts as logged in part. Keep usual foods and saved meals under Foods. A profile is optional. It adds a daily range, and Goals & weight shows how the range was worked out. When Workout is connected, review both logs under Training and nutrition."
+      },
+      "extension-guide": {
+        "title": "Take a short tour of an extension",
+        "body": "Some extensions offer a short guide the first time you open them on a device. Choose Show me around to start, or Not now to skip it. To see it later, select Guide at the top of the extension page. The guide points at parts of the page and doesn't change your records. Press Escape to close it."
       },
       "feedback-local": {
         "title": "Contact support or report an issue",

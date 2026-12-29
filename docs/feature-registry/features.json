@@ -480,7 +480,15 @@
     "route": "/extensions",
     "availability": "all",
     "source": "src/lib/extensions/bundled/nutrition.ts",
-    "test": "src/lib/server/extensions/view-dates.test.ts"
+    "test": "src/components/extensions/nutrition/nutrition.test.tsx"
+  },
+  {
+    "id": "extension-guide",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/walkthrough/Walkthrough.tsx",
+    "test": "src/components/extensions/walkthrough/walkthrough.test.tsx"
   },
   {
     "id": "diary",

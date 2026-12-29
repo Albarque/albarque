@@ -1,4 +1,5 @@
 import type { ExtensionManifest } from "../manifest";
+import { PARTIAL_DAY_KCAL } from "../nutrition/model";
 /**
  * The Official nutrition tracker. Pure data: Albarque validates it with
  * validateManifest and runs it like any other extension package.
@@ -194,8 +195,9 @@ export const nutritionExtension: ExtensionManifest = {
       },
       aggregates: {
         latest_weight: { collection: "body_stats", op: "latest", field: "weight_kg", range: "90d" },
-        intake_avg: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "30d", excludeToday: true },
-        intake_days: { collection: "food_entries", op: "days", range: "30d", excludeToday: true },
+        // A day logged only in part would make it look as if less was eaten than really was, and lower the target.
+        intake_avg: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "30d", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
+        intake_days: { collection: "food_entries", op: "days", field: "kcal", range: "30d", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
         weight_trend: { collection: "body_stats", op: "trend_per_week", field: "weight_kg", range: "30d" },
         weigh_days: { collection: "body_stats", op: "days", range: "30d" },
         weigh_span: { collection: "body_stats", op: "span_days", range: "30d" },
@@ -210,13 +212,21 @@ export const nutritionExtension: ExtensionManifest = {
         ["observed_maintenance", "round(intake_avg - weight_trend * 1100)"],
         ["maintenance_kcal", "round(when(adaptive, (formula_maintenance + min(max(observed_maintenance, formula_maintenance * 0.75), formula_maintenance * 1.25)) / 2, formula_maintenance))"],
         ["goal_rate_kg_week", "goal_rate"],
-        ["kcal", "round(max(maintenance_kcal + min(max(goal_rate * 1100, -0.25 * maintenance_kcal), 0.15 * maintenance_kcal), kcal_floor) / 10) * 10"],
-        ["protein_g", "round(weight_now * protein_per_kg)"],
+        // BMI 18.5, the WHO's lower limit for a healthy weight. No plan aims below it.
+        ["healthy_min_kg", "round(18.5 * height_cm * height_cm / 10000, 1)"],
+        ["plan_goal_kg", "when(goal_weight_kg, when(-goal_rate, max(goal_weight_kg, healthy_min_kg), goal_weight_kg), 0)"],
+        // The chosen pace stops when the goal is reached, or was never in that direction.
+        ["plan_rate", "when(-goal_rate, when(weight_now - max(plan_goal_kg, healthy_min_kg), goal_rate, 0), when(plan_goal_kg, when(plan_goal_kg - weight_now, goal_rate, 0), goal_rate))"],
+        ["kcal", "round(max(maintenance_kcal + min(max(plan_rate * 1100, -0.25 * maintenance_kcal), 0.15 * maintenance_kcal), kcal_floor) / 10) * 10"],
+        // What the target really leads to, once the limits above and the floor apply.
+        ["pace_kg_week", "round((kcal - maintenance_kcal) / 1100, 2)"],
+        // Protein follows body weight only up to BMI 30: more body fat doesn't need more protein.
+        ["protein_g", "round(min(weight_now, 30 * height_cm * height_cm / 10000) * protein_per_kg)"],
         ["fat_g", "round(kcal * 0.28 / 9)"],
         ["carbs_g", "round(max(0, (kcal - protein_g * 4 - fat_g * 9) / 4))"],
         ["fibre_g", "round(kcal / 1000 * 14)"],
         // Ranges for the day: calories within 10%, fat 20-35% of calories, carbs within 15%.
-        ["kcal_low", "round(kcal * 0.9 / 10) * 10"],
+        ["kcal_low", "max(round(kcal * 0.9 / 10) * 10, kcal_floor)"],
         ["kcal_high", "round(kcal * 1.1 / 10) * 10"],
         ["fat_low", "round(kcal * 0.2 / 9)"],
         ["fat_high", "round(kcal * 0.35 / 9)"],
@@ -225,12 +235,13 @@ export const nutritionExtension: ExtensionManifest = {
         // WHO: under 5 g of salt (2 g of sodium) a day.
         ["salt_max_g", "5"],
         ["trend_kg_week", "round(weight_trend, 2)"],
-        ["pace_known", "weigh_days - 2"],
-        ["pace_gap", "round(weight_trend - goal_rate, 2)"],
-        ["to_goal_kg", "when(goal_weight_kg, round(goal_weight_kg - weight_now, 1), 0)"],
-        ["weeks_to_goal", "when(goal_weight_kg, when(abs(goal_rate), when(to_goal_kg / goal_rate, round(to_goal_kg / goal_rate), 0), 0), 0)"],
+        // A few days of weigh-ins are mostly water, so the trend is compared with the plan only after two weeks.
+        ["pace_known", "min(weigh_days - 3, weigh_span - 13)"],
+        ["pace_gap", "round(weight_trend - pace_kg_week, 2)"],
+        ["to_goal_kg", "when(plan_goal_kg, round(plan_goal_kg - weight_now, 1), 0)"],
+        ["weeks_to_goal", "when(abs(plan_rate), when(abs(pace_kg_week), when(to_goal_kg / pace_kg_week, round(to_goal_kg / pace_kg_week), 0), 0), 0)"],
       ],
-      units: { weight_now: "kg", resting_kcal: "kcal", formula_maintenance: "kcal", observed_maintenance: "kcal", maintenance_kcal: "kcal", goal_rate_kg_week: "kg/week", kcal: "kcal", protein_g: "g", fat_g: "g", carbs_g: "g", fibre_g: "g", kcal_low: "kcal", kcal_high: "kcal", fat_low: "g", fat_high: "g", carbs_low: "g", carbs_high: "g", salt_max_g: "g", trend_kg_week: "kg/week", to_goal_kg: "kg", weeks_to_goal: "weeks" },
+      units: { weight_now: "kg", resting_kcal: "kcal", formula_maintenance: "kcal", observed_maintenance: "kcal", maintenance_kcal: "kcal", goal_rate_kg_week: "kg/week", healthy_min_kg: "kg", plan_goal_kg: "kg", plan_rate: "kg/week", pace_kg_week: "kg/week", kcal: "kcal", protein_g: "g", fat_g: "g", carbs_g: "g", fibre_g: "g", kcal_low: "kcal", kcal_high: "kcal", fat_low: "g", fat_high: "g", carbs_low: "g", carbs_high: "g", salt_max_g: "g", trend_kg_week: "kg/week", to_goal_kg: "kg", weeks_to_goal: "weeks" },
     },
     {
       kind: "compute",
@@ -273,16 +284,21 @@ export const nutritionExtension: ExtensionManifest = {
       name: "report",
       input: "profile",
       quiet: true,
-      description: "A report for the last 7 days (or the period the user picks): average calories and protein, change from the period before, days logged, days inside the calorie range, days protein and fibre were reached, days over the salt limit, and weight change. Today is not counted.",
+      description: "A report for the last 7 days (or the period the user picks): average calories and protein, change from the period before, days logged, days inside the calorie range, days protein and fibre were reached, days over the salt limit, and weight change. Today is not counted, and days under 800 kcal are treated as logged only in part and left out of the calorie average. protein_days, fibre_days and salt_days are the days that have a value for each: read a 0 beside them as unknown when they are 0. kcal_change means nothing when logged_before is 0.",
       aggregates: {
-        kcal_now: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "period", excludeToday: true },
-        kcal_before: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "prev_period", excludeToday: true },
+        kcal_now: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
+        kcal_before: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "prev_period", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
+        days_before: { collection: "food_entries", op: "days", field: "kcal", range: "prev_period", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
+        days_protein: { collection: "food_entries", op: "days", field: "protein_g", range: "period", excludeToday: true },
+        days_fibre: { collection: "food_entries", op: "days", field: "fibre_g", range: "period", excludeToday: true },
+        days_salt: { collection: "food_entries", op: "days", field: "salt_g", range: "period", excludeToday: true },
         protein_now: { collection: "food_entries", op: "daily_avg", field: "protein_g", range: "period", excludeToday: true },
         days_logged: { collection: "food_entries", op: "days", range: "period", excludeToday: true },
         days_kcal_ok: { collection: "food_entries", op: "days_within", field: "kcal", range: "period", excludeToday: true, low: { compute: "targets", output: "kcal_low" }, high: { compute: "targets", output: "kcal_high" } },
         days_protein_ok: { collection: "food_entries", op: "days_within", field: "protein_g", range: "period", excludeToday: true, low: { compute: "targets", output: "protein_g" } },
         days_fibre_ok: { collection: "food_entries", op: "days_within", field: "fibre_g", range: "period", excludeToday: true, low: { compute: "targets", output: "fibre_g" } },
-        days_salt_over: { collection: "food_entries", op: "days_within", field: "salt_g", range: "period", excludeToday: true, low: { compute: "targets", output: "salt_max_g" } },
+        // Exactly the limit is still within it.
+        days_salt_ok: { collection: "food_entries", op: "days_within", field: "salt_g", range: "period", excludeToday: true, high: { compute: "targets", output: "salt_max_g" } },
         weight_end: { collection: "body_stats", op: "latest", field: "weight_kg", range: "period" },
         water_now: { collection: "water", op: "daily_avg", field: "ml", range: "period", excludeToday: true },
         exercise_now: { collection: "exercise", op: "sum", field: "minutes", range: "period", excludeToday: true },
@@ -297,13 +313,17 @@ export const nutritionExtension: ExtensionManifest = {
         ["kcal_ok", "days_kcal_ok"],
         ["protein_ok", "days_protein_ok"],
         ["fibre_ok", "days_fibre_ok"],
-        ["salt_over", "days_salt_over"],
+        ["salt_over", "days_salt - days_salt_ok"],
+        ["logged_before", "days_before"],
+        ["protein_days", "days_protein"],
+        ["fibre_days", "days_fibre"],
+        ["salt_days", "days_salt"],
         ["weight_change", "when(min(weight_end, weight_start), round(weight_end - weight_start, 1), 0)"],
         ["avg_water", "round(water_now / 50) * 50"],
         ["exercise_min", "round(exercise_now)"],
         ["exercise_days", "exercise_days_now"],
       ],
-      units: { avg_kcal: "kcal", kcal_change: "kcal", avg_protein: "g", logged: "days", kcal_ok: "days", protein_ok: "days", fibre_ok: "days", salt_over: "days", weight_change: "kg", avg_water: "ml", exercise_min: "min", exercise_days: "days" },
+      units: { avg_kcal: "kcal", kcal_change: "kcal", avg_protein: "g", logged: "days", kcal_ok: "days", protein_ok: "days", fibre_ok: "days", salt_over: "days", logged_before: "days", protein_days: "days", fibre_days: "days", salt_days: "days", weight_change: "kg", avg_water: "ml", exercise_min: "min", exercise_days: "days" },
     },
   ],
   views: [
@@ -461,9 +481,9 @@ export const nutritionExtension: ExtensionManifest = {
         {
           type: "markdown",
           text: {
-            en: "Targets start from the Mifflin-St Jeor formula with an activity factor, then move toward your goal pace (at most 25% below or 15% above maintenance), never below 1,200 kcal (female) or 1,500 kcal (male). With enough logs they blend in your real results. On Today, calories, carbs and fat show a range to stay inside, protein and fibre a minimum, and salt the WHO limit of 5 g. They are estimates, not medical advice. If you have a health condition, are pregnant, or have had an eating disorder, ask a doctor or dietitian first. Your region is only used for food ideas and is never looked up automatically.",
-            "zh-CN": "目标从 Mifflin-St Jeor 公式乘以活动系数开始，再按目标速度调整（最多比维持热量低 25% 或高 15%），且不低于 1200 千卡（女）或 1500 千卡（男）。记录足够后会结合你的实际结果。“今天”页中，热量、碳水和脂肪显示为范围，蛋白质和膳食纤维为最低量，盐为世界卫生组织建议的上限 5 克。这些只是估算，不构成医疗建议。如有健康问题、正在怀孕或曾有饮食障碍，请先咨询医生或营养师。地区只用于饮食建议，绝不会被自动定位。",
-            ja: "目標は Mifflin-St Jeor 式に活動係数を掛けた値から始まり、目標のペースに合わせて調整されます（維持カロリーの最大25%減または15%増）。1,200 kcal（女性）・1,500 kcal（男性）を下回ることはありません。記録が十分にたまると実際の結果も反映されます。「今日」では、カロリー・炭水化物・脂質は範囲、たんぱく質と食物繊維は最低量、塩分は WHO の上限 5g で表示されます。推定値であり、医療上の助言ではありません。持病がある方、妊娠中の方、摂食障害の経験がある方は、まず医師や管理栄養士に相談してください。地域は食品の提案にのみ使われ、自動で取得されることはありません。",
+            en: "Targets start from the Mifflin-St Jeor formula with an activity factor, then move toward your goal pace: at most 25% below or 15% above what you use in a day, and never below 1,200 kcal (female) or 1,500 kcal (male). A plan to lose weight stops at your goal weight, or at the lower end of the usual healthy range for your height (BMI 18.5). With enough logs, your own results are mixed in; days under 800 kcal are left out, because they were probably logged only in part. Protein follows body weight up to a BMI of 30, and salt uses the WHO limit of 5 g. These are estimates, not medical advice. If you have a health condition, are pregnant, or have had an eating disorder, ask a doctor or dietitian first. Your region is only used for food ideas and is never looked up automatically.",
+            "zh-CN": "目标从 Mifflin-St Jeor 公式乘以活动系数开始，再按目标速度调整：最多比每日消耗低 25% 或高 15%，且不低于 1200 千卡（女）或 1500 千卡（男）。减重计划到目标体重为止，或到该身高通常健康范围的下限（BMI 18.5）为止。记录足够后会结合你的实际结果；低于 800 千卡的日子可能只记录了一部分，因此不计入。蛋白质按体重计算，最高到 BMI 30；盐采用世界卫生组织建议的上限 5 克。这些只是估算，不构成医疗建议。如有健康问题、正在怀孕或曾有饮食障碍，请先咨询医生或营养师。地区只用于饮食建议，绝不会被自动定位。",
+            ja: "目標は Mifflin-St Jeor 式に活動係数を掛けた値から始まり、目標のペースに合わせて調整されます。1日に使う量の最大25%減または15%増までで、1,200 kcal（女性）・1,500 kcal（男性）を下回ることはありません。減量の計画は、目標体重、または身長に対する一般的な健康範囲の下限（BMI 18.5）で止まります。記録が十分にたまると実際の結果も反映されます。800 kcal 未満の日は一部だけの記録と思われるため、計算に含めません。たんぱく質は BMI 30 までの体重に応じて計算し、塩分は WHO の上限 5g を使います。推定値であり、医療上の助言ではありません。持病がある方、妊娠中の方、摂食障害の経験がある方は、まず医師や管理栄養士に相談してください。地域は食品の提案にのみ使われ、自動で取得されることはありません。",
           },
         },
       ],

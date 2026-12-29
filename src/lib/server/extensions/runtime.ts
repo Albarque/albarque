@@ -12,6 +12,7 @@ import { withinReadingScope, companionSettings, PROPOSAL_DAYS, type CompanionSet
 import { isPendingAlba, mentionsOf, PROPOSAL_LOOKBACK, proposalDay } from "./companion-records";
 import { pinsOf, placeKey, waitingPlaces, type PlacePin } from "./places";
 import { ExtensionError, ExtensionRecords, getInstall, RECORD_READ_LIMIT, type ExtensionInstall, type StoredRecord } from "./store";
+import { nutritionView } from "./nutrition-view";
 import { busyDays, computeTrends, moodScores, TREND_WEEKS, type Trends } from "./trends";
 import type { BillOverview } from "@/lib/extensions/bills";
 import { billOverview } from "./bills";
@@ -116,6 +117,7 @@ function lister(context: ExtensionContext): Lister {
 }
 async function aggregate(context: ExtensionContext, list: Lister, spec: Aggregate): Promise<number | undefined> {
   const records = filtered(await list(spec.collection, spec.range, spec.excludeToday, spec.where), spec.where);
+  const enough = ([, total]: [string, number]) => spec.minDay === undefined || total >= spec.minDay;
   if (spec.op === "days_within") {
     const bound = async (b?: { compute: string; output: string }) => {
       if (!b) return undefined;
@@ -126,8 +128,10 @@ async function aggregate(context: ExtensionContext, list: Lister, spec: Aggregat
     const [low, high] = await Promise.all([bound(spec.low), bound(spec.high)]);
     // Without its bounds (no profile yet) the count is unknown, not zero.
     if (low === null || high === null) return undefined;
-    return perDay(context, spec.collection, records, spec.field!, "sum").filter(([, v]) => (low === undefined || v >= low) && (high === undefined || v <= high)).length;
+    return perDay(context, spec.collection, records, spec.field!, "sum").filter(enough).filter(([, v]) => (low === undefined || v >= low) && (high === undefined || v <= high)).length;
   }
+  // With a field, "days" counts the days that have a value for it.
+  if (spec.op === "days" && spec.field) return perDay(context, spec.collection, records, spec.field, "sum").filter(enough).length;
   if (spec.op === "days" || spec.op === "span_days") {
     const days = [...new Set(records.map((r) => dayOf(context, spec.collection, r)))].sort();
     if (spec.op === "days") return days.length;
@@ -139,7 +143,7 @@ async function aggregate(context: ExtensionContext, list: Lister, spec: Aggregat
     const value = records.find((r) => isNumber(r.data[spec.field!]))?.data[spec.field!];
     return isNumber(value) ? value : 0;
   }
-  const points = perDay(context, spec.collection, records, spec.field!, spec.op === "daily_avg" ? "sum" : "latest");
+  const points = perDay(context, spec.collection, records, spec.field!, spec.op === "daily_avg" ? "sum" : "latest").filter(enough);
   if (spec.op === "daily_avg") return points.length ? round(points.reduce((a, [, v]) => a + v, 0) / points.length) : 0;
   return round(trendPerWeek(points), 3);
 }
@@ -833,8 +837,9 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
       blocks.unshift({ type: "setup", label: text(setup.label), text: text(setup.text), collection: setup.collection, fields: setup.fields, ...(initial ? { initial } : {}) });
     }
   }
+  const nutrition = context.manifest.id === NUTRITION ? await nutritionView(context, view.id, computed) : undefined;
   const period = view.periods ? context.period ?? (view.periods === "months" ? "month" : 7) : undefined;
   // Forms and lists on the page show the user's own option names.
   const fields = context.manifest.collections.flatMap((c) => c.fields.filter((f) => f.custom).map((f) => ({ collection: c.id, field: f.name, options: f.options ?? [], optionLabels: f.optionLabels ?? {}, hiddenOptions: f.hiddenOptions ?? [] })));
-  return { view: view.id, today: context.today, period, periods: view.periods, blocks, fields, missing: [...new Map(missing.map((m) => [m.tool, m])).values()] };
+  return { view: view.id, today: context.today, period, periods: view.periods, blocks, fields, missing: [...new Map(missing.map((m) => [m.tool, m])).values()], ...(nutrition ? { nutrition } : {}) };
 }
