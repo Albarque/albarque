@@ -15,6 +15,7 @@ import type { Period } from "@/lib/extensions/records";
 import { lockApi, LockScreen, useLockKeeper } from "./Lock";
 import styles from "./extensions.module.css";
 import { WorkspacePageHeader } from "@/components/manager-workspace/page-header";
+import { useWalkthrough, WalkthroughButton, WalkthroughOffer, WalkthroughPlayer } from "./walkthrough";
 type ResolvedView = { connected?: TrainingOverview; view: string; today: string; blocks: ResolvedBlock[]; missing: ViewMissingInputs[]; fields?: FieldOverride[] };
 function p_note(period: Period, lang: "en" | "zh" | "ja") {
   if (period === "month") return lang === "zh" ? "与上月同一天之前对比" : lang === "ja" ? "先月の同じ日までと比較" : "Compared with last month up to the same day";
@@ -57,6 +58,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
   const viewId = selectedView ?? listing?.manifest.views.find(view => view.id === requested)?.id ?? listing?.manifest.views[0]?.id;
 
   const id = listing?.manifest.id;
+  const tour = useWalkthrough(id);
   const periods = listing?.manifest.views.find((v) => v.id === viewId)?.periods;
   const period: Period = periods === "months" ? month : days;
   // Bumped on lock, so a view request that was in flight when the page locked is dropped.
@@ -135,13 +137,14 @@ export function ExtensionPage({ slug }: { slug: string }) {
         title={tierCopy(manifest.tier, copy)}
         tabs={state === "ready" && !locked ? <nav className="om-workspace-tabs" aria-label={copy("Views", "视图", "ビュー")}>
           {manifest.views.map((v) => (
-            <button key={v.id} type="button" aria-current={v.id === viewId ? "page" : undefined} onClick={() => selectView(v.id)}>{text(v.label, locale)}</button>
+            <button key={v.id} type="button" data-tour={`view-${v.id}`} aria-current={v.id === viewId ? "page" : undefined} onClick={() => selectView(v.id)}>{text(v.label, locale)}</button>
           ))}
         </nav> : undefined}
         actions={<>
           {!manual && manifest.permissions.includes("ai") && manifest.tools.length ? <a className="om-button om-button-secondary" href={askAlbaHref("")} onClick={(e) => { e.preventDefault(); go(askAlbaHref(copy(`Open ${manifest.name.en}. `, `打开${text(manifest.name, locale)}。`, `${text(manifest.name, locale)}を開いて。`))); }}>
             <MessageCircle size={14} aria-hidden="true" />{copy("Ask Alba", "问 Alba", "Alba に聞く")}
           </a> : null}
+          {state === "ready" && !locked ? <WalkthroughButton tour={tour} locale={locale} /> : null}
           {lockEnabled && !locked && state === "ready" ? (
             <button type="button" className="om-button om-button-quiet" onClick={() => { startLock(); void lockApi.lock(manifest.id).then(showLock, showLock); }} title={copy("Lock now", "立即上锁", "今すぐロック")}>
               <Lock size={14} aria-hidden="true" /><span className={styles.hideNarrow}>{copy("Lock", "上锁", "ロック")}</span>
@@ -161,6 +164,8 @@ export function ExtensionPage({ slug }: { slug: string }) {
         <LockScreen extensionId={manifest.id} name={text(manifest.name, locale)} copy={copy} onUnlocked={() => { locking.current = false; setLocked(false); load(); }} />
       ) : (
         <>
+          <WalkthroughOffer tour={tour} locale={locale} />
+          <WalkthroughPlayer tour={tour} locale={locale} view={viewId} selectView={selectView} />
           {manual && <div className={styles.banner}>
             <p>{copy("Chat access is off. You can still add and edit records.", "聊天访问已关闭，仍可手动添加和编辑记录。", "チャットでの読み取りはオフです。手動で記録を追加・編集できます。")}</p>
             <button type="button" className="om-button" onClick={() => go(`/extensions?tab=installed&manage=${manifest.id}`)}>{copy("Manage access", "管理权限", "権限を管理")}</button>
