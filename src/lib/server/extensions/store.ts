@@ -47,6 +47,8 @@ const RECORD_COLUMNS = "id,collection,data,source,created_at,updated_at";
 export const RECORD_READ_LIMIT = 2000;
 /** Records one extension may keep for one user. */
 export const RECORD_LIMIT = 50_000;
+/** Records written or deleted in one statement. */
+const WRITE_CHUNK = 200;
 export class ExtensionError extends Error {
   constructor(readonly code: "not_installed" | "needs_consent" | "disabled" | "invalid" | "not_found" | "limit" | "unavailable" | "locked", readonly problems: string[] = []) {
     super(code === "invalid" ? `EXTENSION_INVALID_INPUT: ${problems.join("; ")}` : `EXTENSION_${code.toUpperCase()}`);
@@ -454,8 +456,10 @@ export class ExtensionRecords {
     this.tidy(collection, checkedPatch.value);
     await this.checkPatchRules(collectionId, current.data, checkedPatch.value);
     if (this.manifest.id === EXPENSE_BOOK && collectionId === "expenses" && checkedPatch.value.original_currency) {
-      const home = (await this.single("settings"))?.data.currency;
-      if (typeof home !== "string" || checkedPatch.value.currency !== home) throw new ExtensionError("needs_consent");
+      const stored = (await this.single("settings"))?.data.currency;
+      // Older settings may hold the code as it was typed, such as "usd".
+      const home = typeof stored === "string" ? stored.trim().toUpperCase() : "";
+      if (!home || checkedPatch.value.currency !== home) throw new ExtensionError("needs_consent");
       // The owner confirms their share. Keep the other shares and total in the same unit.
       if (current.data.paid != null || current.data.owed != null) {
         if (!current.data.amount) throw new ExtensionError("invalid", ["Resolve a zero-share split first."]);
@@ -519,7 +523,7 @@ export class ExtensionRecords {
   }
 
   /** Records in a date range (by the collection's date field), newest first. */
-  async list(collectionId: string, options: { range?: DateRange; from?: string; to?: string; today?: string; limit?: number; offset?: number; oldestFirst?: boolean; match?: { field: string; values: string[] }; where?: RecordFilter[] } = {}) {
+  async list(collectionId: string, options: { range?: DateRange; from?: string; to?: string; today?: string; limit?: number; offset?: number; oldestFirst?: boolean; match?: { field: string; values: string[] }; where?: RecordFilter[]; source?: { kind: string; import?: string } } = {}) {
     const collection = this.collection(collectionId);
     let query = this.scoped().select(RECORD_COLUMNS).eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId);
     // Legacy chat writes carry no proof that the user approved the sender. Keep them
@@ -532,6 +536,8 @@ export class ExtensionRecords {
       if (!collection.fields.some((f) => f.name === options.match!.field && (f.type === "string" || f.type === "enum"))) throw new ExtensionError("invalid", [`cannot match on ${options.match.field}`]);
       query = query.in(`data->>${options.match.field}`, options.match.values);
     }
+    if (options.source) query = query.eq("source->>kind", options.source.kind);
+    if (options.source?.import) query = query.eq("source->>import", options.source.import);
     // Filters applied before the read cap; callers still check every filter in memory.
     for (const f of options.where ?? []) {
       if (!collection.fields.some((x) => x.name === f.field)) continue;
@@ -567,5 +573,44 @@ export class ExtensionRecords {
       if ((data?.length ?? 0) < 1000) break;
     }
     return rows;
+  }
+
+  /** Delete several records and hand them back as they were, so `restore` can undo it. */
+  async removeMany(collectionId: string, ids: readonly string[]) {
+    this.collection(collectionId);
+    const removed: StoredRecord[] = [];
+    for (let i = 0; i < ids.length; i += WRITE_CHUNK) {
+      const { data, error } = await this.scoped().delete().eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId)
+        .in("id", ids.slice(i, i + WRITE_CHUNK)).select(RECORD_COLUMNS);
+      if (error) throw new ExtensionError("unavailable");
+      removed.push(...((data ?? []) as RecordRow[]).map(recordFromRow));
+    }
+    return removed;
+  }
+
+  /** Put deleted records back with the ids, sources and dates they had. One that exists again is left alone. */
+  async restore(records: readonly StoredRecord[]) {
+    await this.writeMany(records.map((record) => ({ record, data: record.data })), true);
+  }
+
+  /** Change several records at once. Each is checked like any other edit before any is written. */
+  async rewrite(changes: readonly { record: StoredRecord; data: RecordData }[]) {
+    await this.writeMany(changes, false);
+  }
+
+  private async writeMany(changes: readonly { record: StoredRecord; data: RecordData }[], ignoreDuplicates: boolean) {
+    const now = new Date().toISOString();
+    const rows = changes.map(({ record, data }) => {
+      const collection = this.collection(record.collection);
+      const checked = checkRecord(collection, data);
+      if (!checked.ok) throw new ExtensionError("invalid", checked.problems);
+      const value = this.checkRules(collection.id, checked.value);
+      return { id: record.id, user_id: this.userId, extension_id: this.manifest.id, collection: collection.id, data: value,
+        record_date: this.dateOf(collection, value), source: record.source, created_at: record.createdAt, updated_at: ignoreDuplicates ? record.updatedAt : now };
+    });
+    for (let i = 0; i < rows.length; i += WRITE_CHUNK) {
+      const { error } = await this.scoped().upsert(rows.slice(i, i + WRITE_CHUNK), { onConflict: "id", ignoreDuplicates });
+      if (error) throw new ExtensionError("unavailable");
+    }
   }
 }

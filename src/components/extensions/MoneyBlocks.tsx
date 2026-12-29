@@ -11,10 +11,10 @@ import styles from "./extensions.module.css";
 type Ctx = { manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void };
 const fieldIn = (manifest: ExtensionManifest, collection: string, name: string) => manifest.collections.find((c) => c.id === collection)?.fields.find((f) => f.name === name);
 /** A text input for an ISO currency code, with common codes offered. */
-export function CurrencyInput({ id, value, onChange, required }: { id: string; value: string; onChange: (value: string) => void; required?: boolean }) {
+export function CurrencyInput({ id, value, onChange, required, placeholder }: { id: string; value: string; onChange: (value: string) => void; required?: boolean; placeholder?: string }) {
   return (
     <>
-      <input id={id} value={value} required={required} list={`${id}-codes`} maxLength={3} autoComplete="off" spellCheck={false} className={styles.currencyInput}
+      <input id={id} value={value} required={required} placeholder={placeholder} list={`${id}-codes`} maxLength={3} autoComplete="off" spellCheck={false} className={styles.currencyInput}
         pattern="[A-Za-z]{3}" onChange={(e) => onChange(e.target.value.toUpperCase())} />
       <datalist id={`${id}-codes`}>{COMMON_CURRENCIES.map((c) => <option key={c} value={c} />)}</datalist>
     </>

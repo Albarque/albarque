@@ -1,5 +1,6 @@
 import { checkFormula } from "./formula";
 import { EXPENSE_BOOK } from "./bills";
+import { EXPENSE_SCREENS, type ExpenseScreen } from "./expense-book";
 export const EXTENSION_LOCALES = ["en", "zh-CN", "ja"] as const;
 export type ExtensionLocale = (typeof EXTENSION_LOCALES)[number];
 /** A string in each language; English is required and is the fallback. */
@@ -162,6 +163,7 @@ export type Binding =
 /** A block `unit` is literal text, or "=collection.field" to read it from a single-record collection, such as "=settings.currency". */
 export type ViewBlock =
   | { type: "bills" }
+  | { type: "expenses"; screen: ExpenseScreen }
   | { type: "row"; blocks: ViewBlock[] }
   /** `of` shows "value / of"; `to` shows a range "value–to" (a daily aim). */
   | { type: "stat"; label: Localized; value: Binding; unit?: string; decimals?: number; signed?: boolean; caption?: Localized; show?: Binding; of?: Binding; to?: Binding }
@@ -670,6 +672,7 @@ export function validateManifest(input: unknown): ExtensionManifest {
     if ("unit" in block) checkUnit(block.unit, where);
     switch (block.type) {
       case "bills": need(m.id === EXPENSE_BOOK && collections.has("bills"), `${where} needs Expense book`); return 1;
+      case "expenses": need(m.id === EXPENSE_BOOK && EXPENSE_SCREENS.includes(block.screen), `${where} needs Expense book`); return 1;
       case "row":
         need(depth === 0 && Array.isArray(block.blocks) && block.blocks.length <= 6, `${where} rows hold up to 6 blocks and cannot nest`);
         return 1 + (Array.isArray(block.blocks) ? block.blocks.reduce((n, b, i) => n + checkBlock(b, `${where}.${i}`, depth + 1), 0) : 0);

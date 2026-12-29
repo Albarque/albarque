@@ -11,6 +11,7 @@ import { catalogExtension } from "./catalog";
 import { withinReadingScope, companionSettings, PROPOSAL_DAYS, type CompanionSettings } from "@/lib/extensions/companion";
 import { isPendingAlba, mentionsOf, PROPOSAL_LOOKBACK, proposalDay } from "./companion-records";
 import { pinsOf, placeKey, waitingPlaces, type PlacePin } from "./places";
+import { expenseScreen, monthHeading, workingBlocks, type ScreenData } from "./expense-book";
 import { ExtensionError, ExtensionRecords, getInstall, RECORD_READ_LIMIT, type ExtensionInstall, type StoredRecord } from "./store";
 import { nutritionView } from "./nutrition-view";
 import { busyDays, computeTrends, moodScores, TREND_WEEKS, type Trends } from "./trends";
@@ -200,6 +201,10 @@ export async function compute(context: ExtensionContext, tool: ComputeTool, list
       }
     }
   }
+  // A rent paid on the 1st is not spent again every day, so the heading isn't the pace so far.
+  if (tool.name === "month_status" && context.manifest.id === EXPENSE_BOOK) {
+    Object.assign(outputs, await monthHeading(context));
+  }
   return missing.size ? { ok: false as const, missing: [...missing] } : { ok: true as const, outputs };
 }
 /* ---------- Views ---------- */
@@ -332,8 +337,8 @@ export type BreakdownRow = { key: string; label: string; value: number; limit: n
 export type BreakdownData = { label: string; total: number; gross?: number; refunds?: number; rows: BreakdownRow[]; empty?: string; totalBefore?: number };
 export type ResolvedBlock =
   | { type: "targetReason"; activity: string; weight: number; logged: number; weighDays: number; adaptive: boolean }
-  | { type: "conversion"; home: string; rows: { id: string; data: RecordData; date: string; merchant: string; amount: number; currency: string }[] }
   | { type: "bills"; overview: BillOverview }
+  | { type: "expenses"; data: ScreenData }
   | { type: "row"; blocks: ResolvedBlock[] }
   | { type: "stat"; label: string; value: number | null; unit?: string; decimals?: number; signed?: boolean; caption?: string; of?: number | null; to?: number | null }
   | { type: "ring"; label: string; value: number | null; target: number | null; unit?: string; decimals?: number; goal: "target" | "range" | "min" | "max"; low?: number | null; high?: number | null }
@@ -520,6 +525,7 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
   const resolve = async (block: ViewBlock): Promise<ResolvedBlock | null> => {
     const unit = "unit" in block ? await unitOf(block.unit) : undefined;
     switch (block.type) {
+      case "expenses": return { type: "expenses", data: await expenseScreen(context, block.screen, context.at, locale) };
       case "row": return { type: "row", blocks: (await Promise.all(block.blocks.map(resolve))).filter((b): b is ResolvedBlock => Boolean(b)) };
       case "stat": if (block.show && ((await value(block.show)) ?? 0) <= 0) return null; return { of: block.of ? await value(block.of) : undefined, to: block.to ? await value(block.to) : undefined, type: "stat", label: text(block.label), value: await value(block.value), unit, decimals: currencyDigits(unit) ?? block.decimals, signed: block.signed, caption: block.caption ? text(block.caption) : undefined };
       case "ring": {
@@ -837,7 +843,7 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
       case "prompts": return { type: "prompts", label: block.label ? text(block.label) : undefined, items: block.items.map((i) => ({ label: text(i.label), ask: text(i.ask) })) };
     }
   };
-  const blocks = (await Promise.all(view.blocks.map(resolve))).filter((b): b is ResolvedBlock => Boolean(b));
+  const blocks = (await Promise.all(workingBlocks(context.manifest, view.blocks).map(resolve))).filter((b): b is ResolvedBlock => Boolean(b));
   if (context.manifest.id === NUTRITION && (view.id === "today" || view.id === "goals")) {
     const target = await computed("targets");
     if (target.ok) {
@@ -848,29 +854,17 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
         logged: await logged("food_entries", true), weighDays: await logged("body_stats"), adaptive: target.outputs.adaptive === 1 });
     }
   }
-  if (money && (view.id === "month" || view.id === "report")) {
-    const home = await unitOf("=settings.currency");
-    if (home) {
-      const range = view.id === "month" ? "month" : "period";
-      const raw = await context.records.list("expenses", { from: rangeStart(range, context.today, context.period), to: rangeEnd(range, context.today, context.period) ?? context.today });
-      const pending = raw.filter(r => needsConversion(r.data, home)).map(({ id, data }) => ({ id, data, date: String(data.date),
-        merchant: String(data.merchant), currency: transactionCurrency(data), amount: Number(data.amount) }));
-      if (pending.length) blocks.unshift({ type: "conversion", home, rows: pending });
-    }
-  }
   // Keep future-dated entries accessible for correction without counting them as history.
-  const workout = context.manifest.id === WORKOUT && view.id === "sessions";
-  if ((money && view.id === "month") || workout) {
-    const collection = workout ? "sessions" : "expenses";
-    const where = workout ? [{ field: "status", is: ["completed", "cancelled"] }] : undefined;
-    const future = filtered(await context.records.list(collection, {
+  if (context.manifest.id === WORKOUT && view.id === "sessions") {
+    const where: RecordFilter[] = [{ field: "status", is: ["completed", "cancelled"] }];
+    const future = filtered(await context.records.list("sessions", {
       from: addDays(context.today, 1), oldestFirst: true, where, limit: 50,
     }), where);
     if (future.length) blocks.push({
-      type: "list", collection,
+      type: "list", collection: "sessions",
       label: text({ en: "Future entries", "zh-CN": "未来记录", ja: "今後の記録" }),
-      columns: workout ? ["date", "activity", "minutes", "intensity", "status"] : ["date", "merchant", "kind", "currency", "amount"],
-      edit: workout ? ["status"] : ["kind"],
+      columns: ["date", "activity", "minutes", "intensity", "status"],
+      edit: ["status"],
       rows: future.map(({ id, data }) => ({ id, data })),
     });
   }

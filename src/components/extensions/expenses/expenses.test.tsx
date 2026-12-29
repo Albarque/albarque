@@ -1,0 +1,121 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { expensesExtension } from "@/lib/extensions/bundled/expenses";
+import type { EntryRow } from "@/lib/extensions/expense-book";
+import type { ImportData } from "@/lib/server/extensions/expense-book";
+import type { Ctx } from "./client";
+import { EntryList, wholeDays } from "./EntryList";
+import { ImportScreen } from "./ImportScreen";
+import { QuickAdd } from "./QuickAdd";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/en/extensions/expenses", useSearchParams: () => new URLSearchParams() }));
+
+type Sent = { action: string; batch?: string; import?: string; data?: Record<string, unknown>; rows?: { line: number }[] };
+const ctx: Ctx = { manifest: expensesExtension, locale: "en", copy: en => en, reload: vi.fn() };
+const option = (key: string, label: string) => ({ key, label, color: "#336699", hidden: false }) as never;
+const choices = { categories: [option("dining", "Eating out"), option("other", "Other")], incomes: [], cards: [], tags: [], home: "USD" };
+const row = (id: string, date: string, amount: number, merchant = id): EntryRow => ({ id, data: { date, amount, merchant } }) as never;
+
+let sent: Sent[] = [];
+/** Answers each change in turn: "lost" reaches the server and loses its reply. */
+let answers: ("ok" | "lost")[] = [];
+beforeEach(() => {
+  sent = []; answers = [];
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method !== "POST") return Response.json({ screen: "import", home: "USD", today: "2026-12-16", categories: choices.categories, imports: [] });
+    const body = JSON.parse(String(init.body)) as Sent;
+    sent.push(body);
+    if (body.action !== "check" && answers.shift() === "lost") throw new TypeError("Failed to fetch");
+    if (body.action === "add") return Response.json({ entry: { id: "rec_1", data: { date: "2026-12-16", ...body.data } } });
+    if (body.action === "check") return Response.json({ rows: body.rows!.map(() => ({ kind: "spend", category: null, repeat: null })) });
+    return Response.json({ saved: body.rows?.length ?? 0 });
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const quick = () => render(<QuickAdd ctx={ctx} choices={choices} shops={[{ name: "Corner Cafe", category: "dining" }] as never} today="2026-12-16" month="2026-12-01" />);
+const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const save = () => act(async () => { fireEvent.submit(screen.getByRole("form", { name: "Add an entry" })); });
+
+it("saves a typed purchase once, with today's date and the shop's category", async () => {
+  quick(); fill("Amount", "4.80"); fill("Where", "corner cafe");
+  await act(async () => { const form = screen.getByRole("form", { name: "Add an entry" }); fireEvent.submit(form); fireEvent.submit(form); });
+  expect(sent).toHaveLength(1);
+  expect(sent[0].data).toEqual({ date: "2026-12-16", amount: 4.8, merchant: "corner cafe", category: "dining" });
+  expect(screen.getByLabelText("Amount")).toHaveProperty("value", "");
+});
+
+it("moves from the amount to the shop on a space, so a purchase can be typed in one go", () => {
+  quick(); const amount = screen.getByLabelText("Amount"); amount.focus(); fill("Amount", "12.50");
+  fireEvent.keyDown(amount, { key: " " });
+  expect(document.activeElement).toBe(screen.getByLabelText("Where"));
+});
+
+it("sends the same purchase under the same id after a lost reply", async () => {
+  answers = ["lost"]; quick(); fill("Amount", "3"); fill("Where", "Cafe"); await save();
+  expect(screen.getByRole("alert").textContent).toMatch(/won't be added twice/);
+  fill("Amount", "3.50"); await save();
+  expect(sent.map(s => s.batch)).toEqual([sent[0].batch, sent[0].batch]);
+  // Saved now, so the next one is new.
+  fill("Amount", "3.50"); fill("Where", "Cafe"); await save();
+  expect(sent[2].batch).not.toBe(sent[0].batch);
+});
+
+it("never replaces a purchase whose reply was lost with a different one", async () => {
+  answers = ["lost"]; quick(); fill("Amount", "3"); fill("Where", "Cafe"); await save();
+  fill("Amount", "20"); fill("Where", "Market"); await save();
+  expect(sent[1].batch).not.toBe(sent[0].batch);
+});
+
+it("keeps what was typed and points at the field that is wrong", async () => {
+  quick(); fill("Amount", "12,5x"); fill("Where", "Cafe"); await save();
+  expect(sent).toEqual([]);
+  expect(screen.getByLabelText("Amount").getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByLabelText("Where")).toHaveProperty("value", "Cafe");
+});
+
+it("cuts a long list between days, so each day's total is whole", () => {
+  const rows = [row("a", "2026-12-03", 1), row("b", "2026-12-02", 2), row("c", "2026-12-02", 3), row("d", "2026-12-01", 4)];
+  expect(wholeDays(rows, 2).map(r => r.id)).toEqual(["a", "b", "c"]);
+  expect(wholeDays(rows, 3).map(r => r.id)).toEqual(["a", "b", "c"]);
+  expect(wholeDays(rows, 10)).toHaveLength(4);
+  render(<EntryList rows={rows} today="2026-12-16" ctx={ctx} choices={choices} shops={[]} digits={2} limit={2} />);
+  expect(screen.getByText("$5.00")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show 1 more entry" }));
+  expect(screen.getAllByRole("listitem")).toHaveLength(4);
+});
+
+it("closes an entry with Escape from its row as well as from its fields", () => {
+  render(<EntryList rows={[row("a", "2026-12-03", 1, "Cafe")]} today="2026-12-16" ctx={ctx} choices={choices} shops={[]} digits={2} />);
+  const entry = screen.getByRole("button", { name: /^Cafe/ });
+  for (const from of [() => entry, () => screen.getByLabelText("Amount")]) {
+    fireEvent.click(entry); expect(entry.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(from(), { key: "Escape" }); expect(entry.getAttribute("aria-expanded")).toBe("false");
+  }
+});
+
+it("continues a stopped import with the lines that are missing, even after the list changed", async () => {
+  const lines = Array.from({ length: 250 }, (_, i) => `2026-12-${String(1 + (i % 15)).padStart(2, "0")},Shop ${i},${i + 1}.00`);
+  const file = new File([["Date,Description,Amount", ...lines].join("\n")], "december.csv", { type: "text/csv" });
+  const { container } = render(<ImportScreen ctx={ctx} initial={{ screen: "import", home: "USD", today: "2026-12-16", categories: choices.categories, imports: [] } as unknown as ImportData} />);
+  await act(async () => { fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } }); });
+  fireEvent.click(await screen.findByRole("button", { name: "Check the entries" }));
+  const add = await screen.findByRole("button", { name: "Add 250 entries" });
+  answers = ["lost"];
+  await act(async () => { fireEvent.click(add); });
+  const go = await screen.findByRole("button", { name: "Continue saving" });
+  const boxes = within(container).getAllByRole("checkbox", { name: /^Add Shop/ }) as HTMLInputElement[];
+  expect(boxes[0].disabled).toBe(true);
+  expect(boxes[120].disabled).toBe(false);
+  fireEvent.click(boxes[120]);
+  await act(async () => { fireEvent.click(go); });
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Continue saving" })).toBeNull());
+  const parts = sent.filter(s => s.action === "import");
+  expect(new Set(parts.map(p => p.import)).size).toBe(1);
+  // Lines whose reply was lost may be saved, so they can't be changed and go again.
+  expect(parts[1].rows).toEqual(parts[0].rows);
+  const lines2 = parts.slice(1).flatMap(p => p.rows!.map(r => r.line));
+  expect(lines2).toHaveLength(249);
+  expect(new Set(lines2).size).toBe(249);
+});

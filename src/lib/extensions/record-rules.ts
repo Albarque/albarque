@@ -19,6 +19,7 @@ export type RecordRules = {
 const NEWER_FIELDS: Record<string, string[]> = {
   expenses: ["bill_id", "kind", "paid", "owed", "settled", "income_source", "currency", "original_amount", "original_paid", "original_currency"],
   settings: ["limit_alerts"],
+  bills: ["skipped"],
   category_rules: ["field"],
 };
 const rules: Record<string, RecordRules> = {

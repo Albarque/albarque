@@ -3563,7 +3563,7 @@
       },
       "expense-book": {
         "title": "Record expenses and recurring bills",
-        "body": "Choose your currency and optional monthly budget during installation. Pick spending, income or transfer before entering the amount. Use separate income sources and spending categories. Edit names and colors in the category list. In Report, switch groups and expand a row to see entries. Refunds reduce spending. Confirm foreign amounts in your own currency before they count. Future entries stay separate until their date. Recurring bills show repeated payments."
+        "body": "Open Expense book. Under This month, type an amount and where you spent it, then press Enter. A shop you've used before fills in its category. Choose More to add a card, tag, note or other currency, or to split a cost. Select an entry to change or delete it. Undo puts a deleted entry back. This month also shows where the money went, which bills are due and where the month is likely to end. Year compares the months. Import reads a CSV statement. You check each line before it is saved, and you can undo the whole import. Amounts in other currencies count once you convert them. Future entries stay out of the totals until their date. Set a budget, category limits and your home currency under Budgets & categories. Choose Guide for a short tour."
       },
       "nutrition-log": {
         "title": "Keep a nutrition log",

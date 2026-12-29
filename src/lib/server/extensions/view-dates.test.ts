@@ -5,6 +5,7 @@ import { nutritionExtension } from "@/lib/extensions/bundled/nutrition";
 import { workoutExtension } from "@/lib/extensions/bundled/workout";
 import type { ExtensionManifest } from "@/lib/extensions/manifest";
 import type { RecordData } from "@/lib/extensions/records";
+import type { MonthData, YearData } from "./expense-book";
 import { resolveView, type ExtensionContext, type ResolvedBlock } from "./runtime";
 import { ExtensionRecords, type StoredRecord } from "./store";
 
@@ -16,13 +17,14 @@ function context(manifest: ExtensionManifest, rows: Record<string, RecordData[]>
   const stored = (collection: string) => (rows[collection] ?? []).map((data, i): StoredRecord =>
     ({ id: String(i), data, collection, source: null, createdAt: "", updatedAt: "" }));
   const records = {
+    base: manifest,
     collection: (id: string) => manifest.collections.find((c) => c.id === id)!,
     single: async (id: string) => stored(id)[0],
     list: async (id: string, { from, to }: { from?: string; to?: string } = {}) =>
       stored(id).filter(({ data }) => (!from || String(data.date) >= from) && (!to || String(data.date) <= to)),
   };
   return {
-    manifest, today, timeZone: "Asia/Tokyo", records: records as ExtensionContext["records"],
+    manifest, today, timeZone: "Asia/Tokyo", records: records as unknown as ExtensionContext["records"],
     install: { extensionId: manifest.id, version: manifest.version, schemaVersion: 1, enabled: true, pinned: false, pinOrder: 0, grantedPermissions: manifest.permissions, settings: {}, installedAt: "" },
   };
 }
@@ -52,19 +54,15 @@ describe("extension dates and exercise scope", () => {
       { date: "2026-12-31", amount: 50, merchant: "C" },
       { date: "2027-10-01", amount: 5000, merchant: "D" },
     ] });
-    const month = await resolveView(ctx, "month", "en");
-    expect(stats(month.blocks)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label: "Spent this month", value: 26 }),
-      expect.objectContaining({ label: "Heading for", value: 31 }),
-    ]));
-    expect(dates(month.blocks, "This month")).toEqual([today]);
-    expect(dates(month.blocks, "Future entries")).toEqual(["2026-12-31", "2027-10-01"]);
-    const report = await resolveView({ ...ctx, period: "month" }, "report", "en");
-    const totals = Object.fromEntries(stats(report.blocks).map(b => [b.label, b.value]));
-    expect(totals).toMatchObject({ Spent: 26, "Last 30 days": 36, "Last 90 days": 36 });
-    for (const b of report.blocks) if (b.type === "chart") expect(b.points.every(p => p.date <= today)).toBe(true);
-    const previous = await resolveView({ ...ctx, period: "last_month" }, "report", "en");
-    expect(stats(previous.blocks).find(b => b.label === "Spent")?.value).toBe(10);
+    const screen = async (view: string, at?: string) => (await resolveView({ ...ctx, ...(at ? { at } : {}) } as ExtensionContext, view, "en")).blocks.find(b => b.type === "expenses")!.data;
+    // Later days are listed as planned and left out of what has been spent.
+    const month = await screen("month") as MonthData;
+    expect(month.summary).toMatchObject({ spent: 26, later: 50 });
+    expect(month.rows.map(r => r.data.date).sort()).toEqual([today, "2026-12-31"]);
+    expect((await screen("month", "2026-11-30") as MonthData).summary.spent).toBe(10);
+    const year = await screen("report") as YearData;
+    expect(year.spent).toBe(36);
+    expect(year.months.map(m => m.spent)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 26]);
   });
 
   it("keeps upcoming plans and future corrections out of Workout history", async () => {

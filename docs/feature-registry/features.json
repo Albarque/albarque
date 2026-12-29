@@ -462,7 +462,7 @@
     "route": "/extensions",
     "availability": "all",
     "source": "src/lib/extensions/bundled/expenses.ts",
-    "test": "src/lib/server/extensions/view-dates.test.ts"
+    "test": "src/lib/server/extensions/expense-screens.integration.test.ts"
   },
   {
     "id": "workout",

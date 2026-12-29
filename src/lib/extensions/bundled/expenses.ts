@@ -1,5 +1,6 @@
 import type { ExtensionField, ExtensionManifest, Localized, RecordFilter } from "../manifest";
 import { billCollections, billLabel, EXPENSE_BOOK } from "../bills";
+import { MAX_AMOUNT } from "../expense-book";
 const CATEGORIES = ["groceries", "dining", "social", "entertainment", "transport", "housing", "utilities", "shopping", "personal", "health", "travel", "subscriptions", "education", "gifts", "fees", "other"];
 const CATEGORY_LABELS: Record<string, Localized> = {
   groceries: { en: "Groceries", "zh-CN": "买菜", ja: "食料品" },
@@ -57,16 +58,16 @@ export const expensesExtension: ExtensionManifest = {
   toolPrefix: "expenses",
   name: { en: "Expense book", "zh-CN": "记账本", ja: "家計簿" },
   summary: {
-    en: "Spending from card emails, receipts and chat, with monthly budgets.",
-    "zh-CN": "从刷卡邮件、小票和聊天中自动记账，并设每月预算。",
-    ja: "カードのメール、レシート、チャットから支出を記録し、月の予算を管理します。",
+    en: "Spending, income and bills, with monthly budgets.",
+    "zh-CN": "记录支出、收入和账单，并设每月预算。",
+    ja: "支出、収入、定期支払いを記録し、月の予算を管理します。",
   },
   description: {
-    en: "Choose which senders count, such as your card's alert address, and Albarque turns their emails into expenses on its own. You can also tell Alba what you spent or send a photo of a receipt. Set a monthly budget and limits per category, see where the month is heading, and ask Alba where your money goes. Card numbers are cut to their last four digits before the AI reads an email, and only mail from the senders you list is ever read. Recurring bills tracks subscriptions, trials and renewals with optional reminders. If you turn on online lookup, only a bill's billing domain (such as example.com) is sent to your web search provider to find official cancellation instructions.",
-    "zh-CN": "选择哪些发件人算数（比如信用卡的消费提醒地址），Albarque 会自动把这些邮件变成支出记录。也可以直接告诉 Alba 花了多少，或发一张小票照片。设置每月总预算和分类上限，查看本月的走势，还能问 Alba 钱都花在了哪里。AI 读取邮件前，卡号只保留后四位；只会读取你列出的发件人的邮件。「固定账单」可跟踪订阅、试用和续费，并可设置提醒。若开启在线查找，只会把账单的收款方域名（如 example.com）发送给你的网络搜索服务，用于查找官方取消说明。",
-    ja: "カードの利用通知アドレスなど、対象にする送信元を選ぶと、Albarque がそのメールを自動で支出として記録します。Alba に使った金額を伝えたり、レシートの写真を送ったりもできます。月の予算とカテゴリごとの上限を設定し、今月の見通しを確認し、お金の使い道を Alba に聞けます。AI がメールを読む前にカード番号は下4桁に切り詰められ、登録した送信元のメールしか読みません。「定期支払い」ではサブスクリプション、試用期間、更新を通知付きで管理できます。オンライン検索をオンにすると、公式の解約方法を探すために請求元のドメイン（example.com など）だけがウェブ検索サービスに送られます。",
+    en: "Type an amount and a shop to record a purchase. This month shows where your money went, which bills are coming and whether you are within budget. Year compares the months, and search covers everything you have recorded. You can also bring in a CSV statement from your bank or card. It is read on your device, you check each line before it is saved, and you can undo the whole import. Amounts in other currencies count once you convert them. Budgets and category limits are optional.",
+    "zh-CN": "输入金额和商家即可记下一笔消费。「本月」显示钱花在哪里、哪些账单即将到期，以及是否在预算内。「全年」可比较各月支出，搜索可查找所有记录。也可以导入银行或信用卡的 CSV 账单：文件在你的设备上读取，保存前逐条检查，之后也能撤销整次导入。其他货币的金额换算后才会计入。预算和类别上限均为可选。",
+    ja: "金額と店名を入力するだけで支出を記録できます。「今月」には、お金の行き先、これからの支払い、予算内かどうかが表示されます。「年間」では月ごとの支出を比べられ、検索ではすべての記録から探せます。銀行やカードの CSV 明細も取り込めます。ファイルはお使いの端末で読み取り、保存する前に1行ずつ確認でき、取り込み全体をあとから取り消せます。ほかの通貨の金額は、換算すると集計に入ります。予算とカテゴリの上限は必要なときだけ設定できます。",
   },
-  version: "0.4.0",
+  version: "0.5.0",
   engine: ">=0.1.4",
   schemaVersion: 1,
   tier: "official",
@@ -89,7 +90,7 @@ export const expensesExtension: ExtensionManifest = {
       label: { en: "Expenses", "zh-CN": "支出", ja: "支出" },
       fields: [
         { name: "date", type: "date", required: true, label: { en: "Date", "zh-CN": "日期", ja: "日付" } },
-        { name: "amount", type: "number", min: -1000000, max: 1000000, required: true, label: { en: "Amount", "zh-CN": "金额", ja: "金額" }, description: "Negative for refunds. Set currency for foreign amounts. Leave it blank for home amounts." },
+        { name: "amount", type: "number", min: -MAX_AMOUNT, max: MAX_AMOUNT, required: true, label: { en: "Amount", "zh-CN": "金额", ja: "金額" }, description: "Negative for refunds. Set currency for foreign amounts. Leave it blank for home amounts." },
         { name: "merchant", type: "string", maxLength: 120, required: true, label: { en: "Where", "zh-CN": "商家", ja: "店舗" } },
         { name: "item", type: "string", maxLength: 120, label: { en: "What", "zh-CN": "内容", ja: "内容" }, description: "What it was for, in a few words, such as \"Birthday dinner with Ana\" or \"Running shoes\". Leave empty when unknown." },
         category(false),
@@ -109,8 +110,8 @@ export const expensesExtension: ExtensionManifest = {
           } },
         { name: "card", type: "string", maxLength: 40, label: { en: "Paid with", "zh-CN": "支付方式", ja: "支払い方法" }, description: "Card or account name with at most the last four digits, such as \"Visa ··4821\"." },
         { name: "note", type: "string", maxLength: 200, label: { en: "Note", "zh-CN": "备注", ja: "メモ" } },
-        { name: "paid", type: "number", min: -1000000, max: 1000000, label: { en: "Paid in total", "zh-CN": "实付总额", ja: "支払った総額" }, description: "Only for a shared cost: the whole amount the user paid. amount is then the user's own share." },
-        { name: "owed", type: "number", min: 0, max: 1000000, label: { en: "Owed to you", "zh-CN": "别人欠你", ja: "立て替え分" }, description: "Only for a shared cost: what the others still owe the user." },
+        { name: "paid", type: "number", min: -MAX_AMOUNT, max: MAX_AMOUNT, label: { en: "Paid in total", "zh-CN": "实付总额", ja: "支払った総額" }, description: "Only for a shared cost: the whole amount the user paid. amount is then the user's own share." },
+        { name: "owed", type: "number", min: 0, max: MAX_AMOUNT, label: { en: "Owed to you", "zh-CN": "别人欠你", ja: "立て替え分" }, description: "Only for a shared cost: what the others still owe the user." },
         { name: "settled", type: "boolean", label: { en: "Paid back", "zh-CN": "已还", ja: "精算済み" }, description: "Only for a shared cost: true once the others have paid the user back." },
         { name: "bill_id", type: "string", maxLength: 50, label: { en: "Linked bill", "zh-CN": "关联账单", ja: "関連する定期支払い" } },
         { name: "source", type: "enum", options: ["email", "statement", "order", "import", "receipt", "chat", "manual"], label: { en: "From", "zh-CN": "来源", ja: "記録元" },
@@ -127,7 +128,7 @@ export const expensesExtension: ExtensionManifest = {
       label: { en: "Settings", "zh-CN": "设置", ja: "設定" },
       fields: [
         { name: "currency", type: "string", maxLength: 3, format: "currency", label: { en: "Currency", "zh-CN": "货币", ja: "通貨" }, description: "ISO code such as EUR, USD, CNY or JPY." },
-        { name: "month_budget", type: "number", min: 0, max: 10000000, label: { en: "Monthly budget", "zh-CN": "每月预算", ja: "月の予算" } },
+        { name: "month_budget", type: "number", min: 0, max: MAX_AMOUNT, label: { en: "Monthly budget", "zh-CN": "每月预算", ja: "月の予算" } },
         { name: "limit_alerts", type: "boolean", defaultValue: true, label: { en: "Notify me when a category nears its limit", "zh-CN": "类别接近上限时通知我", ja: "カテゴリが上限に近づいたら通知" }, description: "Desktop notifications at 80% and 100% of a category limit. Empty means on." },
       ],
     },
@@ -136,7 +137,7 @@ export const expensesExtension: ExtensionManifest = {
       label: { en: "Category limits", "zh-CN": "分类上限", ja: "カテゴリの上限" },
       fields: [
         category(true),
-        { name: "monthly", type: "number", min: 0, max: 10000000, required: true, label: { en: "Per month", "zh-CN": "每月", ja: "月あたり" } },
+        { name: "monthly", type: "number", min: 0, max: MAX_AMOUNT, required: true, label: { en: "Per month", "zh-CN": "每月", ja: "月あたり" } },
       ],
     },
     {
@@ -269,28 +270,7 @@ export const expensesExtension: ExtensionManifest = {
       id: "month",
       label: { en: "This month", "zh-CN": "本月", ja: "今月" },
       blocks: [
-        { type: "limits", collection: "expenses", field: "amount", by: "category", range: "month", unit: "=settings.currency", near: 0.8, where: SPEND,
-          limits: { collection: "budgets", key: "category", field: "monthly" } },
-        { type: "callout", show: { compute: "month_status", output: "has_budget" }, value: { compute: "month_status", output: "projected_gap" }, cases: [
-          { below: 1, tone: "good", text: { en: "At this pace you'll finish the month within your budget.", "zh-CN": "按现在的速度，本月会在预算之内。", ja: "このペースなら今月は予算内に収まります。" } },
-          { tone: "warn", text: { en: "At this pace the month ends over budget. The daily figure below is what keeps you on track.", "zh-CN": "按现在的速度，本月会超出预算。下方的“每日可用”能帮你回到正轨。", ja: "このペースだと今月は予算オーバーです。下の「1日に使える額」を目安にしてください。" } },
-        ] },
-        {
-          type: "row",
-          blocks: [
-            { type: "stat", label: { en: "Spent this month", "zh-CN": "本月支出", ja: "今月の支出" }, value: { compute: "month_status", output: "spent_month" }, decimals: 0, unit: "=settings.currency" },
-            { type: "stat", label: { en: "Purchases", "zh-CN": "笔数", ja: "件数" }, value: { compute: "month_status", output: "count" }, show: { compute: "month_status", output: "no_budget" }, caption: { en: "Set a budget on the Budgets & categories tab to see what's left", "zh-CN": "在“预算与类别”页设置预算即可查看剩余", ja: "「予算とカテゴリ」タブで予算を設定すると残りが表示されます" } },
-            { type: "stat", label: { en: "Left of budget", "zh-CN": "预算剩余", ja: "予算の残り" }, value: { compute: "month_status", output: "left" }, decimals: 0, unit: "=settings.currency", show: { compute: "month_status", output: "has_budget" } },
-            { type: "stat", label: { en: "Can spend per day", "zh-CN": "每日可用", ja: "1日に使える額" }, value: { compute: "month_status", output: "left_per_day" }, decimals: 0, unit: "=settings.currency", show: { compute: "month_status", output: "has_budget" }, caption: { en: "For the rest of the month", "zh-CN": "本月剩余天数", ja: "今月の残りの日数で" } },
-            { type: "stat", label: { en: "Heading for", "zh-CN": "预计月底", ja: "月末の見込み" }, value: { compute: "month_status", output: "projected" }, decimals: 0, unit: "=settings.currency", caption: { en: "If the month continues like this", "zh-CN": "按目前的速度", ja: "このペースが続いた場合" } },
-            { type: "stat", label: { en: "Income this month", "zh-CN": "本月收入", ja: "今月の収入" }, value: { compute: "month_status", output: "income" }, decimals: 0, unit: "=settings.currency", show: { compute: "month_status", output: "income" } },
-          ],
-        },
-        { type: "breakdown", label: { en: "By category", "zh-CN": "按类别", ja: "カテゴリ別" }, collection: "expenses", field: "amount", by: "category", range: "month", unit: "=settings.currency", where: SPEND, sub: "tag",
-          limits: { collection: "budgets", key: "category", field: "monthly" },
-          empty: { en: "Nothing spent yet this month.", "zh-CN": "本月还没有支出。", ja: "今月の支出はまだありません。" } },
-        { type: "breakdown", label: { en: "By card", "zh-CN": "按卡", ja: "カード別" }, collection: "expenses", field: "amount", by: "card", range: "month", unit: "=settings.currency", where: SPEND,
-          empty: { en: "No card named on this month's expenses yet.", "zh-CN": "本月的支出还没有标明是哪张卡。", ja: "今月の支出にはまだカード名がありません。" } },
+        { type: "expenses", screen: "month" },
         {
           type: "prompts",
           items: [
@@ -299,12 +279,6 @@ export const expensesExtension: ExtensionManifest = {
             { label: { en: "Find subscriptions", "zh-CN": "找出订阅", ja: "サブスクを探す" }, ask: { en: "Which subscriptions or repeating charges do I have, and how much do they add up to a month?", "zh-CN": "我有哪些订阅或重复扣费？每月合计多少？", ja: "サブスクや繰り返しの請求は何がありますか？月にいくらになりますか？" } },
           ],
         },
-        { type: "chart", chart: "bar", label: { en: "Spending per day, last 30 days", "zh-CN": "近 30 天每日支出", ja: "過去30日の1日あたりの支出" }, collection: "expenses", field: "amount", range: "30d", perDay: "sum", unit: "=settings.currency", where: SPEND },
-        { type: "list", label: { en: "This month", "zh-CN": "本月明细", ja: "今月の明細" }, collection: "expenses", range: "month", columns: ["date", "merchant", "item", "category", "tag", "kind", "amount", "card"], edit: ["category", "kind"], limit: 100, where: SPEND, split: true,
-          empty: { en: "No expenses yet this month. Tell Alba what you spent, send a receipt, or add a card email sender on the Cards & mail tab.", "zh-CN": "本月还没有支出。告诉 Alba 你花了多少、发一张小票，或在“卡与邮件”页添加刷卡邮件的发件人。", ja: "今月の支出はまだありません。Alba に使った金額を伝えるか、レシートを送るか、「カードとメール」タブでカードの通知メールの送信元を追加してください。" } },
-        { type: "list", label: { en: "Owed to you", "zh-CN": "别人欠你的", ja: "立て替えて返してもらう分" }, collection: "expenses", range: "all", columns: ["date", "merchant", "paid", "amount", "owed", "settled"], edit: ["settled"], limit: 50, where: OWED, hideEmpty: true },
-        { type: "list", label: { en: "Income and transfers this month", "zh-CN": "本月收入与转账", ja: "今月の収入と振替" }, collection: "expenses", range: "month", columns: ["date", "merchant", "item", "kind", "income_source", "amount", "card"], edit: ["kind", "income_source"], limit: 100, where: NOT_SPEND, hideEmpty: true },
-        { type: "form", label: { en: "Add by hand", "zh-CN": "手动添加", ja: "手入力で追加" }, collection: "expenses", fields: ["kind", "date", "amount", "currency", "merchant", "item", "category", "tag", "income_source", "note"], submit: { en: "Add", "zh-CN": "添加", ja: "追加" } },
       ],
     },
     {
@@ -312,22 +286,9 @@ export const expensesExtension: ExtensionManifest = {
     },
     {
       id: "report",
-      label: { en: "Report", "zh-CN": "报告", ja: "レポート" },
-      periods: "months",
+      label: { en: "Year", "zh-CN": "全年", ja: "年間" },
       blocks: [
-        {
-          type: "row",
-          blocks: [
-            { type: "stat", label: { en: "Spent", "zh-CN": "支出", ja: "支出" }, value: { compute: "report", output: "spent" }, decimals: 0, unit: "=settings.currency" },
-            { type: "stat", label: { en: "Compared with before", "zh-CN": "与之前相比", ja: "前回との差" }, value: { compute: "report", output: "change" }, decimals: 0, signed: true, unit: "=settings.currency" },
-            { type: "stat", label: { en: "Purchases", "zh-CN": "笔数", ja: "件数" }, value: { compute: "report", output: "count" } },
-            { type: "stat", label: { en: "Average purchase", "zh-CN": "平均每笔", ja: "1件あたり" }, value: { compute: "report", output: "average" }, decimals: 0, unit: "=settings.currency" },
-            { type: "stat", label: { en: "Income", "zh-CN": "收入", ja: "収入" }, value: { compute: "report", output: "income" }, decimals: 0, unit: "=settings.currency", show: { compute: "report", output: "income" } },
-            { type: "stat", label: { en: "Kept", "zh-CN": "结余", ja: "残った額" }, value: { compute: "report", output: "kept" }, decimals: 0, signed: true, unit: "=settings.currency", show: { compute: "report", output: "income" }, caption: { en: "Income minus spending", "zh-CN": "收入减支出", ja: "収入から支出を引いた額" } },
-          ],
-        },
-        { type: "breakdown", label: { en: "By category", "zh-CN": "按类别", ja: "カテゴリ別" }, collection: "expenses", field: "amount", by: "category", range: "period", unit: "=settings.currency", compare: true, where: SPEND, sub: "tag",
-          empty: { en: "Nothing spent in this period.", "zh-CN": "这段时间没有支出。", ja: "この期間の支出はありません。" } },
+        { type: "expenses", screen: "year" },
         {
           type: "prompts",
           label: { en: "Advice from Alba", "zh-CN": "Alba 的建议", ja: "Alba のアドバイス" },
@@ -346,24 +307,13 @@ export const expensesExtension: ExtensionManifest = {
               ja: "今月は先月や予算と比べてどうですか？気をつけることはありますか？" } },
           ],
         },
-        { type: "chart", chart: "bar", label: { en: "Spending per day", "zh-CN": "每日支出", ja: "1日あたりの支出" }, collection: "expenses", field: "amount", range: "period", perDay: "sum", unit: "=settings.currency", where: SPEND },
-        { type: "top", label: { en: "Where you went most", "zh-CN": "去得最多的地方", ja: "よく使ったお店" }, collection: "expenses", field: "merchant", range: "period", limit: 6, where: SPEND },
-        {
-          type: "row",
-          blocks: [
-            { type: "stat", label: { en: "Last 30 days", "zh-CN": "近 30 天", ja: "過去30日" }, value: { collection: "expenses", op: "sum", field: "amount", range: "30d", where: SPEND }, decimals: 0, unit: "=settings.currency" },
-            { type: "stat", label: { en: "Last 90 days", "zh-CN": "近 90 天", ja: "過去90日" }, value: { collection: "expenses", op: "sum", field: "amount", range: "90d", where: SPEND }, decimals: 0, unit: "=settings.currency" },
-            { type: "stat", label: { en: "Average day", "zh-CN": "日均", ja: "1日平均" }, value: { collection: "expenses", op: "daily_avg", field: "amount", range: "90d", excludeToday: true, where: SPEND }, decimals: 0, unit: "=settings.currency", caption: { en: "Days with spending, last 90 days", "zh-CN": "近 90 天有支出的日子", ja: "過去90日の支出があった日" } },
-          ],
-        },
-        { type: "breakdown", label: { en: "By category, last 90 days", "zh-CN": "近 90 天按类别", ja: "過去90日のカテゴリ別" }, collection: "expenses", field: "amount", by: "category", range: "90d", unit: "=settings.currency", where: SPEND, sub: "tag" },
-        { type: "chart", chart: "bar", label: { en: "Spending per day, last 90 days", "zh-CN": "近 90 天每日支出", ja: "過去90日の1日あたりの支出" }, collection: "expenses", field: "amount", range: "90d", perDay: "sum", unit: "=settings.currency", where: SPEND },
       ],
     },
     {
       id: "sources",
-      label: { en: "Cards & mail", "zh-CN": "卡与邮件", ja: "カードとメール" },
+      label: { en: "Import", "zh-CN": "导入", ja: "取り込み" },
       blocks: [
+        { type: "expenses", screen: "import" },
         { type: "sources", label: { en: "Where your spending comes from", "zh-CN": "支出来自哪里", ja: "支出の出どころ" }, collection: "expenses", field: "amount", by: "card", range: "90d",
           columns: ["date", "merchant", "item", "category", "tag", "amount"], unit: "=settings.currency", where: SPEND,
           empty: {
@@ -376,7 +326,6 @@ export const expensesExtension: ExtensionManifest = {
         { type: "list", label: { en: "Senders", "zh-CN": "发件人", ja: "送信元" }, collection: "mail_senders", range: "all", columns: ["label", "address"],
           empty: { en: "No senders yet. Add the address your card or bank sends purchase alerts or monthly statements from.", "zh-CN": "还没有发件人。添加信用卡或银行发送消费提醒或月度账单的地址。", ja: "送信元はまだありません。カードや銀行が利用通知や月次明細を送ってくるアドレスを追加してください。" } },
         { type: "form", label: { en: "Add a sender", "zh-CN": "添加发件人", ja: "送信元を追加" }, collection: "mail_senders", fields: ["label", "address"], submit: { en: "Add", "zh-CN": "添加", ja: "追加" } },
-        { type: "import", label: { en: "Import a file from your card website", "zh-CN": "导入信用卡网站的账单文件", ja: "カード会社のサイトのファイルを取り込む" } },
         {
           type: "markdown",
           text: {
@@ -391,25 +340,13 @@ export const expensesExtension: ExtensionManifest = {
       id: "budgets",
       label: { en: "Budgets & categories", "zh-CN": "预算与类别", ja: "予算とカテゴリ" },
       blocks: [
-        { type: "form", label: { en: "Monthly budget", "zh-CN": "每月预算", ja: "月の予算" }, collection: "settings", fields: ["currency", "month_budget", "limit_alerts"], submit: { en: "Save", "zh-CN": "保存", ja: "保存" } },
-        { type: "list", label: { en: "Category limits", "zh-CN": "分类上限", ja: "カテゴリの上限" }, collection: "budgets", range: "all", columns: ["category", "monthly"],
-          empty: { en: "No category limits. Add one below, or ask Alba to suggest limits from your last three months.", "zh-CN": "还没有分类上限。在下方添加，或让 Alba 根据近三个月的支出推荐。", ja: "カテゴリの上限はありません。下で追加するか、過去3か月の支出から Alba に提案してもらえます。" } },
-        { type: "form", label: { en: "Add a category limit", "zh-CN": "添加分类上限", ja: "カテゴリの上限を追加" }, collection: "budgets", fields: ["category", "monthly"], submit: { en: "Add", "zh-CN": "添加", ja: "追加" } },
+        { type: "expenses", screen: "budgets" },
         { type: "prompts", items: [
           { label: { en: "Suggest budgets", "zh-CN": "推荐预算", ja: "予算を提案" }, ask: { en: "Suggest a monthly budget and category limits based on my last three months of spending.", "zh-CN": "根据我近三个月的支出，推荐每月预算和分类上限。", ja: "過去3か月の支出をもとに、月の予算とカテゴリの上限を提案してください。" } },
         ] },
         { type: "optionTips", label: { en: "Tidy your categories", "zh-CN": "整理你的类别", ja: "カテゴリの見直し" }, collection: "expenses", field: "category",
           amount: "amount", text: "merchant", unit: "=settings.currency", catchAll: ["other", "shopping"], where: SPEND,
           limits: { collection: "budgets", key: "category", field: "monthly" } },
-        { type: "options", label: { en: "Your categories", "zh-CN": "你的类别", ja: "カテゴリ" }, collection: "expenses", field: "category",
-          empty: {
-            en: "Add your own, rename any of them, or hide ones you don't use. Hidden categories keep their old expenses. When you change an expense's category, Albarque remembers it for that shop, so the next card email from it lands in the same place.",
-            "zh-CN": "可以添加自己的类别、重命名任意类别，或隐藏不用的类别。隐藏的类别会保留以前的支出。当你修改某笔支出的类别时，Albarque 会记住这家商家，下次来自它的刷卡邮件会归到同一类。",
-            ja: "自分のカテゴリを追加したり、名前を変えたり、使わないものを隠したりできます。隠したカテゴリの過去の支出はそのまま残ります。支出のカテゴリを変えると、Albarque はそのお店について覚え、次のカードのメールも同じカテゴリに入ります。",
-          } },
-        { type: "options", label: incomeLabel, collection: "expenses", field: "income_source" },
-        { type: "list", label: { en: "Remembered shops", "zh-CN": "已记住的商家", ja: "覚えたお店" }, collection: "category_rules", range: "all", columns: ["match", "field", "value"],
-          empty: { en: "None yet. Change the category of an expense on This month and it shows up here.", "zh-CN": "还没有。在“本月”里修改某笔支出的类别后，就会出现在这里。", ja: "まだありません。「今月」で支出のカテゴリを変えるとここに表示されます。" } },
       ],
     },
   ],

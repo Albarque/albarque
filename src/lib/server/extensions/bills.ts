@@ -1,5 +1,5 @@
 import { needsConversion } from "@/lib/extensions/ledger";
-import { EXPENSE_BOOK, missedDate, nextBillDate, type BillOverview, type BillRow } from "@/lib/extensions/bills";
+import { EXPENSE_BOOK, missedDate, nearestBillDate, nextBillDate, type BillOverview, type BillRow } from "@/lib/extensions/bills";
 import { addDays, matchText, type RecordData } from "@/lib/extensions/records";
 import type { ExtensionContext } from "./runtime";
 import { ExtensionError, type StoredRecord } from "./store";
@@ -74,7 +74,7 @@ export async function suggestRepeating(c: ExtensionContext, expenses: StoredReco
   }
   return created;
 }
-function paymentPeriod(bill: RecordData, expense: StoredRecord) {
+function paymentPeriod(bill: RecordData, expense: Pick<StoredRecord, "data">) {
   const day = String(expense.data.date);
   const due = nextBillDate(bill.anchor, bill.cycle, addDays(day, -3));
   return due && due <= addDays(day, 3) ? due : null;
@@ -86,6 +86,27 @@ function matchesMerchant(bill: RecordData, merchant: unknown) {
   const provider = matchText(bill.biller);
   // App-store and processor charges don't identify which service was paid for.
   return provider === name && !["apple", "appstore", "appleappstore", "applecombill", "googleplay", "paypal", "stripe", "paddle"].includes(provider);
+}
+export type BillPayment = { id: string; title: string; amount: number; date: string; period: string; billId: string | null };
+/** Every charge up to today with the bill it paid, if one is linked or clearly matches. Newest first, like `expenses`. */
+export function billPayments(tracked: readonly StoredRecord[], expenses: readonly Pick<StoredRecord, "id" | "data">[], currency: string): BillPayment[] {
+  const payments: BillPayment[] = [];
+  for (const exp of expenses) {
+    if (needsConversion(exp.data, currency)) continue;
+    const { merchant, date, bill_id: explicit, kind, paid } = exp.data;
+    // Income and transfers never pay a bill; a split payment matches on what was paid in total.
+    if (kind === "income" || kind === "transfer") continue;
+    const amount = typeof paid === "number" ? paid : exp.data.amount;
+    if (typeof amount !== "number" || amount <= 0 || typeof date !== "string") continue;
+    const matches = explicit ? tracked.filter(b => b.id === explicit) : tracked.filter(b =>
+      matchesMerchant(b.data, merchant) &&
+      (!currency || !b.data.currency || b.data.currency === currency) &&
+      (b.data.estimated || !b.data.amount || amount === b.data.amount) && paymentPeriod(b.data, exp));
+    const bill = matches.length === 1 ? matches[0] : null;
+    const period = bill && ((explicit ? nearestBillDate(bill.data, date) : null) ?? paymentPeriod(bill.data, exp));
+    payments.push({ id: exp.id, title: String(merchant), amount, date, period: period ?? date, billId: bill?.id ?? (explicit ? String(explicit) : null) });
+  }
+  return payments;
 }
 export async function billOverview(c: ExtensionContext, findPatterns = false): Promise<BillOverview> {
   const [initial, expenses, settings, mail, desktop, online, activity] = await Promise.all([
@@ -99,26 +120,17 @@ export async function billOverview(c: ExtensionContext, findPatterns = false): P
   const tracked = bills.filter(r => r.data.status === "active");
   const links = new Map<string, { date: string; amount: number; period: string }>();
   const charges: BillOverview["charges"] = [];
-  for (const exp of expenses) {
-    if (needsConversion(exp.data, currency)) continue;
-    const { merchant, date, bill_id: explicit, kind, paid } = exp.data;
-    // Income and transfers never pay a bill; a split payment matches on what was paid in total.
-    if (kind === "income" || kind === "transfer") continue;
-    const amount = typeof paid === "number" ? paid : exp.data.amount;
-    if (typeof amount !== "number" || amount <= 0 || typeof date !== "string") continue;
-    const matches = explicit ? tracked.filter(b => b.id === explicit) : tracked.filter(b =>
-      matchesMerchant(b.data, merchant) &&
-      (!currency || !b.data.currency || b.data.currency === currency) &&
-      (b.data.estimated || !b.data.amount || amount === b.data.amount) && paymentPeriod(b.data, exp));
-    const bill = matches.length === 1 ? matches[0] : null;
-    if (bill && !links.has(bill.id)) links.set(bill.id, { date, amount, period: paymentPeriod(bill.data, exp) ?? date });
-    charges.push({ id: exp.id, title: String(merchant), amount, date, billId: bill?.id ?? (explicit ? String(explicit) : null) });
+  for (const { period, ...charge } of billPayments(tracked, expenses, currency)) {
+    const { billId, date, amount } = charge;
+    if (billId && tracked.some(b => b.id === billId) && !links.has(billId)) links.set(billId, { date, amount, period });
+    charges.push(charge);
   }
   const cache = new Map(activity.map(r => [r.id, r]));
   const rows: BillRow[] = bills.map(b => {
     const lastPayment = links.get(b.id);
-    const after = lastPayment ? addDays(lastPayment.period, 1) : "";
-    const due = nextBillDate(b.data.anchor, b.data.cycle, after > c.today ? after : c.today);
+    const done = [lastPayment?.period, b.data.skipped].filter((d): d is string => typeof d === "string").sort().pop();
+    const after = done ? addDays(done, 1) : "";
+    const due = b.data.status === "ended" ? null : nextBillDate(b.data.anchor, b.data.cycle, after > c.today ? after : c.today);
     return { id: b.id, data: b.data, due, lastPayment, cancellation: cancellationFor(b, cache, c),
       evidence: typeof b.source?.quote === "string" ? b.source.quote : undefined,
       messageId: typeof b.source?.messageId === "string" ? b.source.messageId : undefined,

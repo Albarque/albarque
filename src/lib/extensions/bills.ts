@@ -17,13 +17,14 @@ export const billCollection: ExtensionCollection = {
     field("service", "string", "Bill name", "账单名称", "支払い名", { required: true, maxLength: 100 }),
     field("biller", "string", "Billed by", "收款方", "請求元", { maxLength: 100 }),
     field("domain", "string", "Official billing domain", "收款方官网域名", "請求元の公式ドメイン", { maxLength: 150, description: "Only a billing domain the user supplied; never guess." }),
-    field("amount", "number", "Expected amount", "预计金额", "予定額", { min: 0, max: 10000000 }),
+    field("amount", "number", "Expected amount", "预计金额", "予定額", { min: 0, max: 100000000000 }),
     field("currency", "string", "Currency", "货币", "通貨", { maxLength: 3 }),
     field("estimated", "boolean", "Estimated amount", "估算金额", "概算"),
     field("cycle", "enum", "Repeats", "周期", "周期", { options: [...cycles], optionLabels: cycleLabels }),
     field("anchor", "date", "First scheduled payment", "首次计划付款日", "初回支払予定日"),
     field("trial_end", "date", "Trial ends", "试用结束", "試用終了日"),
     field("cancel_by", "date", "Cancel by", "取消截止日期", "解約期限"),
+    field("skipped", "date", "Skipped through", "已跳过至", "この日まで見送り", { description: "The last scheduled payment the user chose to skip. Later payments stay due." }),
     field("remind_days", "integer", "Remind me days before", "提前提醒天数", "何日前に通知", { min: 0, max: 90 }),
     field("status", "enum", "Status", "状态", "状態", { required: true, options: ["active", "review", "ended", "dismissed"] }),
   ],
@@ -60,6 +61,18 @@ export function nextBillDate(anchor: unknown, cycle: unknown, from: string): str
   };
   const candidate = occurrence(months);
   return candidate >= from ? candidate : occurrence(months + step);
+}
+/** The scheduled date a payment belongs to when the user says which bill it paid: the nearest one. */
+export function nearestBillDate(data: RecordData, day: string): string | null {
+  const next = nextBillDate(data.anchor, data.cycle, day);
+  if (!next || next === day || typeof data.anchor !== "string" || next <= data.anchor) return next;
+  const days = (a: string, b: string) => Date.parse(a) - Date.parse(b);
+  let before = data.anchor;
+  for (let back = 1; back <= 366; back++) {
+    const due = nextBillDate(data.anchor, data.cycle, addDays(day, -back));
+    if (due && due < day) { before = due; break; }
+  }
+  return days(day, before) <= days(next, day) ? before : next;
 }
 export function billingDomain(value: unknown): string | undefined {
   if (typeof value !== "string") return;
@@ -118,7 +131,7 @@ export function missedDate(data: RecordData, lastPayment: { date: string; period
   if (data.status !== "active") return;
   const weekAgo = addDays(today, -7);
   const recent = nextBillDate(data.anchor, data.cycle, weekAgo);
-  if (data.remind_days != null && recent && recent < today && (!lastPayment || lastPayment.period < recent)) return recent;
+  if (data.remind_days != null && recent && recent < today && (!lastPayment || lastPayment.period < recent) && !(typeof data.skipped === "string" && data.skipped >= recent)) return recent;
   for (const cutoff of [data.cancel_by, data.trial_end]) {
     if (typeof cutoff === "string" && cutoff < today && cutoff >= weekAgo && !(lastPayment && lastPayment.date >= cutoff)) return cutoff;
   }
