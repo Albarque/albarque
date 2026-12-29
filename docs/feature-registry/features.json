@@ -140,7 +140,7 @@
   },
   {
     "id": "mail-reader",
-    "coverage": ["Return to the unfiltered Inbox from the desktop tab and open Inbox from the mobile drawer", "See unread counts on status and category filters and check the total for each status"],
+    "coverage": ["Return to the unfiltered Inbox from the desktop tab and open Inbox from the mobile drawer", "See unread counts on status and category filters and check the total for each status", "Resize the persistent desktop Inbox sidebar with the pointer or keyboard"],
     "status": "active",
     "route": "/inbox",
     "availability": "all",
