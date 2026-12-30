@@ -128,7 +128,7 @@ const ROWS: [string, number, number, (number | null)[], string[], string[]][] = 
   ["sweet-potato", 168483, 114, [90, 2, 0.2, 20.7, 3.3, 0.09],
     ["Sweet potato, baked", "烤红薯", "焼きいも"], ["1 medium", "1 个（中）", "1/2本"]],
   ["fries", 170698, 117, [312, 3.4, 14.7, 41.4, 3.8, 0.53],
-    ["Chips / French fries", "炸薯条", "フライドポテト"], ["1 medium portion", "1 份（中）", "Mサイズ"]],
+    ["Chips / French fries", "炸薯条", "フライドポテト"], ["1 medium portion", "1 份（中）", "1人前（Mサイズ）"]],
   ["potato-salad", 169269, 125, [143, 2.7, 8.2, 11.2, 1.3, 1.34],
     ["Potato salad", "土豆沙拉", "ポテトサラダ"], ["½ cup", "半杯", "小鉢1杯"]],
   ["miso-soup", 2707455, 200, [24, 2.2, 0.9, 2.3, 0.6, 1.19],
@@ -168,7 +168,7 @@ const ROWS: [string, number, number, (number | null)[], string[], string[]][] = 
   ["cookies", 172717, 30, [444, 3.6, 19.8, 65.8, 1.8, 0.7],
     ["Chocolate chip cookies", "巧克力曲奇", "チョコチップクッキー"], ["2 cookies", "2 块", "2枚"]],
   ["ice-cream", 167575, 100, [207, 3.5, 11, 23.6, 0.7, 0.2],
-    ["Vanilla ice cream", "香草冰淇淋", "バニラアイス"], ["1 small bowl", "1 小碗", "1カップ"]],
+    ["Vanilla ice cream", "香草冰淇淋", "バニラアイス"], ["1 small bowl", "1 小碗", "1個（カップ）"]],
   ["doughnut", 172758, 60, [421, 6.1, 22.7, 47.9, 2.1, 0.8],
     ["Doughnut, glazed", "甜甜圈（糖衣）", "ドーナツ（グレーズ）"], ["1 doughnut", "1 个", "1個"]],
   ["black-coffee", 171881, 240, [2, 0.3, 0, 0.2, 0, 0],
@@ -184,6 +184,65 @@ const ROWS: [string, number, number, (number | null)[], string[], string[]][] = 
   ["white-wine", 174837, 147, [82, 0.1, 0, 2.6, 0, 0.01],
     ["White wine", "白葡萄酒", "白ワイン"], ["1 glass", "1 杯", "グラス1杯"]],
 ];
+/**
+ * Grams in one, for foods where a number alone means something else than the thing the portion names.
+ * Null where that weight isn't known: "10 almonds" isn't ten handfuls, so it asks.
+ */
+export const ONE: Record<string, number | null> = {
+  strawberries: 15,
+  ...Object.fromEntries(["pork-loin", "prawns", "tofu", "edamame", "lentils", "chickpeas", "black-beans", "mozzarella", "grapes", "blueberries", "mango", "watermelon", "broccoli", "spinach", "cabbage",
+    "kimchi", "fries", "potato-salad", "almonds", "walnuts", "peanuts", "peanut-butter", "crisps", "dark-chocolate"].map((id) => [id, null])),
+};
+/** Foods where a millilitre weighs about a gram. */
+export const POURS = new Set(["miso-soup", "yogurt", "greek-yogurt", "soy-milk", "black-coffee", "orange-juice", "cola", "beer", "red-wine", "white-wine"]);
+/** Foods whose portion is a US cup, though people call it something else. */
+export const BY_CUP = new Set(["oats", "soy-milk", "black-coffee", "orange-juice"]);
+/** Plain words that mean the food, in English, Chinese and Japanese. A word listed for two foods is offered, never chosen. */
+export const ALSO: Record<string, [string[], string[], string[]]> = {
+  rice: [["rice", "steamed rice", "boiled rice"], ["白米饭", "白饭", "饭"], ["ごはん", "白ご飯", "白米", "ライス"]],
+  "brown-rice": [[], ["糙米"], ["玄米", "玄米ごはん"]],
+  "fried-rice": [[], [], ["炒飯", "焼き飯"]],
+  pasta: [["spaghetti"], ["意大利面", "意粉"], ["スパゲッティ", "スパゲティ"]],
+  "egg-noodles": [[], ["面"], ["麺", "ラーメンの麺"]],
+  "instant-ramen": [["instant ramen"], ["泡面"], ["インスタントラーメン", "即席麺"]],
+  "white-bread": [["bread", "toast", "white toast"], ["面包", "吐司"], ["パン", "トースト"]],
+  "wholemeal-bread": [["whole wheat bread", "wholewheat bread", "brown bread", "wholemeal toast"], ["全麦吐司"], []],
+  oats: [["oats"], ["燕麦"], []],
+  "blueberry-muffin": [[], ["蓝莓玛芬"], []],
+  "boiled-egg": [["egg", "hard boiled egg"], ["鸡蛋", "蛋", "煮鸡蛋", "白煮蛋"], ["卵", "たまご", "玉子", "ゆでたまご", "茹で卵"]],
+  "fried-egg": [[], ["荷包蛋", "煎鸡蛋"], []],
+  "scrambled-eggs": [[], ["炒鸡蛋"], ["炒り卵"]],
+  "chicken-breast": [[], ["鸡胸"], ["鶏胸肉", "とり胸肉", "鶏むね"]],
+  "chicken-thigh": [["chicken thigh"], ["鸡腿肉"], ["鶏もも", "とりもも肉"]],
+  "fried-chicken": [[], [], ["から揚げ", "唐揚げ", "からあげ", "フライドチキン"]],
+  sausage: [[], [], ["ウインナー"]],
+  salmon: [["salmon fillet", "grilled salmon", "baked salmon"], ["三文鱼", "鲑鱼"], ["鮭", "サーモン", "さけ"]],
+  mackerel: [["mackerel fillet", "grilled mackerel"], ["鲭鱼"], ["さば", "鯖"]],
+  prawns: [["shrimp"], ["虾仁"], ["海老"]],
+  "greek-yogurt": [["greek yoghurt"], [], []],
+  yogurt: [["yoghurt"], ["酸奶"], ["ヨーグルト"]],
+  mozzarella: [["mozzarella cheese"], [], ["モッツァレラ"]],
+  "soy-milk": [["soya milk"], [], []],
+  mandarin: [["mandarin orange", "tangerine", "satsuma"], [], []],
+  kiwi: [["kiwi fruit"], ["奇异果"], ["キウイフルーツ"]],
+  avocado: [[], ["鳄梨"], []],
+  watermelon: [[], [], ["西瓜"]],
+  sweetcorn: [["corn", "corn on the cob"], [], ["コーン"]],
+  "baked-potato": [["potato", "jacket potato"], ["土豆"], ["じゃがいも"]],
+  "sweet-potato": [["sweet potato"], ["红薯", "地瓜"], ["さつまいも", "焼き芋"]],
+  fries: [["fries"], ["薯条"], []],
+  crisps: [["chips"], [], []],
+  "miso-soup": [[], [], ["みそ汁"]],
+  dumplings: [["gyoza"], ["饺子"], ["餃子", "ぎょうざ", "ギョーザ"]],
+  "steamed-dumplings": [["gyoza"], ["饺子"], ["餃子", "ぎょうざ", "ギョーザ"]],
+  hamburger: [["burger"], ["汉堡包"], []],
+  lasagne: [["lasagna"], ["千层面"], []],
+  peanuts: [["salted peanuts"], ["花生"], []],
+  cookies: [["cookies"], ["曲奇"], ["クッキー"]],
+  "ice-cream": [["ice cream"], ["冰淇淋", "冰激凌"], ["アイス", "アイスクリーム"]],
+  "black-coffee": [["coffee"], ["咖啡"], ["コーヒー"]],
+  cola: [["coke"], ["可口可乐"], ["コカコーラ"]],
+};
 export const TYPICAL_FOODS: TypicalFood[] = ROWS.map(([id, fdc, grams, per100, names, portions]) => ({ id, fdc, grams, per100, names, portions }));
 /** A portion as a food entry, marked as an estimate. */
 export function typicalData(food: TypicalFood, locale: string): RecordData {

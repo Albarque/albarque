@@ -146,6 +146,10 @@ export type Aggregate = {
   where?: RecordFilter[];
   /** For `daily_avg`, `days` and `days_within`: leave out days whose total of `field` is below this (a day logged only in part). */
   minDay?: number;
+  /** The field `minDay` is about, when it isn't `field`: protein on days with enough calories. */
+  minDayOf?: string;
+  /** For `daily_avg`: with no day to average, the value is unknown instead of 0, and outputs that use it are left out. */
+  orUnknown?: boolean;
   low?: { compute: string; output: string }; high?: { compute: string; output: string };
 };
 export type Binding =
@@ -483,6 +487,8 @@ export function validateManifest(input: unknown): ExtensionManifest {
           need(hasDate(aggregate.collection) && RANGES.has(aggregate.range), `${where} needs a dated collection and a range`);
           checkWhere(aggregate.collection, aggregate.where, where);
           need(aggregate.minDay === undefined || (["daily_avg", "days", "days_within"].includes(aggregate.op) && typeof aggregate.minDay === "number" && aggregate.minDay > 0 && Boolean(aggregate.field)), `${where} minDay needs a positive number, a field and a per-day op`);
+          need(aggregate.minDayOf === undefined || (aggregate.minDay !== undefined && ["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.minDayOf)?.type ?? "")), `${where} minDayOf needs minDay and a number field`);
+          need(aggregate.orUnknown === undefined || (typeof aggregate.orUnknown === "boolean" && aggregate.op === "daily_avg"), `${where} orUnknown is for daily_avg`);
           if (!["days", "span_days", "count"].includes(aggregate.op) || (aggregate.op === "days" && aggregate.field !== undefined)) need(["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.field ?? "")?.type ?? ""), `${where} needs a number field`);
           known.add(name);
         }

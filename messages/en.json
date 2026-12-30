@@ -3567,7 +3567,7 @@
       },
       "nutrition-log": {
         "title": "Keep a nutrition log",
-        "body": "On Today, pick a food you often have, or type a name and press Enter. Typing “150 g rice” sets the amount. For something new, enter its calories, copy its label or make a rough guess; ≈ marks estimates. Select a logged food to change its amount, meal or day, and use Undo to take back a change. The arrows open earlier days. Report compares whole days and suggests one thing to try; a day under 800 kcal counts as logged in part. Keep usual foods and saved meals under Foods. A profile is optional. It adds a daily range, and Goals & weight shows how the range was worked out. When Workout is connected, review both logs under Training and nutrition."
+        "body": "On Today, pick a food you often have, or type its name and press Enter. If several foods fit, choose one from the list. Add an amount such as “150 g rice” or “2 eggs”; when it isn't clear what an amount means for a food, Nutrition asks before it logs anything. For something new, enter its calories, copy its label or make a rough guess; ≈ marks estimates. Select a logged food to change its amount, meal or day, and use Undo to take back a change. The arrows open earlier days. Report compares whole days and suggests one thing to try; a day under 800 kcal counts as logged in part. Keep usual foods and saved meals under Foods. A profile is optional. It adds a daily range, and Goals & weight shows how the range was worked out. When Workout is connected, review both logs under Training and nutrition."
       },
       "extension-guide": {
         "title": "Take a short tour of an extension",

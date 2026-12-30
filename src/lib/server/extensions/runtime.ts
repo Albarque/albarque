@@ -117,7 +117,8 @@ function lister(context: ExtensionContext): Lister {
 }
 async function aggregate(context: ExtensionContext, list: Lister, spec: Aggregate): Promise<number | undefined> {
   const records = filtered(await list(spec.collection, spec.range, spec.excludeToday, spec.where), spec.where);
-  const enough = ([, total]: [string, number]) => spec.minDay === undefined || total >= spec.minDay;
+  const of = spec.minDayOf ? new Map(perDay(context, spec.collection, records, spec.minDayOf, "sum")) : undefined;
+  const enough = ([day, total]: [string, number]) => spec.minDay === undefined || (of ? of.get(day) ?? 0 : total) >= spec.minDay;
   if (spec.op === "days_within") {
     const bound = async (b?: { compute: string; output: string }) => {
       if (!b) return undefined;
@@ -144,7 +145,7 @@ async function aggregate(context: ExtensionContext, list: Lister, spec: Aggregat
     return isNumber(value) ? value : 0;
   }
   const points = perDay(context, spec.collection, records, spec.field!, spec.op === "daily_avg" ? "sum" : "latest").filter(enough);
-  if (spec.op === "daily_avg") return points.length ? round(points.reduce((a, [, v]) => a + v, 0) / points.length) : 0;
+  if (spec.op === "daily_avg") return points.length ? round(points.reduce((a, [, v]) => a + v, 0) / points.length) : spec.orUnknown ? undefined : 0;
   return round(trendPerWeek(points), 3);
 }
 type ComputeTool = Extract<ExtensionTool, { kind: "compute" }>;

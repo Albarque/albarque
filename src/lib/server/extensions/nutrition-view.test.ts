@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { nutritionExtension } from "@/lib/extensions/bundled/nutrition";
+import { validateManifest } from "@/lib/extensions/manifest";
 import type { NutritionData } from "@/lib/extensions/nutrition/model";
 import { addDays, type RecordData } from "@/lib/extensions/records";
 import { compute, resolveView, type ExtensionContext } from "./runtime";
@@ -84,7 +85,27 @@ describe("the Nutrition report", () => {
     expect(await outputs("report", { profile: [person], food_entries })).toMatchObject({ logged: 3, salt_days: 2, salt_over: 1, protein_days: 0 });
   });
   it("averages whole days only", async () => {
-    expect(await outputs("report", { profile: [person], food_entries: [...meals(4, 2, 1800), ...meals(1, 1, 250)] })).toMatchObject({ avg_kcal: 1800, logged: 4, logged_before: 0, kcal_change: 0 });
+    expect(await outputs("report", { profile: [person], food_entries: [...meals(4, 2, 1800), ...meals(1, 1, 250)] })).toMatchObject({ avg_kcal: 1800, logged: 4, whole_days: 3, logged_before: 0 });
+  });
+  it("gives no average when no day was logged whole, rather than 0 kcal", async () => {
+    const report = await outputs("report", { profile: [person], food_entries: [...meals(3, 1, 400, { protein_g: 20 }), ...meals(10, 8, 1800)] });
+    expect(report).toMatchObject({ logged: 3, whole_days: 0, logged_before: 3 });
+    for (const name of ["avg_kcal", "avg_protein", "kcal_change"]) expect(report).not.toHaveProperty(name);
+  });
+  it("averages protein over the same days as calories", async () => {
+    const food_entries = [...meals(3, 2, 1800, { protein_g: 90 }), ...meals(1, 1, 250, { protein_g: 10 })];
+    expect(await outputs("report", { profile: [person], food_entries })).toMatchObject({ avg_kcal: 1800, avg_protein: 90, whole_days: 2 });
+  });
+  it("gives a change only when the period before had a whole day", async () => {
+    expect(await outputs("report", { profile: [person], food_entries: [...meals(3, 1, 1800), ...meals(10, 8, 300)] })).not.toHaveProperty("kcal_change");
+    expect(await outputs("report", { profile: [person], food_entries: [...meals(3, 1, 1800), ...meals(10, 8, 2000)] })).toMatchObject({ kcal_change: -200, logged_before: 3 });
+  });
+  it("refuses the settings behind this where they would mean nothing", () => {
+    const changed = (patch: object) => { const manifest = structuredClone(nutritionExtension); Object.assign((manifest.tools.find((t) => t.name === "report") as unknown as { aggregates: Record<string, object> }).aggregates.protein_now, patch); return () => validateManifest(manifest); };
+    expect(changed({})).not.toThrow();
+    expect(changed({ minDay: undefined })).toThrow(/minDayOf needs minDay/);
+    expect(changed({ minDayOf: "item" })).toThrow(/minDayOf needs minDay and a number field/);
+    expect(changed({ op: "sum", minDay: undefined, minDayOf: undefined })).toThrow(/orUnknown is for daily_avg/);
   });
 });
 

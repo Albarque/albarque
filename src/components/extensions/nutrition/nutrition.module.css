@@ -12,7 +12,8 @@
   .columns { grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr); }
   .halves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.card { display: grid; gap: var(--space-3); min-inline-size: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+/* A column rather than a grid, so .status can stay in sight along the whole card. */
+.card { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
 .title { font-size: var(--text-lg); font-weight: 700; color: var(--ink); }
 .titleRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
 .label { color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
@@ -62,6 +63,7 @@
 .results[hidden] { display: none; }
 .results li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); color: var(--ink); font-size: var(--text-md); cursor: pointer; }
 .results li > svg { align-self: center; color: var(--green); }
+.results li:hover { background: var(--panel-soft); }
 .results li[aria-selected="true"] { background: var(--green-soft); box-shadow: inset 2px 0 0 var(--green); }
 .resultName { font-weight: 600; overflow-wrap: anywhere; }
 .resultPortion { flex: 1; min-inline-size: 8ch; color: var(--muted); font-size: var(--text-sm); }
@@ -73,9 +75,11 @@
 .wholeMeal > span:nth-of-type(1) { display: grid; flex: 1; min-inline-size: 0; font-size: var(--text-sm); }
 .wholeMeal .sub { overflow: hidden; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 
-/* What just happened */
-.status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); color: var(--ink); font-size: var(--text-sm); }
-.status:empty { display: none; }
+/* What just happened. It sticks to the edge of the screen while its card is in view, so Undo is never scrolled away. */
+.status { position: sticky; inset-block: var(--space-2); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); padding: 6px var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--text-sm); }
+.status:focus { outline: 0; }
+/* Still there for screen readers, which only hear changes to a region they already know. */
+.status:empty { position: absolute; padding: 0; border: 0; }
 .status svg { flex: none; color: var(--ext-good); }
 .status[data-tone="error"] svg { color: var(--red); }
 .status button { padding: 4px 6px; border: 0; background: none; color: var(--green); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
@@ -93,7 +97,9 @@
 .unit { position: absolute; inset-block: 0; inset-inline-end: 0; display: grid; align-items: center; padding-inline-end: 10px; color: var(--muted); font-size: var(--text-sm); pointer-events: none; }
 .problem { color: var(--red); font-size: var(--text-xs); line-height: var(--leading-snug); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.newFood, .editor, .addTo, .profileForm { display: grid; gap: var(--space-3); }
+.newFood, .editor, .addTo, .profileForm, .ask { display: grid; gap: var(--space-3); }
+.ask { padding: var(--space-3); border: 1px solid var(--green); border-radius: var(--radius-sm); }
+.hint:empty { position: absolute; }
 .editor, .savedMeal, .entry > .inlineForm { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--panel-soft); }
 .inlineForm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); }
 .inlineForm > :global(.om-button) { min-block-size: 38px; }
@@ -158,7 +164,7 @@
 .next { border-color: var(--green); }
 .next h3 { color: var(--ink); font-size: var(--text-lg); line-height: var(--leading-snug); }
 .next p:not(.label) { color: var(--ink); font-size: var(--text-md); line-height: var(--leading-base); }
-.next > :global(.om-button), .addTo > :global(.om-button) { justify-self: start; }
+.next > :global(.om-button), .addTo > :global(.om-button) { place-self: start; }
 .facts { display: grid; }
 .facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); padding-block: 7px; border-block-start: 1px solid var(--line); }
 .facts > div:first-child { border-block-start: 0; }
