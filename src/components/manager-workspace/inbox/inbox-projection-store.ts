@@ -6,7 +6,7 @@ import type { BulkEmailMessageAction, EmailMessageCommand, InboxMessageListItem,
 import { clearCachedInboxLabels, clearInboxCacheForUser, emptyInboxCounts, fenceInboxReadCaches, fetchInboxPage, getCachedInboxCountSnapshot, getCachedInboxPage, getCachedInboxUnreadCounts, inboxCacheKey, inboxCountScopeKey, refreshInboxUnreadCounts, setCachedInboxCountSnapshot, setCachedInboxUnreadCounts, warmInboxPage, type InboxCountSnapshot, type InboxPage, type InboxQuery, type InboxReadApis } from "../inbox-cache";
 import { InboxReadState } from "../inbox-read-state";
 import { applyBulkReadToPage, bulkSelectionIncludes, navigationCountsAfterBulkRead, notUpdatedMessageIds, readTargets, reconcileCommandResult } from "./inbox-command-effects";
-import { buildFallbackInboxPage, getMessageTriage } from "./inbox-fallback-projection";
+import { buildFallbackInboxPage, getMessageTriage, previewInboxFilter } from "./inbox-fallback-projection";
 import { inboxWorkflowViews } from "./inbox-format";
 import { inboxMuteArchives, runInboxMuteCommand, type InboxMuteCommand } from "./inbox-mute";
 import { InboxPageStore } from "./inbox-page-store";
@@ -33,8 +33,10 @@ export type InboxProjectionTransport = {
 export type InboxStartupPage = { key: string; payload: InboxMessageListResponse } | undefined;
 type CountSnapshotState = { scope: string; snapshot: InboxCountSnapshot } | null;
 export type InboxProjectionState = {
+  userId: string;
   page: InboxPage;
   /** The query the page belongs to. */
+  pageQuery: InboxQuery;
   pageKey: string;
   firstLoadComplete: boolean;
   hasRemoteData: boolean;
@@ -222,7 +224,9 @@ export class InboxProjectionStore {
     const countScope = inboxCountScopeKey(userId, initialQuery);
     this.exactCountScope = cachedCounts ? countScope : null;
     this.state = {
+      userId,
       page: cachedPage ?? this.fallbackPage(initialQuery),
+      pageQuery: initialQuery,
       pageKey: inboxCacheKey(initialQuery),
       firstLoadComplete: !mailSetupReady || Boolean(cachedPage && (cachedPage.countsExact || cachedPage.messages.length > 0)),
       hasRemoteData: Boolean(cachedPage),
@@ -238,7 +242,8 @@ export class InboxProjectionStore {
     };
     this.pages = new InboxPageStore({
       userId,
-      getActiveQuery: () => this.activeQuery,
+      // While the next query loads, commands still transform the backing page under its own key.
+      getActiveQuery: () => this.state.pageQuery,
       getActivePage: () => this.state.page,
       commitActivePage: (next) => this.commitPage(typeof next === "function" ? next(this.state.page) : next),
     });
@@ -324,15 +329,16 @@ export class InboxProjectionStore {
 
   // What the surface shows for a query.
 
-  /** The page and counts for `query`: the loaded page when it matches, else whatever the caches hold. */
+  /** The page and counts for `query`: exact pages win over local matches while the request runs. */
   view(query: InboxQuery, state = this.state) {
     const key = inboxCacheKey(query);
     const scope = inboxCountScopeKey(this.userId, query);
-    const page = state.pageKey === key ? state.page : (this.pages.getPage(key) ?? getCachedInboxPage(this.userId, query) ?? null);
+    const page = state.pageKey === key ? state.page : this.pages.getPage(key) ?? getCachedInboxPage(this.userId, query);
+    const preview = !page && state.hasRemoteData ? previewInboxFilter(state.page, state.pageQuery, query) : null;
     const counts = state.countSnapshot?.scope === scope
       ? state.countSnapshot.snapshot
       : getCachedInboxCountSnapshot(this.userId, query) ?? null;
-    return { page, unreadCounts: counts?.unreadCounts ?? null, counts: counts?.counts ?? null };
+    return { page: page ?? preview, ready: Boolean(page), unreadCounts: counts?.unreadCounts ?? null, counts: counts?.counts ?? null };
   }
 
   setLiveUpdateNotice(value: boolean) {
@@ -414,7 +420,7 @@ export class InboxProjectionStore {
       hasPinned: payload.hasPinned ?? false,
       hasUnpinned: payload.hasUnpinned ?? false,
     }));
-    this.set({ page, pageKey: key, hasRemoteData: true });
+    this.set({ page, pageQuery: query, pageKey: key, hasRemoteData: true });
   }
 
   retry() {
@@ -463,7 +469,7 @@ export class InboxProjectionStore {
         this.exactCountScope = countScope;
         if (!inboxQueryHasCountFilters(query)) setCachedInboxUnreadCounts(userId, currentCounts.unreadCounts);
       }
-      this.set({ page: readState.reconcile(this.pages.applyDraftOverrides(cached)), pageKey: key, hasRemoteData: true });
+      this.set({ page: readState.reconcile(this.pages.applyDraftOverrides(cached)), pageQuery: query, pageKey: key, hasRemoteData: true });
     }
     // Unread changes the same state represented by workflow badges. Reuse a
     // snapshot for workflow-only navigation, but refresh it for this filter
@@ -544,7 +550,7 @@ export class InboxProjectionStore {
       if (fresh.countsExact && readState.mutations.size === 0) readState.needsExactCounts = false;
       this.lastNotifiedError = null;
       this.pages.cachePage(query, fresh);
-      this.set({ page: fresh, pageKey: key, hasRemoteData: true });
+      this.set({ page: fresh, pageQuery: query, pageKey: key, hasRemoteData: true });
       this.events.rowsLoaded?.();
     } catch (error) {
       if (isAbortError(error) || !this.isCurrent(ticket)) return;
@@ -554,7 +560,7 @@ export class InboxProjectionStore {
         this.lastNotifiedError = message;
         this.events.error?.(message);
       }
-      if (!cached) this.set({ page: this.fallbackPage(query), pageKey: key, hasRemoteData: false });
+      if (!cached) this.set({ page: this.fallbackPage(query), pageQuery: query, pageKey: key, hasRemoteData: false });
     } finally {
       if (!cached) loadCounts();
       if (this.runningLoad?.ticket === ticket) this.runningLoad = null;
@@ -610,9 +616,11 @@ export class InboxProjectionStore {
   }
 
   /** Warms the first page of another query so switching to it shows rows at once. */
-  async prefetch(query: InboxQuery) {
+  async prefetch(query: InboxQuery, priority?: "intent") {
     const key = inboxCacheKey(query);
-    if (this.pages.getPage(key) || getCachedInboxPage(this.userId, query) || this.prefetching.size > 0) return;
+    // Hover or keyboard focus may get ahead of an unrelated idle read. Never queue a sweep.
+    if (this.prefetching.has(key) || this.prefetching.size >= (priority === "intent" ? 2 : 1)) return;
+    if (this.pages.getPage(key) || getCachedInboxPage(this.userId, query)) return;
     this.prefetching.add(key);
     const ticket: InboxRequestTicket = { readRevision: this.readState.revision, cacheEpoch: this.cacheEpoch };
     try {
@@ -711,6 +719,7 @@ export class InboxProjectionStore {
    */
   private change(apply: () => void) {
     const pages = this.pages.snapshot();
+    const selectionKey = inboxCacheKey(this.activeQuery);
     const restoreSelection = this.host.captureSelection();
     apply();
     return () => {
@@ -720,7 +729,7 @@ export class InboxProjectionStore {
         this.host.refreshCategoryCounts();
         return;
       }
-      restoreSelection();
+      if (selectionKey === inboxCacheKey(this.activeQuery)) restoreSelection();
     };
   }
 

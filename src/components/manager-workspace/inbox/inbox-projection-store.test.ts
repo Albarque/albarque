@@ -100,6 +100,109 @@ describe("InboxProjectionStore", () => {
     detach();
   });
 
+  it("shows only matching rows before a filter request returns and restores the full page immediately on clear", async () => {
+    const { store, gate, detach } = setup();
+    await store.load();
+    await settle();
+    const query: InboxQuery = { ...inbox, workflows: ["important"], unread: true };
+    const rows = gate.hold("queryEmailMessages");
+    store.setActiveQuery(query);
+    expect(store.view(query).page?.messages.map(message => message.id)).toEqual(["a"]);
+    const loading = store.load();
+    expect(store.view(query).page).toMatchObject({ countsExact: false });
+    store.pages.applyMarkerCommand(store.view(query).page!.messages[0], "flag");
+    expect(store.view(query).page?.messages[0].isFlagged).toBe(true);
+    expect(store.pages.getPage(inboxCacheKey(query))).toBeUndefined();
+    store.setActiveQuery(inbox);
+    expect(ids(store.view(inbox).page!.messages)).toEqual(["a", "b"]);
+    const clearing = store.load();
+    rows.release();
+    await Promise.all([loading, clearing]);
+    expect(ids(store.getSnapshot().page.messages)).toEqual(["a", "b"]);
+    detach();
+  });
+
+  it("previews applied categories without carrying over the previous cursor, counts or other scopes", async () => {
+    const base = { ...inbox, conversations: true, category: ["!hidden"] };
+    const { store, gate, transport, detach } = setup({ query: base });
+    const label = {
+      kind: "custom", slug: "work", id: "work-id", name: "Work", assignmentState: "applied", status: "active",
+      applicationMode: "manual", createdBy: "user", description: "", routingInstructions: "", counterexamples: "",
+      isHidden: false, isPinned: false, showInUnfilteredInbox: true,
+    } as const;
+    const work = memoryInboxMessage({ id: "work", triage: { labels: [label] } });
+    const suggestion = memoryInboxMessage({ id: "other", triage: { labels: [{ ...label, assignmentState: "suggested" }] } });
+    store.acceptStartupPage(base, { key: inboxCacheKey(base), payload: { messages: [work, suggestion], nextCursor: "previous" } });
+    await store.load();
+    await settle();
+    const older = memoryInboxMessage({ id: "older", triage: { labels: [label] } });
+    const read = transport.mailMessages.queryEmailMessages;
+    vi.spyOn(transport.mailMessages, "queryEmailMessages").mockImplementationOnce(async (params, init) => {
+      await read(params, init);
+      return { ok: true, payload: { messages: [work, older] } };
+    });
+    const query = { ...base, category: ["work", "!hidden"] };
+    const rows = gate.hold("queryEmailMessages");
+    store.setActiveQuery(query);
+    const loading = store.load();
+    const preview = store.view(query);
+    expect(preview.page?.messages.map(item => item.id)).toEqual(["work"]);
+    expect(preview.page?.nextCursor).toBeUndefined();
+    expect(preview.ready).toBe(false);
+    expect(store.getSnapshot().pageKey).toBe(inboxCacheKey(base));
+    expect(preview.counts).toBeNull();
+    expect(preview.page?.countsExact).toBe(false);
+    expect(store.view({ ...query, category: ["!different"] }).page).toBeNull();
+    expect(store.view({ ...query, accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" }).page).toBeNull();
+    expect(store.view({ ...query, q: "missing" }).page).toBeNull();
+    expect(store.view({ ...query, snoozed: true }).page).toBeNull();
+    expect(store.view({ ...query, muted: true }).page).toBeNull();
+    rows.release();
+    await loading;
+    expect(store.view(query).ready).toBe(true);
+    expect(store.getSnapshot().pageKey).toBe(inboxCacheKey(query));
+    expect(ids(store.view(query).page!.messages)).toEqual(["work", "older"]);
+    store.setActiveQuery(base);
+    expect(ids(store.view(base).page!.messages)).toEqual(["work", "other"]);
+    expect(store.view(base).page?.nextCursor).toBe("previous");
+    detach();
+  });
+
+  it("rolls a failed change back without restoring a selection from a different filter", async () => {
+    const { store, gate, message, restoreSelection, detach } = setup();
+    await store.load();
+    const command = gate.hold("runEmailMessageCommand");
+    const saving = store.runMessageCommand(message("a"), "flag");
+    const query: InboxQuery = { ...inbox, workflows: ["important"] };
+    store.setActiveQuery(query);
+    command.fail(new Error("save failed"));
+    await expect(saving).rejects.toThrow("save failed");
+    expect(store.view(query).page?.messages[0].isFlagged).toBeFalsy();
+    expect(restoreSelection).not.toHaveBeenCalled();
+    detach();
+  });
+
+  it("warms a focused filter during an idle read and shares it with the next click", async () => {
+    const { store, transport, gate, detach } = setup();
+    await store.load();
+    const idle = gate.hold("queryEmailMessages");
+    const warming = store.prefetch(done);
+    const query = { ...inbox, unread: true };
+    const focus = gate.hold("queryEmailMessages");
+    const focused = store.prefetch(query, "intent");
+    const loadingCount = () => transport.mailbox.requests.filter(request => request.operation === "queryEmailMessages").length;
+    expect(loadingCount()).toBe(3);
+    store.setActiveQuery(query);
+    const loading = store.load();
+    expect(loadingCount()).toBe(3);
+    focus.release();
+    await Promise.all([focused, loading]);
+    expect(ids(store.view(query).page!.messages)).toEqual(["a"]);
+    idle.release();
+    await warming;
+    detach();
+  });
+
   it("notifies subscribers of each change and stops after unsubscribing", async () => {
     const { store, detach } = setup();
     const listener = vi.fn();
