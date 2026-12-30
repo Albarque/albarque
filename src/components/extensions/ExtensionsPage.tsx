@@ -5,11 +5,12 @@ import { useLocale } from "next-intl";
 import { ArrowDown, ArrowUp, BadgeCheck, Download, ExternalLink, HeartHandshake, Pin, PinOff, Search, Bell, CalendarPlus, ChevronRight, Database, ImageIcon, Info, Mail, MapPin, Paperclip, Sparkles, Trash2, X } from "lucide-react";
 import type { ExtensionManifest, ExtensionPermission } from "@/lib/extensions/manifest";
 import { partnerId, WORKOUT } from "@/lib/extensions/access";
+import { hasAssistant } from "@/lib/extensions/edition";
 import { SetupChoices, PartnerBadge, useSetup } from "./SetupChoices";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
 import { ExtensionIcon } from "./ExtensionIcon";
 import { announceExtensionsChanged, extensionsApi, replaceQuery, useGo, useInstalledExtensions, type ExtensionListing } from "./extensions-client";
-import { copyFor, permissionCopy, permissionSummary, text, tierCopy, type Copy } from "./copy";
+import { copyFor, permissionCopy, permissionSummary, text, tierCopy, usedPermissions, type Copy } from "./copy";
 import styles from "./extensions.module.css";
 import { WorkspacePageHeader } from "@/components/manager-workspace/page-header";
 import { WorkspaceTabs } from "@/components/primitives/WorkspaceTabs";
@@ -90,12 +91,12 @@ function Store({ listings, query, onQuery, onOpen, copy, locale }: { listings: E
 }
 function PermissionIcons({ manifest, copy }: { manifest: ExtensionManifest; copy: Copy }) {
   const tags = [
-    ...(manifest.permissions.includes("ai.vision") ? [copy("Photos", "照片", "写真")] : []),
+    ...(usedPermissions(manifest).includes("ai.vision") ? [copy("Photos", "照片", "写真")] : []),
     ...((manifest.permissions as string[]).includes("mail.match") ? [copy("Chosen mail", "所选邮件", "選んだメール")] : []),
     ...(manifest.dataTags?.includes("health") ? [copy("Health data", "健康数据", "健康データ")] : []),
     ...(manifest.dataTags?.includes("money") ? [copy("Money data", "财务数据", "お金のデータ")] : []),
     ...(manifest.dataTags?.includes("personal") ? [copy("Private writing", "私人记录", "個人的な記録")] : []),
-    ...(!manifest.permissions.includes("ai") ? [copy("Alba can't read it", "Alba 无法读取", "Alba は読めません")] : manifest.companion ? [copy("Alba reads it only if you allow", "只有你允许 Alba 才会读", "許可したときだけ Alba が読みます")] : []),
+    ...(!hasAssistant(manifest) ? [] : !manifest.permissions.includes("ai") ? [copy("Alba can't read it", "Alba 无法读取", "Alba は読めません")] : manifest.companion ? [copy("Alba reads it only if you allow", "只有你允许 Alba 才会读", "許可したときだけ Alba が読みます")] : []),
   ];
   return tags.length ? <ul className={styles.tags}>{tags.map((t) => <li key={t}>{t}</li>)}</ul> : null;
 }
@@ -165,12 +166,14 @@ function ExtensionDetail({ listing, partner, installedCount, onClose, copy, loca
         : copy("Could not save. Check your choices and try again.", "无法保存，请检查设置并重试。", "保存できませんでした。設定を確認し、再試行してください。"));
     } finally { setBusy(false); }
   };
+  const assistant = hasAssistant(manifest);
+  const used = usedPermissions(manifest);
   // Only an extension Alba can use sends anything to the AI provider.
-  const sensitive = Boolean(manifest.dataTags?.length) && manifest.permissions.includes("ai");
-  const suggests = manifest.views.some((v) => v.blocks.some((b) => b.type === "suggestSenders"));
+  const sensitive = Boolean(manifest.dataTags?.length) && used.includes("ai");
+  const suggests = assistant && manifest.views.some((v) => v.blocks.some((b) => b.type === "suggestSenders"));
   const mail = manifest.permissions.includes("mail.match");
   const name = text(manifest.name, locale);
-  const permissions: ExtensionPermission[] = manifest.permissions.filter((p) => p !== "ai.vision" && p !== "mail.match");
+  const permissions: ExtensionPermission[] = used.filter((p) => p !== "ai.vision" && p !== "mail.match");
   if (mail) permissions.unshift("mail.match");
   return (
     <div className={styles.overlay} onMouseDown={(e) => { if (!busy && e.target === e.currentTarget) onClose(); }}>
@@ -202,7 +205,7 @@ function ExtensionDetail({ listing, partner, installedCount, onClose, copy, loca
                 : copy("Your workspace stores these records. Export or delete them anytime.", "记录保存在工作区中，可随时导出或删除。", "記録はワークスペースに保存され、いつでも書き出しや削除ができます。")}</span>
             </div></li>
           </ul>
-          {manifest.id === EXPENSE_BOOK && <p className={styles.detailNotice}><Info size={16} aria-hidden="true" />{copy(
+          {manifest.id === EXPENSE_BOOK && assistant && <p className={styles.detailNotice}><Info size={16} aria-hidden="true" />{copy(
             "Optional online lookup sends only the billing domain to your search provider.",
             "开启在线查找后，只会向搜索服务发送账单的收款方域名。",
             "オンライン検索をオンにすると、請求元のドメインだけが検索サービスに送られます。",
@@ -219,8 +222,8 @@ function ExtensionDetail({ listing, partner, installedCount, onClose, copy, loca
           )}</p> : null}
           <details className={styles.detailDisclosure}>
             <summary><ChevronRight size={16} aria-hidden="true" />{copy("Privacy and permission details", "隐私和权限详情", "プライバシーと権限の詳細")}</summary>
-            {manifest.permissions.map((p) => {
-              const c = permissionCopy(p, copy, suggests);
+            {used.map((p) => {
+              const c = permissionCopy(p, copy, suggests, assistant);
               return <p key={p}><strong>{c.title}</strong> {c.detail}</p>;
             })}
             <p>{mail ? (suggests ? copy(
