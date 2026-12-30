@@ -53,7 +53,8 @@ export function WeighIn({ screen, date, last, close, pickDay, on }: { screen: Sc
   const f = formats(locale);
   const [draft, setDraft] = useState<{ weight_kg: string; date?: string }>({ weight_kg: "" });
   const [problems, setProblems] = useState<Record<string, string>>({});
-  const form = useForm(actions, draft);
+  // On Goals this form never closes, so each day has its own record.
+  const form = useForm(actions, draft, `:${draft.date ?? date}`);
   const cancel = close ? () => form.leave(close) : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();

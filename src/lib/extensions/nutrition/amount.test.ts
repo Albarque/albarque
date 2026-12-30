@@ -55,6 +55,13 @@ describe("typed amounts, by the rule in docs/nutrition-amounts.md", () => {
     // a unit without a number is one of it
     ["cup of coffee", ["black-coffee", 240]], ["bowl of rice", ["rice", 150]], ["slice of bread", ["white-bread", 30]], ["can of coke", ["cola", 330]], ["handful of almonds", ["almonds", 28]], ["medium banana", ["banana", 118]], ["large egg", "ask"], ["large fries", "ask"],
     ["150 gm rice", ["rice", 150]], ["100 gms rice", ["rice", 100]], ["150g x2 rice", ["rice", 300]],
+    // a weight beside "a" or one container is the weight of it
+    ["330ml can of coke", ["cola", 330]], ["can of coke 330ml", ["cola", 330]], ["a 150g chicken breast", ["chicken-breast", 150]], ["an 8 oz salmon fillet", ["salmon", 226.8]], ["250ml glass of orange juice", ["orange-juice", 250]], ["30g slice of bread", ["white-bread", 30]], ["two 150g chicken breasts", "choose"],
+    ["1/2 an avocado", ["avocado", 75]], ["½ an avocado", ["avocado", 75]], ["3/4 of a banana", ["banana", 88.5]], ["1/2 a glass of red wine", ["red-wine", 73.5]], ["3/2 avocados", ["avocado", 225]], ["11/2 avocados", "ask"], ["11/2 cups lentils", "ask"], ["1 1/2 cups lentils", ["lentils", 297]],
+    ["a couple of eggs", ["boiled-egg", 100]], ["a couple of slices of bread", ["white-bread", 60]], ["a loaf of bread", "ask"], ["a carton of orange juice", "ask"], ["2 spoons of peanut butter", "ask"], ["a punnet of strawberries", "ask"], ["big banana", "ask"], ["medium fries", ["fries", 117]], ["1 medium fries", ["fries", 117]],
+    ["2 to 3 eggs", "choose"], ["100 to 150 g rice", "choose"], ["1.500 g rice", "ask"], ["1.250 kg watermelon", ["watermelon", 1250]], ["1 pound cake", "new"], ["1 pot noodle", ["instant-ramen", 85]], ["cooked rice 150g", ["rice", 150]], ["cooked pasta", ["pasta", 200]],
+    // oatmeal someone weighs may be dry
+    ["40g oatmeal", "choose"], ["1/2 cup oatmeal", "choose"], ["1 bowl oatmeal", ["oats", 234]], ["200g oatmeal made with water", ["oats", 200]],
     // two amounts, or a word that leads to a food without naming it
     ["2 bottles 500 ml cola", "choose"], ["40g oats", "choose"], ["oats", "choose"], ["1/2 cup oats", "choose"], ["oatmeal", ["oats", 234]], ["2 tacos", ["taco", 156]], ["lasagne", ["lasagne", 250]],
     // names that aren't one food
@@ -72,7 +79,10 @@ describe("typed amounts, by the rule in docs/nutrition-amounts.md", () => {
     ["四分之一个苹果", ["apple", 45.5]], ["三分之一碗米饭", ["rice", 50]], ["200克的鸡胸肉", ["chicken-breast", 200]], ["鸡蛋，2个", ["boiled-egg", 100]], ["鸡蛋，两个", ["boiled-egg", 100]],
     // 个 counts whole things, and 只 a whole bird
     ["一个面包", "ask"], ["半个面包", "ask"], ["两片面包", ["white-bread", 60]], ["半只炸鸡", "ask"], ["一只炸鸡", "ask"], ["两块炸鸡", ["fried-chicken", 60]], ["1个米饭", "ask"], ["两个汉堡", ["hamburger", 220]],
-    ["两勺花生酱", "ask"], ["一桶泡面", "ask"], ["两三个鸡蛋", "ask"], ["2,3个鸡蛋", "ask"], ["两瓶500毫升可乐", "choose"], ["一块三文鱼200克", "choose"], ["燕麦50克", "choose"], ["三杯鸡", "choose"],
+    ["两勺花生酱", "ask"], ["一桶泡面", "ask"], ["两三个鸡蛋", "ask"], ["2,3个鸡蛋", "ask"], ["两瓶500毫升可乐", "choose"], ["一块三文鱼200克", ["salmon", 200]], ["250毫升半脱脂牛奶", "new"], ["100克半全麦面包", "new"], ["燕麦50克", "choose"], ["三杯鸡", "choose"],
+    ["大份薯条", "ask"], ["小份薯条", "ask"], ["薯条大份", "ask"], ["中份薯条", ["fries", 117]], ["小碗米饭", "ask"], ["大杯可乐", "ask"], ["一根大香蕉", "ask"], ["一个大苹果", "ask"], ["两个大鸡蛋", "ask"], ["大盘鸡", "new"], ["两大勺花生酱", ["peanut-butter", 32]],
+    ["一半牛油果", ["avocado", 75]], ["苹果一半", ["apple", 91]], ["牛油果一半", ["avocado", 75]], ["一半炸鸡", "ask"], ["大概150克米饭", ["rice", 150]], ["差不多150克米饭", ["rice", 150]], ["米饭大概一碗", ["rice", 150]], ["2人份米饭", ["rice", 300]], ["150公克米饭", ["rice", 150]],
+    ["米饭二两五", ["rice", 125]], ["二两五的米饭", ["rice", 125]], ["八点一个鸡蛋", "ask"], ["一点五个苹果", ["apple", 273]],
     ["三文鱼", ["salmon", 100]], ["三文鱼100克", ["salmon", 100]], ["梨", ["pear", 178]], ["6个饺子", "choose"], ["三明治", "choose"], ["水", "choose"], ["茶", "new"], ["2个包子", "new"],
   ]));
   it("reads Japanese", () => expectEnter("ja", [
@@ -85,6 +95,12 @@ describe("typed amounts, by the rule in docs/nutrition-amounts.md", () => {
     ["ご飯1膳", ["rice", 150]], ["ご飯半膳", ["rice", 75]], ["お茶碗2杯のご飯", ["rice", 300]], ["味噌汁お椀1杯", ["miso-soup", 200]], ["豆乳コップ1杯", ["soy-milk", 243]], ["カレーライス1食", "new"], ["ビーフカレー1食", ["beef-curry", 250]],
     ["りんごひとつ", ["apple", 182]], ["ゆで卵ふたつ", ["boiled-egg", 100]], ["りんご1個（中）", ["apple", 182]], ["りんご4分の1", ["apple", 45.5]], ["豆腐4分の1丁", ["tofu", 75]], ["バナナの半分", ["banana", 59]],
     ["パン2個", "ask"], ["食パン1斤", "ask"], ["食パン半斤", "ask"], ["ご飯1個", "ask"], ["バナナ2,3本", "ask"], ["バナナ2〜3本", "choose"], ["いちご100", "ask"], ["いちご30粒", ["strawberries", 450]],
+    // half of several pieces, minutes, sizes and small words
+    ["唐揚げ半分", "ask"], ["豆腐半分", "ask"], ["ゆで卵8分", "ask"], ["卵2個分", ["boiled-egg", 100]], ["ご飯大盛り", "ask"], ["大盛りご飯", "ask"], ["ご飯大盛り1杯", "ask"], ["ご飯大盛り200g", ["rice", 200]], ["ラーメン大盛り", "ask"], ["ラーメン並盛り", ["ramen", 500]], ["半ライス", "ask"], ["半チャーハン", "ask"], ["バナナ大1本", "ask"], ["卵Lサイズ2個", "ask"],
+    ["ご飯150g位", ["rice", 150]], ["ご飯を150g", ["rice", 150]], ["卵を2個", ["boiled-egg", 100]], ["ご飯を1杯", ["rice", 150]], ["ご飯だいたい150g", ["rice", 150]], ["ご飯150g弱", ["rice", 150]], ["鮭ひと切れ", ["salmon", 100]], ["鮭ふた切れ", ["salmon", 200]],
+    ["ビール350ml×2本", ["beer", 700]], ["唐揚げ30g×5個", ["fried-chicken", 150]], ["350ml×2缶のビール", ["beer", 700]], ["豆乳1カップ", ["soy-milk", 200]], ["豆乳半カップ", ["soy-milk", 100]], ["フライドチキン2ピース", ["fried-chicken", 60]],
+    ["オートミール30g", "choose"], ["オートミール1カップ", "choose"], ["オートミール", ["oats", 234]],
+    ["御飯1杯", ["rice", 150]], ["人参1本", ["carrot", 122]], ["蕎麦1玉", ["soba", 180]], ["苺5粒", ["strawberries", 75]], ["鶏の唐揚げ3個", ["fried-chicken", 90]], ["茹で玉子", ["boiled-egg", 50]], ["とうふ1丁", ["tofu", 300]], ["なっとう1パック", ["natto", 45]], ["胡瓜1本", ["cucumber", 100]], ["林檎1個", ["apple", 182]], ["珈琲1杯", ["black-coffee", 240]],
     // a dish is its own food, and a word that leads to a food is not its name
     ["サーモン5切れ", "choose"], ["鮭2切れ", ["salmon", 200]], ["唐揚げ丼1杯", "new"], ["鮭丼", "new"], ["エピ", "new"], ["エピ100g", "new"], ["えび100g", ["prawns", 100]],
     ["ばなな", ["banana", 118]], ["ｂａｎａｎａ", ["banana", 118]], ["餃子6個", "choose"], ["6個の餃子", "choose"], ["チョコ", "choose"], ["梨", "choose"], ["水", "new"], ["お茶", "new"], ["半熟卵", "new"], ["おにぎり2個", "new"],
@@ -159,6 +175,13 @@ describe("amounts of the user's own foods", () => {
     ["en", "Cherries", "1 punnet", [["12 cherries", "ask"]]], ["en", "Muesli", "50", [["1 muesli", "ask"]]], ["en", "Pizza", "2 slices", [["1 pizza", "ask"], ["3 slices pizza", 450]]],
     ["en", "Burrito", "1 burrito", [["2 burritos", 600]]], ["en", "Gyoza bites", "6 gyoza", [["3 gyoza bites", 150]]], ["en", "Bao", "1 large", [["2 bao", 600]]], ["en", "Bao", "1 box (6 pieces)", [["2 bao", 100], ["1 box bao", 300], ["3 pieces bao", 150]]], ["en", "Bao", "1 box (6)", [["2 bao", 100]]],
     ["en", "Strawberries", "1 bowl", [["5 strawberries", 75], ["2 bowls strawberries", 600]]],
+    // Their own values, so not the common food's piece weight.
+    ["en", "Burrito", "", [["a burrito", "ask"], ["burrito", 300]]], ["en", "Burrito", "1 wrap", [["2 burritos", "ask"]]], ["en", "Overnight oats", "1 jar", [["2 jars of overnight oats", 600]]], ["en", "Crumpets", "4 pack", [["1 pack of crumpets", "ask"]]],
+    ["en", "Yoghurt 2%", "1 pot", [["2 yoghurt 2%", "ask"], ["yoghurt 2%", 300], ["2 pots of yoghurt 2%", 600]]], ["en", "Latte", "1 large cup", [["1 medium cup latte", "ask"], ["1 cup latte", 300]]],
+    ["ja", "食パン", "6枚切り", [["食パン2枚", "ask"]]], ["ja", "たこ焼き", "8個", [["たこ焼き半分", "ask"], ["たこ焼き4個", 150]]], ["ja", "冷凍餃子", "1袋（12個）", [["冷凍餃子半分", "ask"]]], ["ja", "プロテイン", "1スクープ", [["プロテイン2スクープ", 600]]], ["ja", "チーズケーキ", "1ピース", [["チーズケーキ1ピース", 300]]], ["ja", "ビタミン", "2錠", [["ビタミン1錠", 150]]],
+    ["ja", "クッキー", "2〜3枚", [["クッキー1枚", "ask"]]], ["ja", "豚汁", "1杯（250）", [["豚汁2", "ask"], ["豚汁1杯", 300]]], ["ja", "ヤクルト1000", "1本", [["ヤクルト1000 2本", 600]]], ["ja", "オロナミンC", "1本", [["オロナミンC2本", 600]]], ["ja", "日本酒", "1合", [["日本酒2合", 600], ["日本酒1升", 1800]]], ["ja", "牛丼", "1杯", [["牛丼大盛り", "ask"], ["牛丼並盛", "ask"]]],
+    ["zh-CN", "半糖拿铁", "1杯", [["一杯半糖拿铁", 300], ["一杯半的半糖拿铁", 450]]], ["zh-CN", "美式", "1大杯", [["一中杯美式", "ask"], ["大杯美式", 300], ["一杯美式", 300]]], ["zh-CN", "草莓挞", "1盒（8-10个）", [["两个草莓挞", "ask"], ["一盒草莓挞", 300]]], ["zh-CN", "烧麦", "3-4个", [["两个烧麦", "ask"]]], ["zh-CN", "鱼丸", "三到四个", [["两个鱼丸", "ask"]]],
+    ["zh-CN", "煎饼", "1张", [["两张煎饼", 600], ["煎饼2张", 600]]], ["zh-CN", "鸡翅", "1对", [["一对鸡翅", 300]]], ["zh-CN", "包子", "1屉（10个）", [["一屉包子", 300], ["三个包子", 90]]], ["zh-CN", "披萨", "1角", [["两角披萨", 600], ["一角披萨", 300]]], ["zh-CN", "蘋果", "1顆", [["兩顆蘋果", 600]]], ["zh-CN", "Oreo", "3块", [["Oreo两块", 200], ["Oreo2块", 200]]],
     ["ja", "ミニトマト", "1パック", [["ミニトマト5個", "ask"], ["ミニトマト2パック", 600], ["ミニトマト5", "ask"]]], ["ja", "冷凍春巻き", "1皿", [["冷凍春巻き3個", "ask"]]], ["ja", "ミニクロワッサン", "1袋（5個入り）", [["ミニクロワッサン2個", 120], ["ミニクロワッサン1袋", 300]]],
     ["ja", "食パン", "6枚切り1枚", [["食パン1枚", "ask"], ["食パン1斤", "ask"]]], ["ja", "ホームベーカリー食パン", "1斤", [["ホームベーカリー食パン1斤", 300], ["ホームベーカリー食パン半斤", 150]]], ["ja", "ご飯", "1膳", [["ご飯1膳", 300], ["ご飯2杯", 600]]], ["ja", "カレーライス", "1食", [["カレーライス1食", 300], ["カレーライス2人前", 600]]],
     ["ja", "カツ丼", "1杯", [["カツ丼1杯", 300], ["カツ丼2杯", 600], ["カツ丼半分", "ask"], ["カツ丼2", "ask"]]], ["ja", "牛乳", "コップ1杯", [["牛乳1杯", 300], ["牛乳2杯", 600]]], ["ja", "肉まん", "2人前", [["肉まん1人前", 150]]],
@@ -177,6 +200,19 @@ describe("amounts of the user's own foods", () => {
     one("zh-CN", "三杯鸡", [["一只鸡", "choose"], ["鸡100克", "choose"]]);
     one("zh-CN", "六个核桃", [["核桃30克", "choose"]]);
     one("en", "5 bean salad", [["3 bean salad", "choose"], ["5 bean salad", ["recent:5beansalad", 100]]]);
+  });
+  it("saves only the food that was named", () => {
+    const usual = (locale: string, foods: RecordData[], rows: Parameters<typeof expectEnter>[1]) => expectEnter(locale, rows, { ...none, savedFoods: saved(...foods) });
+    usual("en", [{ name: "Chocolate milk", serving: "1 glass", grams: 250, kcal: 190 }], [["30g milk chocolate", "choose"], ["250 ml chocolate milk", ["saved:s0", 250]]]);
+    usual("en", [{ name: "Yoghurt 2%", serving: "1 pot", grams: 125, kcal: 80 }, { name: "2% milk", grams: 250, kcal: 120 }], [["2 yoghurts", "choose"], ["2 milks", "choose"], ["2% milk", ["saved:s1", 250]]]);
+    usual("en", [{ name: "7up", serving: "1 can", grams: 330, kcal: 140 }], [["a 330ml can of 7up", ["saved:s0", 330]]]);
+    usual("en", [{ name: "Whey protein", serving: "1 scoop in 300 ml water", kcal: 120 }, { name: "Protein bar", serving: "1 bar (20g protein)", kcal: 210 }, { name: "Skyr", serving: "1 pot (150g)", kcal: 100 }], [["30g whey protein", "ask"], ["60g protein bar", "ask"], ["75g skyr", ["saved:s2", 50]]]);
+    usual("zh-CN", [{ name: "脱脂牛奶", serving: "1杯", grams: 250, kcal: 90 }, { name: "半脱脂牛奶", serving: "1杯", grams: 250, kcal: 120 }], [["250毫升半脱脂牛奶", ["saved:s1", 250]], ["一杯半脱脂牛奶", ["saved:s1", 250]], ["一杯脱脂牛奶", ["saved:s0", 250]]]);
+    usual("zh-CN", [{ name: "粥", serving: "1碗", grams: 300, kcal: 140 }], [["百合粥", "new"], ["一碗粥", ["saved:s0", 300]]]);
+    usual("ja", [{ name: "団子", serving: "1本", grams: 60, kcal: 120 }, { name: "味噌", serving: "大さじ1", grams: 18, kcal: 35 }, { name: "酢", serving: "1杯", grams: 15, kcal: 5 }], [["三食団子", "choose"], ["八丁味噌", "choose"], ["三杯酢", "choose"], ["団子2本", ["saved:s0", 120]]]);
+    expectEnter("en", [["2 breakfasts", ["meal:Breakfast", 600]], ["breakfast 2", ["meal:Breakfast 2", 400]]], { ...none, savedMeals: saved({ name: "Breakfast", item: "Toast", kcal: 300 }, { name: "Breakfast 2", item: "Egg", kcal: 400 }) });
+    expectEnter("ja", [["オートミール30g", "choose"]], { ...none, recent: recent({ item: "オートミール（水で調理）", grams: 234, kcal: 159 }) });
+    expectEnter("en", [["a chicken sandwich", "ask"], ["chicken sandwich", ["recent:chickensandwich", 320]]], { ...none, recent: recent({ item: "Chicken sandwich", grams: 320, kcal: 700 }) });
   });
   it("tells words apart that differ only in a voiced mark", () => expectEnter("ja", [["ガツ", "new"], ["カツ", ["recent:カツ", 120]]], { ...none, recent: recent({ item: "カツ", grams: 120, kcal: 400 }) }));
   it("lets the user choose in languages without spaces too", () => {
@@ -203,6 +239,7 @@ describe("amounts of the user's own foods", () => {
   it("remembers a new food by what was typed", () => {
     const fresh = (typed: string, locale = "en") => Object.values(searchFoods(none, typed, locale).fresh);
     expect([fresh("150 g moussaka"), fresh("2 samosas"), fresh("1 moussaka"), fresh("a moussaka"), fresh("7up"), fresh("おにぎり2個", "ja"), fresh("1个包子", "zh-CN")]).toEqual([["moussaka", 150], ["2 samosas", null], ["moussaka", null], ["moussaka", null], ["7up", null], ["おにぎり2個", null], ["包子", null]]);
+    expect([fresh("a 150g moussaka"), fresh("1 pound cake"), fresh("1日分の野菜", "ja"), fresh("1番搾り350ml", "ja"), fresh("千切りキャベツ100g", "ja"), fresh("三つ葉10g", "ja"), fresh("3種のチーズ100g", "ja"), fresh("卵焼き150g位", "ja")]).toEqual([["moussaka", 150], ["pound cake", null], ["1日分の野菜", null], ["1番搾り", 350], ["千切りキャベツ", 100], ["三つ葉", 10], ["3種のチーズ", 100], ["卵焼き", 150]]);
     // A weight is only filled in when all of it was read, and when it is the only amount.
     expect([fresh("two hundred g moussaka"), fresh("several hundred g moussaka"), fresh("一百五十克包子", "zh-CN"), fresh("两瓶500毫升汽水", "zh-CN"), fresh("お好み焼き百五十グラム", "ja")]).toEqual([["moussaka", 200], ["several hundred g moussaka", null], ["包子", 150], ["两瓶500毫升汽水", null], ["お好み焼き", 150]]);
   });

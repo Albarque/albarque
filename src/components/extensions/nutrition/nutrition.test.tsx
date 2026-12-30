@@ -188,11 +188,18 @@ describe("the other screens", () => {
   it.each([
     [-0.25, 0, "higher"], [-0.25, 0.05, "higher"], [-0.25, -0.55, "lower"], [-0.25, -0.2, "close"], [-0.25, -0.35, "close"],
     [0.25, 0, "lower"], [0.25, 0.2, "close"], [-0.5, -0.3, "close"], [-0.5, 0, "higher"], [-1, -0.75, "close"], [-1, -0.6, "higher"], [0, 0.25, "close"], [0, 0.35, "higher"],
+    // Weigh-ins can't show a difference this small.
+    [-0.07, -0.03, "close"], [-0.07, -0.13, "close"], [-0.12, 0.05, "higher"],
   ])("compares a plan of %d kg a week with %d", async (pace, trend, verdict) => {
     await open({ view: "goals", today, targets: { ...targets, pace_known: 1, plan_rate: pace, goal_rate_kg_week: pace, pace_kg_week: pace, trend_kg_week: trend, pace_gap: Math.round((trend - pace) * 100) / 100 }, missing: [], waterGoal: null, weights: [row("w1", { date: today, weight_kg: 68 })], profile: about, logged: 20, weighDays: 4 });
     const text = await screen.findByText(/^Over the last 30 days/);
     expect(text).toHaveTextContent({ close: "That's close to plan.", lower: "That's lower than planned.", higher: "That's higher than planned." }[verdict]!);
     if (pace === -0.25) expect(text).toHaveTextContent("aims for −0.25.");
+  });
+  it.each([[0, 0.5, null], [0, -0.26, "lower"], [0, -0.1, null], [0.21, 0.5, null]])("doesn't call gaining a slip, or losing on track, under the healthy range: %d, %d", async (pace, trend, verdict) => {
+    await open({ view: "goals", today, targets: { ...targets, weight_now: 43, healthy_min_kg: 47.4, pace_known: 1, plan_rate: pace, goal_rate_kg_week: -0.5, pace_kg_week: pace, trend_kg_week: trend, pace_gap: Math.round((trend - pace) * 100) / 100 }, missing: [], waterGoal: null, weights: [row("w1", { date: today, weight_kg: 43 })], profile: about, logged: 20, weighDays: 4 });
+    const text = await screen.findByText(/^Over the last 30 days/);
+    if (verdict) expect(text).toHaveTextContent("Eating nearer the top of your range is fine."); else expect(text.textContent).toMatch(/aims for [^ ]+\.$/);
   });
   it("mentions the lowest amount only when it changed the target", async () => {
     const steady = { plan_rate: 0, goal_rate_kg_week: 0, pace_kg_week: 0, weight_now: 54, maintenance_kcal: 1715, kcal: 1720, kcal_low: 1550, kcal_high: 1890 };

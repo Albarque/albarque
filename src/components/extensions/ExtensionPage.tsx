@@ -130,6 +130,8 @@ export function ExtensionPage({ slug }: { slug: string }) {
   // The user's own category names and hidden ones come with each view.
   const manifest = applyFieldOverrides(listing.manifest, view?.fields);
   const selectView = (next: string) => {
+    // Nothing would load the open view again.
+    if (next === viewId && (id !== NUTRITION || at === undefined)) return;
     setViewId(next);
     setView(null);
     if (id === NUTRITION) setAt(undefined);
@@ -138,6 +140,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
   const openDay = (date?: string) => {
     if (viewId !== "today") selectView("today");
     setAt(date);
+    replaceQuery(`/extensions/${slug}?view=today${date ? `&date=${date}` : ""}`);
   };
   const shown = view?.view === viewId ? view : null;
   const training = shown?.connected && !manual ? <TrainingReview key={shown.connected.review?.revision} data={shown.connected} nutrition={id === NUTRITION} copy={copy} reload={() => load()} /> : null;
@@ -215,7 +218,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
             </div>
           ) : null}
           {failed ? <div className={styles.banner} role="alert"><p>{copy("This view could not load. Try again in a moment.", "视图加载失败，请稍后再试。", "表示を読み込めませんでした。しばらくしてからもう一度お試しください。")}</p><button type="button" className="om-button om-button-secondary" onClick={() => void load()}>{copy("Try again", "重试", "再試行")}</button></div> : null}
-          {shown?.nutrition ? <><NutritionView data={shown.nutrition} saves={saves} blocks={visible(shown.blocks)} manifest={manifest} locale={locale} copy={copy} reload={load} openDay={openDay} selectView={selectView} />{training}</>
+          {shown?.nutrition ? <><NutritionView data={shown.nutrition} saves={saves} failed={failed} blocks={visible(shown.blocks)} manifest={manifest} locale={locale} copy={copy} reload={load} openDay={openDay} selectView={selectView} />{training}</>
             : view && view.view === viewId ? <div className={styles.blocks}><Blocks key={viewId === "bills" ? viewId : loads} blocks={visible(view.blocks)} ctx={{ manifest, locale, copy, reload: load, setAt }} /></div>
             : !failed ? <p className={styles.muted}>{copy("Loading…", "加载中…", "読み込み中…")}</p> : null}
         </>

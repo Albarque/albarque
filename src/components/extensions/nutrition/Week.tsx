@@ -109,7 +109,8 @@ function Facts({ review, data, screen }: { review: Review; data: WeekData; scree
     : copy(`reached on ${tally.met} of ${tally.known} days`, `${tally.known} 天中有 ${tally.met} 天达到`, `${tally.known}日中${tally.met}日達成`));
   const unknown = copy("Not enough values logged", "记录的数值不足", "記録された値が足りません");
   const label = (name: string) => labelOf(screen, "food_entries", name);
-  const change = data.weight ? data.weight.to - data.weight.from : null;
+  // Rounded as the report tool rounds it, so both say the same.
+  const change = data.weight ? Math.round(Math.round((data.weight.to - data.weight.from) * 1000) / 100) / 10 : null;
   const nutrients: [string, string, string | null][] = [
     [label("protein_g"), review.protein.average === null ? unknown : f.grams(review.protein.average), days(review.protein)],
     [label("fibre_g"), review.fibre.average === null ? unknown : f.grams(review.fibre.average), days(review.fibre)],

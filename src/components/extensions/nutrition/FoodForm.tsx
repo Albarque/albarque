@@ -3,7 +3,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import type { RecordData } from "@/lib/extensions/records";
 import { foodKey, isEstimate, kcalFromMacros, KJ_PER_KCAL, NUTRIENTS, num, saltFromSodium, scaleFood, tidyAmount, type Nutrient, type Row } from "@/lib/extensions/nutrition/model";
 import { draftOf, fieldOf, foodValues, formats, labelOf, mealOptions, readDraft, readNumber, type Draft, type Screen } from "./fields";
-import { useForm } from "./use-nutrition";
+import { useChanges, useForm } from "./use-nutrition";
 import styles from "./nutrition.module.css";
 const EXTRA = ["protein_g", "fat_g", "carbs_g", "fibre_g", "salt_g"] as const;
 const AMOUNTS = ["grams", ...NUTRIENTS] as const;
@@ -57,7 +57,7 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
   const [scale, setScale] = useState({ base: readAmounts(draftOf(row.data, AMOUNTS)), factor: 1, portion: 1, amount: false, typed: [] as string[] });
   const [corrected, setCorrected] = useState(false);
   const [problems, setProblems] = useState<Record<string, string>>({});
-  const form = useForm(actions, draft);
+  const form = useForm(actions, draft), changes = useChanges(row);
   const cancel = () => form.leave(onCancel);
   const set = (name: string, value: string) => setDraft((d) => ({ ...d, [name]: value }));
   const setNutrient = (name: string, raw: string) => {
@@ -91,7 +91,7 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
     const { data, problems: found } = readDraft(screen, collection, draft);
     setProblems(found);
     if (Object.keys(found).length) return;
-    const changed = Object.fromEntries(Object.entries(data).filter(([name, value]) => value !== (row.data[name] ?? null)));
+    const changed = changes(data);
     if (!Object.keys(changed).length) { cancel(); return; }
     // Calories someone typed over an estimate are no longer one.
     if (corrected && "kcal" in changed && isEstimate(row.data) && fieldOf(screen.manifest, collection, "confidence")) changed.confidence = "high";

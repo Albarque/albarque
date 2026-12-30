@@ -1,7 +1,7 @@
 import type { RecordData } from "../records";
-import { isWhole, MAX_GRAMS, plainText, readings, readMeasures, readWeight, type Amount, type Measure } from "./amount";
+import { isOne, isWhole, MANY, MAX_GRAMS, plainText, readings, readMeasures, readWeight, type Amount, type Measure } from "./amount";
 import { foodKey, groupMeals, num, type KnownFood, type Meal, type Row } from "./model";
-import { ALSO, BY_CUP, LEADS_TO, ONE, POURS, TYPICAL_FOODS, typicalData, type TypicalFood } from "./typical-foods";
+import { ALSO, BY_CUP, DRY, LEADS_TO, ONE, POURS, TYPICAL_FOODS, typicalData, type TypicalFood } from "./typical-foods";
 /** What a food says about its own size, which is all a typed amount can be compared with. */
 export type Holds = {
   grams: number | null;
@@ -23,9 +23,8 @@ export type FoodChoice = { id: string; name: string; holds: Holds } & (
   | { kind: "meal"; items: RecordData[]; kcal: number });
 type Own = FoodChoice & { kind: "saved" | "recent" };
 type Sources = { recent: KnownFood[]; savedFoods: Row[]; savedMeals: Row[] };
-/** A count that comes to more than this in one entry was more likely a weight without its unit. So was a larger number alone. */
+/** A count that comes to more than this in one entry was more likely a weight without its unit. */
 const LARGE_COUNT_KCAL = 1500;
-const LARGE_NUMBER = 20;
 const MAX_KCAL = 10000;
 const at = (locale: string) => (locale === "zh-CN" ? 1 : locale === "ja" ? 2 : 0);
 const usual = (size: Measure["size"]) => (size === "medium" ? null : size);
@@ -37,7 +36,7 @@ export function shareOf(choice: FoodChoice, amount: Amount | null): number | nul
   if (amount.kind === "unclear") return null;
   const { holds } = choice;
   const share = amount.kind === "weight" ? (holds.grams && (holds.pours || !amount.volume) ? amount.grams / holds.grams : null) : counted(amount, holds);
-  if (share === null || (amount.kind === "count" && amount.unit === null && amount.count > LARGE_NUMBER)) return null;
+  if (share === null || (amount.kind === "count" && amount.unit === null && amount.count > MANY)) return null;
   const kcal = (choice.kind === "meal" ? choice.kcal : num(choice.data.kcal) ?? 0) * share;
   return kcal > (amount.kind === "count" ? LARGE_COUNT_KCAL : MAX_KCAL) || (holds.grams ?? 0) * share > MAX_GRAMS ? null : share;
 }
@@ -50,11 +49,14 @@ export function shareToOffer(choice: FoodChoice, amount: Amount | null): number 
 }
 function counted({ count, unit, size }: Measure, { alone, items, servings, measures }: Holds) {
   const asked = usual(size);
-  if (unit === null && !asked) return alone ? count / alone : null;
+  // "medium fries" is the medium portion, though "2 fries" says nothing.
+  if (unit === null && !asked) { const portion = alone ?? (size && measures.find((m) => m.size === size)?.count); return portion ? count / portion : null; }
+  // 唐揚げ半分 and 一半炸鸡 are half of the plate, or of one piece.
+  if (unit === "個" && count === 0.5 && items && items > 1) return null;
   // Japanese and Chinese 杯 is a cup, a glass or a rice bowl: whichever the user's own language measures the food in.
   const same = (m: Holds["measures"][number]) => m.unit === unit || (unit === "杯" && m.here && m.unit !== null && CUPS.includes(m.unit)) || (unit === "個" && m.unit === "piece") || (unit === "piece" && m.unit === "個" && m.typed);
   // Someone who typed "1 large bowl" as the serving means that one by "1 bowl".
-  const match = measures.find((m) => same(m) && (usual(m.size) === asked || (m.typed && !asked)));
+  const match = measures.find((m) => same(m) && (usual(m.size) === asked || (m.typed && !size)));
   // The things the user's own language counts come before another language's 個.
   if (unit === "個" && !asked && items && !match?.here) return count / items;
   return match ? count / match.count : unit === "serving" && !asked && servings ? count / servings : null;
@@ -70,7 +72,8 @@ function typicalHolds(food: TypicalFood, locale: string): Holds {
   const measures = [here, ...[0, 1, 2].filter((i) => i !== here)].flatMap((i) => readMeasures(food.portions[i], LOCALES[i]).map((m) => ({ ...m, here: i === here })));
   const own = measures.filter((m) => m.here), one = ONE[food.id];
   const usualSize = (list: Measure[]) => list.filter((m) => !usual(m.size));
-  if (BY_CUP.has(food.id)) measures.push({ count: 1, unit: "cup", size: null, here: true });
+  // A Japanese カップ is 200 ml.
+  if (BY_CUP.has(food.id) && !(here === 2 && food.id === "oats")) measures.push({ count: here === 2 ? food.grams / 200 : 1, unit: "cup", size: null, here: true });
   return {
     grams: food.grams, alone: one === null ? null : one ? food.grams / one : usualSize(own)[0]?.count ?? null,
     items: one === null ? null : one ? food.grams / one : wholeOf(usualSize(own)) ?? wholeOf(usualSize(readMeasures(food.portions[0], "en"))),
@@ -84,7 +87,8 @@ const fold = (value: string) => value.normalize("NFKC").normalize("NFD").replace
 const SMALL_WORDS = new Set(["of", "the", "a", "an", "with", "and", "in", "or"]);
 const SPELLING: Record<string, string> = { yoghurt: "yogurt", yoghurts: "yogurts", doughnut: "donut", doughnuts: "donuts" };
 function words(name: string) {
-  const all = name.normalize("NFKC").replace(/['’]/g, "").split(/[^\p{L}\p{M}\p{N}ー]+/u).map(fold).filter(Boolean).map((w) => SPELLING[w] ?? w);
+  // "2%" is another word than "2".
+  const all = name.normalize("NFKC").replace(/['’]/g, "").replace(/(\d) ?%/g, "$1percent ").split(/[^\p{L}\p{M}\p{N}ー]+/u).map(fold).filter(Boolean).map((w) => SPELLING[w] ?? w);
   // "an avocado" is an amount, so its first word isn't dropped: only a food with that whole name matches it.
   const main = all.filter((w, i) => !SMALL_WORDS.has(w) || (!i && /^an?$/.test(w)));
   return main.length ? main : all;
@@ -92,7 +96,9 @@ function words(name: string) {
 /** A word and what it may be the plural of. */
 const singulars = (word: string) => (/^[a-z]{4,}$/.test(word) && /[^su]s$/.test(word) ? [word, word.slice(0, -1), ...(word.endsWith("es") ? [word.slice(0, -2)] : []), ...(word.endsWith("ies") ? [`${word.slice(0, -3)}y`] : [])] : [word]);
 const sameWord = (a: string, b: string) => a === b || singulars(a).includes(b) || singulars(b).includes(a);
-const sameName = (a: string[], b: string[]) => a.join("") === b.join("") || (a.length === b.length && a.every((w) => b.some((o) => sameWord(w, o))) && b.every((w) => a.some((o) => sameWord(w, o))));
+const sameName = (a: string[], b: string[]) => a.join("") === b.join("") || (a.length === b.length && a.every((w, i) => b.some((o) => sameWord(w, o)) && (!/^\d+$/.test(w) || b[i] === w)) && b.every((w) => a.some((o) => sameWord(w, o))));
+/** Milk chocolate isn't chocolate milk, so in the user's own names the order counts, except around a comma. */
+const sameOwn = (wanted: string[], name: string[], text: string) => sameName(wanted, name) && (/[,、，]/.test(text) || wanted.join("") === name.join("") || wanted.every((w, i) => sameWord(w, name[i])));
 /** The part of a common food's name that is the food: "Pasta, plain" is pasta, "Chips / French fries" is either. */
 const heads = (name: string) => name.normalize("NFKC").replace(/\(.*?\)/g, " ").split(/ \/ |・/).map((part) => part.split(/,| with /)[0]);
 /** `loose` words lead to the food without naming it. */
@@ -115,21 +121,25 @@ function fits(wanted: string[], { full, plain, loose }: Titles) {
 }
 
 const gramsText = (data: RecordData, locale: string) => (typeof data.grams === "number" && data.grams > 0 ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(data.grams)} g` : "");
+/** A weight that ends the serving is the food's own, as in "1 pot (150 g)", but not in "1 scoop in 300 ml water" or "1 bar (20 g protein)". */
+const OWN_WEIGHT = /^(?!.*\b(?:in|with|plus)\b).*\d ?[^\d\s()]+\)?$/i;
 /**
- * What one of the user's foods holds: its serving says so, and a common food's piece weight still counts.
+ * What one of the user's foods holds: its serving says so, or its values are still those of a common food,
+ * so that food's piece weight counts. Their own burrito can weigh anything.
  * A number in its name is only part of the name. "2 samosas" can't be halved, because its values are
  * those of whatever was logged last.
  */
 function ownHolds(name: string, data: RecordData, serving: unknown, locale: string, saved: boolean): Holds {
   const text = String(serving ?? ""), weighed = readWeight(text, locale);
-  const grams = (num(data.grams) ?? 0) > 0 ? num(data.grams) : weighed?.amount?.kind === "weight" ? weighed.amount.grams : null;
+  const grams = (num(data.grams) ?? 0) > 0 ? num(data.grams) : weighed?.amount?.kind === "weight" && OWN_WEIGHT.test(plainText(text)) ? weighed.amount.grams : null;
   const inName = words(name), said = readMeasures(weighed ? weighed.name : text, locale, (noun) => { const word = fold(noun); return inName.some((w) => sameWord(w, word) || (!/^[a-z0-9]+$/.test(word) && w.includes(word))); }).map((m) => ({ ...m, here: true, typed: true as const }));
   const common = BY_NAME.get(foodKey(name)), typical = common ? typicalHolds(common.food, locale) : null;
-  const part = common && grams ? grams / common.food.grams : null, scaled = (n: number | null | undefined) => (n && part ? n * part : null);
-  const items = wholeOf(said) ?? scaled(typical?.items);
+  const part = common && grams ? grams / common.food.grams : null, usualKcal = common && part ? (common.food.per100[0] ?? 0) * common.food.grams * part / 100 : 0;
+  const kept = common && (ONE[common.food.id] || Math.abs((num(data.kcal) ?? -99) - usualKcal) <= Math.max(1, usualKcal / 100)) ? typical : null, scaled = (n: number | null | undefined) => (n && part ? n * part : null);
+  const items = wholeOf(said) ?? scaled(kept?.items);
   return {
-    grams, items, alone: text.trim() ? items : scaled(typical?.alone), servings: saved ? 1 : scaled(typical?.servings),
-    measures: text.trim() || !typical || !part ? said : typical.measures.map((m) => ({ ...m, count: m.count * part })),
+    grams, items, alone: text.trim() ? items : scaled(kept?.alone), servings: saved ? 1 : scaled(kept?.servings),
+    measures: text.trim() || !kept || !part ? said : kept.measures.map((m) => ({ ...m, count: m.count * part })),
     portions: typical ? typical.portions : !/\d/.test(plainText(name)), pours: typical ? typical.pours : true,
   };
 }
@@ -180,6 +190,8 @@ export function suggestFoods(sources: Sources, meal: Meal, locale: string, limit
   const common = starters[meal].flatMap((id) => { const food = TYPICAL_FOODS.find((f) => f.id === id); return food ? [typicalChoice(food, locale)] : []; });
   return { own: false, choices: [...mine, ...common.filter((c) => !names.has(foodKey(c.name)))].slice(0, 6) };
 }
+/** 1日分の野菜 is a name. */
+const GLUED_ONE = /^1(?=[^\s\d.])/;
 export type Found = {
   /** The amount as read for these choices. */
   amount: Amount | null;
@@ -199,10 +211,12 @@ export function searchFoods(sources: Sources, typed: string, locale: string, lim
   const all = readings(typed, locale);
   const weighed = all.find((r) => r.amount?.kind === "weight"), last = all.findLast((r) => r.amount?.kind === "count");
   // "1 moussaka" is a moussaka, but the number and the unit in "2 samosas" or "1 slice of quiche" say what its values are for.
-  const one = last?.amount?.kind === "count" && last.amount.count === 1 && [null, "piece", "個"].includes(last.amount.unit) && !last.amount.size ? last : undefined;
-  // A second amount beside the weight ("2 bottles 500 ml cola") leaves open what the weight is of.
-  const single = weighed && !readings(weighed.name, locale).some((r) => r.amount) ? weighed : undefined;
-  const fresh = single?.amount?.kind === "weight" ? { name: single.name, grams: single.amount.grams } : { name: one?.name ?? typed.trim(), grams: null };
+  const one = last?.amount?.kind === "count" && last.amount.count === 1 && [null, "piece", "個"].includes(last.amount.unit) && !last.amount.size && !(last.amount.unit === null && GLUED_ONE.test(plainText(typed))) ? last : undefined;
+  // A second amount beside the weight ("2 bottles 500 ml cola") leaves open what the weight is of. A number
+  // written into a word (3種のチーズ, 三つ葉) is no amount, and neither is the pound in "pound cake".
+  const beside = weighed && !/\bpounds? (?!of\b)/i.test(typed) ? readings(weighed.name, locale).filter((r) => r.amount) : null;
+  const single = beside?.every((r) => (r.rest ? !/\d(?!\p{L})/u.test(weighed!.name) : isOne(r) || (r.amount?.kind === "count" && r.amount.unit === null && /^\d+(?=\p{L})/u.test(weighed!.name)))) ? beside.findLast((r) => isOne(r) && !GLUED_ONE.test(weighed!.name)) ?? weighed : undefined;
+  const fresh = single && weighed?.amount?.kind === "weight" ? { name: single.name, grams: weighed.amount.grams } : { name: one?.name ?? typed.trim(), grams: null };
   const mine = [...mealChoices(sources.savedMeals), ...ownFoods(sources, locale)].map((choice) => {
     const short = choice.name.normalize("NFKC").replace(/\(.*?\)/g, " ");
     return { choice, name: words(choice.name), short: short.trim() ? words(short) : [], common: choice.kind === "meal" ? undefined : BY_NAME.get(foodKey(choice.name)) };
@@ -213,7 +227,7 @@ export function searchFoods(sources: Sources, typed: string, locale: string, lim
     const wanted = words(name);
     if (!wanted.length) return null;
     const own = mine.map((m) => {
-      const score = sameName(wanted, m.name) ? 7 : sameName(wanted, m.short) || (m.common && named(wanted, known(m.common, locale))) ? 6
+      const score = sameOwn(wanted, m.name, m.choice.name) ? 7 : sameOwn(wanted, m.short, m.choice.name) || (m.common && named(wanted, known(m.common, locale))) ? 6
         : Math.max(...[{ full: [m.name], plain: [m.name], loose: [] }, ...(m.common ? known(m.common, locale) : [])].map((t) => fits(wanted, t)));
       return { score: score === 3 || (score > 0 && score < 3 && !/^[a-z0-9]+$/.test(wanted.join(""))) ? 5 : score, choice: m.choice };
     }).filter((m) => m.score > 0).sort((a, b) => b.score - a.score || eaten(b.choice) - eaten(a.choice));
@@ -226,8 +240,9 @@ export function searchFoods(sources: Sources, typed: string, locale: string, lim
   };
   const results = all.flatMap((r) => {
     const result = look(r.name);
-    // What is left once every number is taken out only offers.
-    return result ? [{ ...result, sure: result.sure && !r.rest, amount: r.amount }] : [];
+    // What is left once every number is taken out only offers. So does a weight of oatmeal, which may be dry.
+    const dry = DRY.has(foodKey(r.name)) && (r.amount?.kind === "weight" || (r.amount?.kind === "count" && r.amount.unit === "cup")) && result?.choices.some((c, i) => !i && BY_NAME.get(foodKey(c.name))?.food.id === "oats");
+    return result ? [{ ...result, sure: result.sure && !r.rest && !dry, amount: r.amount }] : [];
   });
   const best = results.find((r) => r.sure) ?? results.find((r) => r.choices.length);
   return { amount: best?.amount ?? null, choices: best?.choices ?? [], sure: best?.sure ?? false, fresh };

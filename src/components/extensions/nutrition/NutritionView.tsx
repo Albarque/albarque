@@ -38,12 +38,18 @@ function useDay(data: NutritionData, typing: boolean, openDay: (date?: string) =
   return stay ? kept : data;
 }
 /** The Nutrition screens, drawn from the `nutrition` part of a view instead of its blocks. */
-export function NutritionView({ data: latest, saves, blocks, manifest, locale, copy, reload, openDay, selectView }: {
-  data: NutritionData; saves: Saves; blocks: ResolvedBlock[]; manifest: ExtensionManifest; locale: string; copy: Copy;
+export function NutritionView({ data: latest, saves, failed, blocks, manifest, locale, copy, reload, openDay, selectView }: {
+  data: NutritionData; saves: Saves;
+  /** Whether the last load failed, so `data` can be another day than the one asked for. */
+  failed: boolean;
+  blocks: ResolvedBlock[]; manifest: ExtensionManifest; locale: string; copy: Copy;
   reload: () => void; openDay: (date?: string) => void; selectView: (view: string) => void;
 }) {
   const data = useDay(latest, useTyping(saves), openDay);
-  const actions = useNutrition({ id: manifest.id, copy, saves, scope: data.view === "today" ? data.date : data.view });
+  // The day asked for on Today, which the page may still be loading.
+  const [asked, setAsked] = useState<{ from: string; day: string } | null>(null);
+  const day = data.view !== "today" ? null : asked?.from === data.date ? asked.day : data.date;
+  const actions = useNutrition({ id: manifest.id, copy, saves, scope: data.view === "today" ? (failed && day ? day : data.date) : data.view });
   const hasForm = (collection: string) => manifest.views.some((v) => v.blocks.some((b) => b.type === "form" && b.collection === collection));
   const screen: Screen = { manifest, locale, copy, actions, today: data.today, openDay, selectView, canAddFood: hasForm("food_entries") };
   // A page left open overnight moves on to the new day.
@@ -57,7 +63,7 @@ export function NutritionView({ data: latest, saves, blocks, manifest, locale, c
   return (
     <div className={styles.screens} onKeyDownCapture={onKey} onClickCapture={onPress}>
       <Elsewhere screen={screen} />
-      {data.view === "today" ? <Today screen={screen} data={data} /> : data.view === "week" ? <Week screen={screen} data={data} /> : data.view === "foods" ? <Foods screen={screen} data={data} /> : <Goals screen={screen} data={data} editProfile={hasForm("profile")} />}
+      {data.view === "today" ? <Today screen={screen} data={data} day={day!} ask={(next) => setAsked({ from: data.date, day: next })} failed={failed} /> : data.view === "week" ? <Week screen={screen} data={data} /> : data.view === "foods" ? <Foods screen={screen} data={data} /> : <Goals screen={screen} data={data} editProfile={hasForm("profile")} />}
       {rest.length ? <div className={styles.rest}><Blocks blocks={rest} ctx={{ manifest, locale, copy, reload }} /></div> : null}
     </div>
   );

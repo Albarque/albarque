@@ -4,12 +4,12 @@ import { CircleAlert, CircleCheck, X } from "lucide-react";
 import type { Actions, Done, Failure, Place } from "./use-nutrition";
 import { formats, type Screen } from "./fields";
 import styles from "./nutrition.module.css";
-type Props = { screen: Screen; done: Done | null; failures: Failure[]; className: string; prefix?: (scope: string) => string };
+type Props = { screen: Screen; done: Done | null; failures: Failure[]; className: string; prefix?: (scope: string) => string; close?: () => void };
 /**
  * What just happened, with its Undo or Try again. The region is always on the page, empty or not,
  * because screen readers only announce changes to a region they already know.
  */
-function Messages({ screen: { copy, actions }, done, failures, className, prefix = () => "" }: Props) {
+function Messages({ screen: { copy, actions }, done, failures, className, prefix = () => "", close }: Props) {
   const line = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   const seen = useRef(done?.n);
@@ -39,7 +39,8 @@ function Messages({ screen: { copy, actions }, done, failures, className, prefix
       ))}
       {done ? <div key={done.n} className={styles.message}>
         <CircleCheck size={15} aria-hidden="true" /><span>{prefix(done.scope)}{done.text}</span>
-        {done.undo ? <button type="button" data-once="" data-undo="" onClick={() => { pressed.current = true; done.undo?.(); }}>{copy("Undo", "撤销", "元に戻す")}</button> : null}
+        {done.undo ? <button type="button" data-once="" data-undo="" onClick={() => { pressed.current = true; done.undo?.(actions.scope); }}>{copy("Undo", "撤销", "元に戻す")}</button> : null}
+        {close ? <button type="button" className={styles.dismiss} aria-label={copy("Dismiss", "关闭提示", "閉じる")} onClick={close}><X size={14} aria-hidden="true" /></button> : null}
       </div> : null}
     </div>
   );
@@ -54,6 +55,6 @@ export function StatusLine({ screen, place }: { screen: Screen; place: Place }) 
 export function Elsewhere({ screen }: { screen: Screen }) {
   const { actions, copy, locale } = screen, { done } = actions;
   const f = formats(locale);
-  return <Messages screen={screen} className={`${styles.status} ${styles.elsewhere}`} done={done && !here(actions)(done) && done.pressedIn === actions.scope ? done : null} failures={actions.failures.filter((x) => !here(actions)(x))}
+  return <Messages screen={screen} className={`${styles.status} ${styles.elsewhere}`} done={done && !here(actions)(done) && done.pressedIn === actions.scope ? done : null} failures={actions.failures.filter((x) => !here(actions)(x))} close={actions.clear}
     prefix={(scope) => (/^\d{4}-/.test(scope) ? `${f.day(scope)}${copy(": ", "：", "：")}` : "")} />;
 }
