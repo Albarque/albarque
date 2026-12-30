@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { RecordData } from "../records";
-import { parseAmount } from "./amount";
 import { groupMeals, isEstimate, kcalFromMacros, knownFoods, likelyMeal, pastMeals, saltFromSodium, scaleFood, sumFoods, type DayTotals, type Row } from "./model";
 import { reviewDays } from "./review";
 import { searchFoods, suggestFoods } from "./search";
@@ -9,14 +8,6 @@ import { TYPICAL_FOODS } from "./typical-foods";
 let n = 0;
 const row = (data: RecordData): Row => ({ id: String(n++), data });
 const food = (date: string, meal: string, item: string, kcal = 100, extra: RecordData = {}) => row({ date, meal, item, kcal, ...extra });
-
-describe("amounts typed with a food", () => {
-  it.each([
-    ["150 g rice", "rice", 150, 1], ["rice 150g", "rice", 150, 1], ["ご飯１５０ｇ", "ご飯", 150, 1], ["150克米饭", "米饭", 150, 1], ["200 ml milk", "milk", 200, 1],
-    ["2 eggs", "eggs", null, 2], ["1.5 x banana", "banana", null, 1.5], ["½ avocado", "avocado", null, 0.5], ["banana x2", "banana", null, 2], ["2個の卵", "卵", null, 2],
-    ["rice", "rice", null, 1], ["7up", "7up", null, 1], ["150 g", "150 g", null, 1], ["9999 g rice", "9999 g rice", null, 1], ["2 green apples", "green apples", null, 2],
-  ])("%s", (typed, query, grams, servings) => expect(parseAmount(typed)).toEqual({ query, grams, servings }));
-});
 
 describe("food values", () => {
   it("scales what is known and leaves unknown values unknown", () => {
@@ -74,13 +65,14 @@ describe("finding a food", () => {
     expect(choices.filter((c) => c.kind === "typical").every((c) => c.name !== "Banana")).toBe(true);
   });
   it("lists the user's own foods and meals before common ones", () => {
-    const found = searchFoods(sources, "rice", "en");
-    expect(names(found).slice(0, 3)).toEqual(["Rice bowl", "Rice set", "White rice"]);
+    const { choices, sure } = searchFoods(sources, "rice", "en");
+    expect(names(choices).slice(0, 3)).toEqual(["Rice bowl", "Rice set", "White rice"]);
+    expect(sure).toBe(false);
   });
   it("finds a food in any of the languages, in either kana", () => {
-    expect(names(searchFoods(none, "ばなな", "ja"))[0]).toBe("バナナ");
-    expect(names(searchFoods(none, "米饭", "en"))[0]).toBe("White rice");
-    expect(searchFoods(none, "  ", "en")).toEqual([]);
+    expect(names(searchFoods(none, "ばなな", "ja").choices)[0]).toBe("バナナ");
+    expect(names(searchFoods(none, "米饭", "en").choices)[0]).toBe("White rice");
+    expect(searchFoods(none, "  ", "en")).toMatchObject({ choices: [], sure: false });
   });
   it("always marks typical values as estimates that add up", () => {
     for (const { id, per100: [kcal, protein, fat, carbs], names: titles, portions } of TYPICAL_FOODS) {
@@ -88,7 +80,7 @@ describe("finding a food", () => {
       // Alcohol and fibre make the plain 4-4-9 sum differ a little.
       if (!["beer", "wine", "sake"].some((drink) => id.includes(drink))) expect(Math.abs((kcalFromMacros(protein, fat, carbs) ?? 0) - (kcal ?? 0)), id).toBeLessThan(Math.max(25, (kcal ?? 0) * 0.25));
     }
-    const [rice] = searchFoods(none, "white rice", "en");
+    const [rice] = searchFoods(none, "white rice", "en").choices;
     expect(rice.kind === "typical" && isEstimate(rice.data)).toBe(true);
   });
 });

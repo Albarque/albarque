@@ -2,11 +2,13 @@
 import { useId, useState, type FormEvent } from "react";
 import { ChevronDown, Plus, Search, Trash2 } from "lucide-react";
 import type { RecordData } from "@/lib/extensions/records";
-import { foodKey, groupMeals, num, type NutritionData, type Row } from "@/lib/extensions/nutrition/model";
-import { ownFoods, searchFoods } from "@/lib/extensions/nutrition/search";
+import { foodKey, groupMeals, num, scaleFood, type NutritionData, type Row } from "@/lib/extensions/nutrition/model";
+import { ownFoods, searchFoods, shareOf, type FoodChoice, type Found } from "@/lib/extensions/nutrition/search";
+import { AskAmount } from "./AskAmount";
 import { asUsualFood, Field, FoodEditor, NewFood } from "./FoodForm";
 import { foodValues, formats, type Screen } from "./fields";
 import { StatusLine } from "./StatusLine";
+import { useFocusBack } from "./use-nutrition";
 import styles from "./nutrition.module.css";
 type FoodsData = Extract<NutritionData, { view: "foods" }>;
 type Props = { screen: Screen; data: FoodsData };
@@ -16,11 +18,13 @@ function FoodRow({ row, title, screen, collection, place }: { row: Row; title: "
   const [open, setOpen] = useState(false);
   const name = String(row.data[title]);
   const grams = num(row.data.grams);
-  const remove = () => { setOpen(false); void actions.remove(place, collection, [row], copy(`${name} removed.`, `已删除${name}。`, `${name}を削除しました。`)); };
+  const { ref: opener, back } = useFocusBack();
+  const close = () => { setOpen(false); back(); };
+  const remove = () => { setOpen(false); actions.remove(place, collection, [row], copy(`${name} removed.`, `已删除${name}。`, `${name}を削除しました。`)); };
   return (
     <li className={styles.entry} data-fresh={actions.fresh.includes(row.id) || undefined}>
       <div className={styles.entryRow}>
-        <button type="button" className={styles.entryMain} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button ref={opener} type="button" className={styles.entryMain} aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className={styles.entryName}>{name}</span>
           <span className={styles.sub}>{[row.data.serving, grams ? f.grams(grams) : null].filter(Boolean).join(" · ")}</span>
           <span className={styles.amount}>{f.kcal(num(row.data.kcal) ?? 0)}</span>
@@ -28,8 +32,8 @@ function FoodRow({ row, title, screen, collection, place }: { row: Row; title: "
         </button>
         <button type="button" className={styles.icon} onClick={remove} aria-label={copy(`Remove ${name}`, `删除${name}`, `${name}を削除`)}><Trash2 size={15} aria-hidden="true" /></button>
       </div>
-      {open ? <FoodEditor screen={screen} collection={collection} row={row} title={title} extra={title === "name" ? ["serving"] : undefined} onCancel={() => setOpen(false)}
-        onSave={(data, before) => void actions.update(place, collection, [{ id: row.id, data, before }], copy(`${name} updated. Meals already logged keep their values.`, `已更新${name}。已记录的饮食不受影响。`, `${name}を更新しました。記録済みの食事は変わりません。`)).then((done) => { if (done) setOpen(false); })} /> : null}
+      {open ? <FoodEditor screen={screen} collection={collection} row={row} title={title} extra={title === "name" ? ["serving"] : undefined} onCancel={close}
+        onSave={(data, before) => actions.update(place, collection, [{ id: row.id, data, before }], copy(`${name} updated. Meals already logged keep their values.`, `已更新${name}。已记录的饮食不受影响。`, `${name}を更新しました。記録済みの食事は変わりません。`), close)} /> : null}
     </li>
   );
 }
@@ -39,6 +43,8 @@ function UsualFoods({ screen, data }: Props) {
   const id = useId();
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
+  const { ref: opener, back } = useFocusBack();
+  const close = () => { setAdding(false); back(); };
   const wanted = foodKey(query);
   const rows = data.savedFoods.filter((r) => !query.trim() || foodKey(r.data.name).includes(wanted));
   const names = new Set(data.savedFoods.map((r) => foodKey(r.data.name)));
@@ -49,16 +55,16 @@ function UsualFoods({ screen, data }: Props) {
     <section className={styles.card} aria-labelledby={id} data-tour="nutrition-foods">
       <div className={styles.titleRow}>
         <h2 id={id} className={styles.title}>{copy("Usual foods", "常吃食物", "いつもの食品")}{data.savedFoods.length ? <span className={styles.sub}> {f.number(data.savedFoods.length)}</span> : null}</h2>
-        {!adding ? <button type="button" className="om-button om-button-secondary" onClick={() => setAdding(true)}><Plus size={14} aria-hidden="true" />{copy("New usual food", "新的常吃食物", "いつもの食品を追加")}</button> : null}
+        {!adding ? <button ref={opener} type="button" className="om-button om-button-secondary" onClick={() => setAdding(true)}><Plus size={14} aria-hidden="true" />{copy("New usual food", "新的常吃食物", "いつもの食品を追加")}</button> : null}
       </div>
       <p className={styles.hint}>{copy("They come first when you log a meal, with the values you set here.", "记录饮食时会优先显示，并使用你在这里设置的数值。", "食事を記録するときに最初に表示され、ここで設定した値が使われます。")}</p>
-      {adding ? <NewFood screen={screen} name="" guess={false} taken={names} submit={copy("Save food", "保存食物", "食品を保存")} onCancel={() => setAdding(false)}
-        onAdd={(food) => void actions.add("foods", "saved_foods", [asUsualFood(food)], copy(`${food.item} saved.`, `已保存${food.item}。`, `${food.item}を保存しました。`)).then((done) => { if (done) setAdding(false); })} /> : null}
+      {adding ? <NewFood screen={screen} name="" guess={false} taken={names} submit={copy("Save food", "保存食物", "食品を保存")} onCancel={close}
+        onAdd={(food) => actions.add("foods", "saved_foods", [asUsualFood(food)], copy(`${food.item} saved.`, `已保存${food.item}。`, `${food.item}を保存しました。`), { done: close })} /> : null}
       <StatusLine actions={actions} place="foods" />
       {often.length ? <div className={styles.suggestions}>
         <p className={styles.label}>{copy("You log these often. Keep them?", "你经常记录这些，要保存吗？", "よく記録しています。保存しますか？")}</p>
         <div className={styles.chips}>{often.map((food) => (
-          <button key={food.key} type="button" className={styles.chip} aria-disabled={actions.busy(`keep:${food.key}`) || undefined} onClick={() => { if (!actions.busy(`keep:${food.key}`)) void actions.add("foods", "saved_foods", [asUsualFood({ ...food.data, item: food.name })], copy(`${food.name} saved.`, `已保存${food.name}。`, `${food.name}を保存しました。`), `keep:${food.key}`); }}>
+          <button key={food.key} type="button" className={styles.chip} aria-disabled={actions.busy(`keep:${food.key}`) || undefined} onClick={() => actions.add("foods", "saved_foods", [asUsualFood({ ...food.data, item: food.name })], copy(`${food.name} saved.`, `已保存${food.name}。`, `${food.name}を保存しました。`), { key: `keep:${food.key}` })}>
             <Plus size={14} aria-hidden="true" /><span>{food.name}</span><span className={styles.amount}>{copy(`${food.count} times`, `${food.count} 次`, `${food.count}回`)}</span>
           </button>
         ))}</div>
@@ -75,20 +81,26 @@ function AddToMeal({ screen, data, name, close }: Props & { name: string; close:
   const { copy, locale, actions } = screen;
   const f = formats(locale);
   const [query, setQuery] = useState("");
-  const [creating, setCreating] = useState(false);
-  const choices = query.trim() ? searchFoods({ ...data, savedMeals: [] }, query, locale, 6) : ownFoods(data, locale).sort((a, b) => b.count - a.count).slice(0, 6);
-  const found = choices.flatMap((c) => (c.kind === "meal" ? [] : [c]));
-  const add = (food: RecordData) => actions.add("saved", "saved_meals", [{ name, item: food.item, ...foodValues(food) }], copy(`${food.item} added to “${name}”.`, `已将${food.item}加入“${name}”。`, `${food.item}を「${name}」に追加しました。`));
-  const pick = (food: RecordData) => void add(food).then((done) => { if (done) setQuery(""); });
-  if (creating) return <NewFood screen={screen} name={query} guess={false} submit={copy("Add to meal", "加入套餐", "セットに追加")} onCancel={() => setCreating(false)} onAdd={(food) => void add(food).then((done) => { if (done) close(); })} />;
+  const [creating, setCreating] = useState<Found["fresh"] | null>(null);
+  const [asking, setAsking] = useState<FoodChoice | null>(null);
+  // The same finder as on Today, so an amount means the same here.
+  const typed = query.trim() ? searchFoods({ ...data, savedMeals: [] }, query, locale, 6) : null;
+  const found = (typed?.choices ?? ownFoods(data, locale).sort((a, b) => b.count - a.count).slice(0, 6)).flatMap((c) => (c.kind === "meal" ? [] : [c]));
+  const add = (key: string, food: RecordData, done: () => void) => actions.add("saved", "saved_meals", [{ name, item: food.item, ...foodValues(food) }], copy(`${food.item} added to “${name}”.`, `已将${food.item}加入“${name}”。`, `${food.item}を「${name}」に追加しました。`), { key: `to-meal:${key}`, done });
+  const put = (choice: FoodChoice, share: number) => { if (choice.kind !== "meal") add(choice.id, scaleFood(choice.data, share), () => { setQuery(""); setAsking(null); }); };
+  const pick = (choice: FoodChoice) => { const share = shareOf(choice, typed?.amount ?? null); if (share === null) setAsking(choice); else put(choice, share); };
+  const submit = copy("Add to meal", "加入套餐", "セットに追加");
+  if (creating) return <NewFood screen={screen} name={creating.name} grams={creating.grams} guess={false} submit={submit} onCancel={() => setCreating(null)} onAdd={(food) => add("new", food, close)} />;
+  if (asking) return <AskAmount screen={screen} choice={asking} amount={typed?.amount ?? null} typed={query.trim()} submit={submit} onPick={(share) => put(asking, share)} onValues={(grams) => { setAsking(null); setCreating({ name: asking.name, grams }); }} onCancel={() => setAsking(null)} />;
+  const chipText = (choice: (typeof found)[number]) => { const share = shareOf(choice, typed?.amount ?? null); return share === null ? copy("choose an amount", "请选择份量", "量を選んでください") : f.kcal((num(choice.data.kcal) ?? 0) * share); };
   return (
     <div className={styles.addTo} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
-      <form onSubmit={(e) => { e.preventDefault(); if (query.trim() && found[0]) pick(found[0].data); }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (typed?.sure) pick(found[0]); }}>
       <Field autoFocus label={copy("Which food?", "哪种食物？", "どの食品ですか？")} value={query} onChange={setQuery} />
       </form>
       <div className={styles.chips}>
-        {found.map((choice) => <button key={choice.id} type="button" className={styles.chip} onClick={() => pick(choice.data)}><Plus size={14} aria-hidden="true" /><span>{choice.name}</span><span className={styles.amount}>{f.kcal(num(choice.data.kcal) ?? 0)}</span></button>)}
-        <button type="button" className={styles.chip} onClick={() => setCreating(true)}><Plus size={14} aria-hidden="true" /><span>{copy("A new food", "新食物", "新しい食品")}</span></button>
+        {found.map((choice) => <button key={choice.id} type="button" className={styles.chip} onClick={() => pick(choice)}><Plus size={14} aria-hidden="true" /><span>{choice.name}</span><span className={styles.amount}>{chipText(choice)}</span></button>)}
+        <button type="button" className={styles.chip} onClick={() => setCreating(typed?.fresh ?? { name: "", grams: null })}><Plus size={14} aria-hidden="true" /><span>{copy("A new food", "新食物", "新しい食品")}</span></button>
       </div>
       <button type="button" className="om-button om-button-quiet" onClick={close}>{copy("Done", "完成", "完了")}</button>
     </div>
@@ -107,7 +119,7 @@ function SavedMeal({ screen, data, meal, taken }: Props & { meal: ReturnType<typ
     if (!clean || clean.length > 120) return setProblem(copy("Use a name of up to 120 characters.", "请填写不超过 120 个字符的名称。", "120文字以内で名前を入力してください。"));
     if (clean === meal.name) return setMode(null);
     if (taken.some((t) => t !== meal.name && t.toLowerCase() === clean.toLowerCase())) return setProblem(copy("There is already a saved meal with this name.", "已有同名的套餐。", "同じ名前の食事セットがあります。"));
-    void actions.update("saved", "saved_meals", meal.items.map((r) => ({ id: r.id, data: { name: clean }, before: { name: meal.name } })), copy(`Renamed to “${clean}”.`, `已重命名为“${clean}”。`, `「${clean}」に変更しました。`));
+    actions.update("saved", "saved_meals", meal.items.map((r) => ({ id: r.id, data: { name: clean }, before: { name: meal.name } })), copy(`Renamed to “${clean}”.`, `已重命名为“${clean}”。`, `「${clean}」に変更しました。`));
   };
   return (
     <li className={styles.entry}>
@@ -117,7 +129,7 @@ function SavedMeal({ screen, data, meal, taken }: Props & { meal: ReturnType<typ
           <span className={styles.sub}>{meal.items.map((r) => String(r.data.item)).join(copy(", ", "、", "、"))}</span>
           <span className={styles.amount}>{f.kcal(meal.kcal)}</span><ChevronDown size={15} aria-hidden="true" />
         </button>
-        <button type="button" className={styles.icon} aria-label={copy(`Remove ${meal.name}`, `删除${meal.name}`, `${meal.name}を削除`)} onClick={() => void actions.remove("saved", "saved_meals", meal.items, copy(`“${meal.name}” removed.`, `已删除“${meal.name}”。`, `「${meal.name}」を削除しました。`))}><Trash2 size={15} aria-hidden="true" /></button>
+        <button type="button" className={styles.icon} aria-label={copy(`Remove ${meal.name}`, `删除${meal.name}`, `${meal.name}を削除`)} onClick={() => actions.remove("saved", "saved_meals", meal.items, copy(`“${meal.name}” removed.`, `已删除“${meal.name}”。`, `「${meal.name}」を削除しました。`))}><Trash2 size={15} aria-hidden="true" /></button>
       </div>
       {open ? <div className={styles.savedMeal}>
         <ul>{meal.items.map((row) => <FoodRow key={row.id} row={row} title="item" screen={screen} collection="saved_meals" place="saved" />)}</ul>

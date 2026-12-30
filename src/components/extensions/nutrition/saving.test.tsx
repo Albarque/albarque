@@ -1,0 +1,433 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nutritionExtension } from "@/lib/extensions/bundled/nutrition";
+import { groupMeals, knownFoods, type Row } from "@/lib/extensions/nutrition/model";
+import type { RecordData } from "@/lib/extensions/records";
+import { extensionsApi } from "../extensions-client";
+import { ExtensionPage } from "../ExtensionPage";
+
+vi.mock("@/lib/client-navigation", async (original) => ({ ...await original<object>(), useAppNavigation: () => vi.fn() }));
+vi.mock("@/components/manager-workspace/page-header", () => ({ WorkspacePageHeader: ({ tabs, actions }: { tabs: ReactNode; actions: ReactNode }) => <header>{tabs}{actions}</header> }));
+
+const post = vi.spyOn(extensionsApi, "addRecords"), patch = vi.spyOn(extensionsApi, "updateRecord"), del = vi.spyOn(extensionsApi, "deleteRecord"), single = vi.spyOn(extensionsApi, "addRecord");
+const list = vi.spyOn(extensionsApi, "list"), view = vi.spyOn(extensionsApi, "view");
+let today = "2026-12-30";
+/** What the server holds: records by collection, and the batches it has already saved. */
+let store: Record<string, Row[]>, batches: Set<string>, profile: RecordData | null, slow: number, next: number;
+const wait = () => new Promise((resolve) => setTimeout(resolve, slow));
+const rows = (collection: string) => (store[collection] ??= []);
+const put = (collection: string, ...items: object[]) => { for (const data of items as RecordData[]) rows(collection).push({ id: `${collection}-${next++}`, data }); };
+const eaten = () => rows("food_entries").map((r) => r.data);
+
+function answer(name: string, at?: string) {
+  const base = { targets: null, missing: [], waterGoal: null, today }, date = at && at < today ? at : today;
+  const newest = [...rows("food_entries")].reverse().sort((a, b) => String(b.data.date).localeCompare(String(a.data.date)));
+  if (name === "goals") return { ...base, view: "goals", weights: [...rows("body_stats")].reverse(), profile, logged: 0, weighDays: 0, targets: profile ? { kcal: 1800, kcal_low: 1620, kcal_high: 1980 } : null };
+  const saved = { savedFoods: rows("saved_foods"), savedMeals: [...rows("saved_meals")].reverse() };
+  if (name === "foods") return { ...base, view: "foods", recent: knownFoods(newest), ...saved };
+  const on = (collection: string) => rows(collection).filter((r) => r.data.date === date);
+  return { ...base, view: "today", date, entries: on("food_entries"), water: on("water"), exercise: on("exercise"), weight: null, recent: knownFoods(newest, date), past: [], activities: [], ...saved };
+}
+async function open(name = "today", { locale = "en", at }: { locale?: string; at?: string } = {}) {
+  window.history.replaceState(null, "", `/extensions/nutrition?view=${name}`);
+  view.mockImplementation(async (...args) => ({ view: args[1], today, blocks: [], missing: [], nutrition: structuredClone(answer(String(args[1]), args[4] as string | undefined)) }) as never);
+  render(<NextIntlClientProvider locale={locale} messages={{}}><ExtensionPage slug="nutrition" /></NextIntlClientProvider>);
+  await waitFor(() => expect(view).toHaveBeenCalled());
+  if (at) for (let day = today; day !== at; ) { fireEvent.click(await screen.findByRole("button", { name: "Previous day" })); const before = view.mock.calls.length; await waitFor(() => expect(view.mock.calls.length).toBeGreaterThanOrEqual(before)); day = String(view.mock.lastCall?.[4]); await screen.findByRole("button", { name: "Back to today" }); }
+}
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+/** The input with this label. A section can carry the same name, as Weight does. */
+const input = (label: string) => screen.getAllByLabelText(label).find((e) => e.tagName === "INPUT") as HTMLInputElement;
+const type = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
+const pressed = () => within(screen.getByRole("group", { name: "Meal" })).getAllByRole("button").find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
+/** Type into the search box and press Enter. */
+async function enter(text: string) {
+  const box = await screen.findByRole("combobox");
+  fireEvent.change(box, { target: { value: text } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await act(async () => { await wait(); });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 30, 12, 30) });
+  localStorage.clear();
+  today = "2026-12-30"; store = {}; batches = new Set(); profile = null; slow = 0; next = 0;
+  list.mockResolvedValue({ extensions: [{ manifest: nutritionExtension, state: "ready", install: { settings: {} } }] } as never);
+  post.mockImplementation(async (_id, collection, items, batch) => {
+    await wait();
+    const seen = batches.has(`${collection}:${batch}`);
+    batches.add(`${collection}:${batch}`);
+    // Like the server: a batch it already has is not saved again, and comes back as null.
+    return { records: items.map((data) => { if (seen) return null; put(collection, data as object); return { ...rows(collection).at(-1)!, collection }; }) } as never;
+  });
+  patch.mockImplementation(async (_id, collection, id, data) => { await wait(); const row = rows(collection).find((r) => r.id === id)!; row.data = { ...row.data, ...data as RecordData }; return { record: row } as never; });
+  del.mockImplementation(async (_id, collection, id) => { await wait(); store[collection] = rows(collection).filter((r) => r.id !== id); return { ok: true } as never; });
+  single.mockImplementation(async (_id, collection, data) => { await wait(); if (collection === "profile") profile = data as RecordData; else put(collection, data); return { record: {} } as never; });
+});
+afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
+const offline = () => post.mockRejectedValueOnce(Object.assign(new Error(), { status: 503 }));
+
+describe("a typed amount, saved with Enter", () => {
+  it.each([
+    ["en", "2 eggs", "Boiled egg", 100], ["en", "3 cookies", "Chocolate chip cookies", 45], ["en", "½ avocado", "Avocado", 75], ["en", "8 sushi", "Sushi", 240], ["en", "2 apples", "Apple", 364],
+    ["en", "1/2 banana", "Banana", 59], ["en", "1 kg watermelon", "Watermelon", 1000], ["en", "8 oz salmon", "Salmon, grilled or baked", 226.8], ["en", "1,000 ml cola", "Cola", 1000], ["en", "2 slices white bread", "White bread", 60],
+    ["ja", "卵2個", "ゆで卵", 100], ["ja", "バナナ1本", "バナナ", 118], ["zh-CN", "2个鸡蛋", "水煮蛋", 100], ["zh-CN", "6个煎饺", "煎饺", 120],
+  ])("%s: %s", async (locale, text, item, grams) => {
+    await open("today", { locale });
+    await enter(text);
+    expect(eaten()).toEqual([expect.objectContaining({ item, grams })]);
+  });
+  it.each(["tea", "oil", "10 ml oil", "cheese", "30 g cheese", "ham", "butter", "milk", "water", "6 dumplings", "10 almonds", "20 grapes", "0 eggs"])("%s: asks or offers, and saves nothing", async (text) => {
+    await open();
+    await enter(text);
+    expect(eaten()).toEqual([]);
+  });
+  it("asks when the food has no weight of its own", async () => {
+    put("saved_foods", { name: "Lasagne home", kcal: 800 });
+    await open();
+    await enter("100 g lasagne home");
+    expect(eaten()).toEqual([]);
+    expect(screen.getByRole("group", { name: "How much Lasagne home?" })).toHaveTextContent("100 g");
+    fireEvent.click(button(/values for 100 g/));
+    expect(screen.getByLabelText("What was it?")).toHaveValue("Lasagne home");
+    expect(screen.getByLabelText(/^Amount/)).toHaveValue("100");
+  });
+  it("carries a typed weight into the form for a new food", async () => {
+    await open();
+    await enter("150 g moussaka");
+    expect(screen.getByLabelText("What was it?")).toHaveValue("moussaka");
+    expect(screen.getByLabelText(/^Amount/)).toHaveValue("150");
+  });
+});
+
+describe("when the text doesn't say which food, or how much", () => {
+  const box = () => screen.getByRole("combobox");
+  const options = () => screen.getAllByRole("option");
+  it("selects nothing by itself, and says so when Enter is pressed", async () => {
+    await open();
+    await enter("ham");
+    expect(options().map((o) => o.getAttribute("aria-selected"))).not.toContain("true");
+    expect(box()).not.toHaveAttribute("aria-activedescendant");
+    expect(screen.getByText(/^Nothing is logged yet/)).toBeVisible();
+    // The pointer resting on the list is no choice either.
+    fireEvent.mouseEnter(options()[0]); fireEvent.mouseOver(options()[0]);
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(eaten()).toEqual([]);
+    fireEvent.keyDown(box(), { key: "ArrowDown" });
+    expect(options()[0]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await screen.findByText(/Hamburger logged/);
+    expect(eaten()).toEqual([expect.objectContaining({ item: "Hamburger", grams: 110 })]);
+  });
+  it("counts the food that was chosen from the list", async () => {
+    await open();
+    await enter("6 dumplings");
+    expect(options()[0]).toHaveTextContent("Dumplings, pan-fried6 pieces · 120 g");
+    fireEvent.click(options()[1]);
+    await screen.findByText(/Dumplings, steamed logged/);
+    expect(eaten()).toEqual([expect.objectContaining({ item: "Dumplings, steamed", grams: 120, kcal: 136 })]);
+  });
+  it("shows how a count was worked out", async () => {
+    await open();
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "3 dumplings" } });
+    expect(options()[0]).toHaveTextContent("3 × 20 g · 60 g");
+  });
+  it("asks for the weight, the portion or that many portions", async () => {
+    await open();
+    await enter("3 mangoes");
+    const ask = screen.getByRole("group", { name: "How much Mango?" });
+    expect(within(ask).getAllByRole("button").map((b) => b.textContent)).toEqual(["Add to lunch", "1 cup, sliced · 165 g · ≈ 99 kcal", "3 × 1 cup, sliced · 165 g · ≈ 297 kcal", "Cancel"]);
+    const grams = within(ask).getByRole("textbox");
+    expect(grams).toHaveFocus();
+    for (const wrong of ["", "0", "6000", "x"]) { fireEvent.change(grams, { target: { value: wrong } }); fireEvent.submit(grams); expect(grams).toHaveAccessibleDescription("Use a number from 1 to 5,000."); }
+    expect(eaten()).toEqual([]);
+    fireEvent.change(grams, { target: { value: "400" } });
+    fireEvent.submit(grams);
+    await screen.findByText(/Mango logged/);
+    expect(eaten()).toEqual([expect.objectContaining({ item: "Mango", grams: 400, kcal: 240 })]);
+    expect(box()).toHaveValue("");
+  });
+  it("offers a very large count instead of saving it, and doesn't offer ten handfuls of almonds", async () => {
+    await open();
+    await enter("5 ramen");
+    expect(eaten()).toEqual([]);
+    expect(button(/^5 × 1 bowl/)).toBeVisible();
+    fireEvent.click(button("Cancel"));
+    expect(box()).toHaveValue("5 ramen");
+    await enter("10 almonds");
+    expect(screen.queryByRole("button", { name: /^10 ×/ })).toBeNull();
+    fireEvent.click(button(/^1 handful/));
+    await screen.findByText(/Almonds logged/);
+    expect(eaten()).toEqual([expect.objectContaining({ item: "Almonds", grams: 28 })]);
+  });
+  it("uses the same rule when a food is added to a saved meal", async () => {
+    put("saved_meals", { name: "Breakfast set", item: "Toast", kcal: 100 });
+    await open("foods");
+    fireEvent.click(await screen.findByRole("button", { name: /^Breakfast set/ }));
+    fireEvent.click(button("Add a food"));
+    const add = async (text: string) => { type("Which food?", text); fireEvent.submit(input("Which food?")); await act(async () => { await wait(); }); };
+    await add("ham");
+    expect(rows("saved_meals")).toHaveLength(1);
+    await add("2 eggs");
+    expect(rows("saved_meals").at(-1)!.data).toMatchObject({ name: "Breakfast set", item: "Boiled egg", grams: 100 });
+    await add("10 almonds");
+    expect(rows("saved_meals")).toHaveLength(2);
+    expect(screen.getByRole("group", { name: "How much Almonds?" })).toBeVisible();
+  });
+});
+
+describe("saving once", () => {
+  it("saves one copy when a button is clicked twice", async () => {
+    put("food_entries", { date: "2026-12-29", meal: "breakfast", item: "Toast", kcal: 200 }, { date: "2026-12-29", meal: "breakfast", item: "Jam", kcal: 50 });
+    slow = 20;
+    await open("today", { at: "2026-12-29" });
+    const twice = async (name: string | RegExp) => { const b = button(name); fireEvent.click(b); fireEvent.click(b); await act(async () => { await new Promise((r) => setTimeout(r, 60)); }); };
+    await twice("Copy to today");
+    expect(eaten().filter((e) => e.date === today)).toHaveLength(2);
+    fireEvent.click(button("Save as a meal"));
+    await twice("Save meal");
+    expect(rows("saved_meals")).toHaveLength(2);
+    fireEvent.click(button("Remove Jam"));
+    await screen.findByText("Jam removed.");
+    await twice("Undo");
+    expect(eaten().filter((e) => e.date !== today)).toHaveLength(2);
+    fireEvent.click(button("Log weight"));
+    type("Weight", "66");
+    await twice("Save");
+    expect(rows("body_stats")).toHaveLength(1);
+    fireEvent.click(button("Add exercise"));
+    type("Activity", "Run"); type("Minutes", "30");
+    await twice("Add");
+    expect(rows("exercise")).toHaveLength(1);
+  });
+  it("doesn't copy a meal again when the second click comes just after the first has finished", async () => {
+    put("food_entries", { date: "2026-12-29", meal: "breakfast", item: "Toast", kcal: 200 });
+    await open("today", { at: "2026-12-29" });
+    fireEvent.click(button("Copy to today"));
+    await screen.findByText("Breakfast copied to today.");
+    fireEvent.click(button("Copy to today"));
+    await act(async () => { await wait(); });
+    expect(eaten().filter((e) => e.date === today)).toHaveLength(1);
+  });
+  it.each([
+    ["a new food", async () => { fireEvent.click(await screen.findByRole("button", { name: "New food" })); type("What was it?", "Crisps"); type("Calories", "210"); fireEvent.click(button("Add to lunch")); }, "What was it?", "food_entries"],
+    ["exercise", async () => { fireEvent.click(await screen.findByRole("button", { name: "Add exercise" })); type("Activity", "Run"); type("Minutes", "30"); fireEvent.click(button("Add")); }, "Activity", "exercise"],
+    ["a weigh-in", async () => { fireEvent.click(await screen.findByRole("button", { name: "Log weight" })); type("Weight", "66"); fireEvent.click(button("Save")); }, "Weight", "body_stats"],
+  ] as const)("closes the form of %s once Try again has worked", async (_what, fill, field, collection) => {
+    offline();
+    await open();
+    await fill();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(rows(collection)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryAllByLabelText(field).filter((e) => e.tagName === "INPUT")).toEqual([]));
+  });
+  it("saves one copy when the form's own button is pressed after a save that did arrive", async () => {
+    await open();
+    post.mockImplementationOnce(async (_id, collection, items, batch) => { put(collection, ...items); batches.add(`${collection}:${batch}`); throw Object.assign(new Error(), { status: 503 }); });
+    fireEvent.click(await screen.findByRole("button", { name: "Add exercise" }));
+    type("Activity", "Run"); type("Minutes", "30");
+    fireEvent.click(button("Add"));
+    await screen.findByText("That didn't save.");
+    fireEvent.click(button("Add"));
+    await waitFor(() => expect(screen.queryByLabelText("Activity")).toBeNull());
+    expect(rows("exercise")).toHaveLength(1);
+  });
+  it("says when only part was saved, and finishes the rest on another try", async () => {
+    await open();
+    await enter("Stew");
+    type("Calories", "600");
+    fireEvent.click(screen.getByLabelText("Keep as a usual food"));
+    const works = post.getMockImplementation()!;
+    post.mockImplementationOnce(works).mockRejectedValueOnce(Object.assign(new Error(), { status: 503 }));
+    fireEvent.click(button("Add to lunch"));
+    await screen.findByText("Only part of that was saved.");
+    fireEvent.click(button("Try again"));
+    await screen.findByText(/kept as a usual food/);
+    expect([eaten().length, rows("saved_foods").length]).toEqual([1, 1]);
+    fireEvent.click(button("Undo"));
+    await screen.findByText("Undone.");
+    expect([eaten().length, rows("saved_foods").length]).toEqual([0, 0]);
+  });
+  it("can log the same food again a moment later", async () => {
+    put("saved_foods", { name: "Coffee", kcal: 5 });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: /Coffee/ }));
+    await screen.findByText(/Coffee logged/);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /Coffee/ })[0]).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(screen.getAllByRole("button", { name: /Coffee/ })[0]);
+    await waitFor(() => expect(eaten()).toHaveLength(2));
+  });
+  it("copies two meals clicked one right after the other", async () => {
+    put("food_entries", { date: "2026-12-29", meal: "breakfast", item: "Toast", kcal: 200 }, { date: "2026-12-29", meal: "lunch", item: "Soup", kcal: 300 });
+    await open("today", { at: "2026-12-29" });
+    for (const copy of screen.getAllByRole("button", { name: "Copy to today" })) fireEvent.click(copy);
+    await waitFor(() => expect(eaten().filter((e) => e.date === today)).toHaveLength(2));
+  });
+  it("takes back the logged food and the usual food together", async () => {
+    await open();
+    await enter("Stew");
+    type("Calories", "600");
+    fireEvent.click(screen.getByLabelText("Keep as a usual food"));
+    fireEvent.click(button("Add to lunch"));
+    await screen.findByText(/Stew logged for lunch and kept as a usual food/);
+    expect([eaten().length, rows("saved_foods").length]).toEqual([1, 1]);
+    fireEvent.click(button("Undo"));
+    await screen.findByText("Undone.");
+    expect([eaten().length, rows("saved_foods").length]).toEqual([0, 0]);
+  });
+});
+
+describe("filling in an earlier day", () => {
+  it("keeps the meal while several foods are added", async () => {
+    put("saved_foods", { name: "Toast", kcal: 200 }, { name: "Coffee", kcal: 5 });
+    await open("today", { at: "2026-12-29" });
+    expect(pressed()).toBe("Breakfast");
+    for (const name of [/^Toast/, /^Coffee/]) { fireEvent.click(button(name)); await screen.findByText(name.source.includes("Toast") ? /Toast logged/ : /Coffee logged/); }
+    expect(eaten().map((e) => e.meal)).toEqual(["breakfast", "breakfast"]);
+    expect(pressed()).toBe("Breakfast");
+  });
+  it("opens the typed day only when it is finished", async () => {
+    await open();
+    const day = await screen.findByLabelText("Go to a day"), calls = () => view.mock.calls.map((c) => c[4]).filter(Boolean);
+    fireEvent.keyDown(day, { key: "1" }); fireEvent.change(day, { target: { value: "2026-12-01" } });
+    fireEvent.keyDown(day, { key: "5" }); fireEvent.change(day, { target: { value: "2026-12-15" } });
+    expect(calls()).toEqual([]);
+    fireEvent.keyDown(day, { key: "Enter" });
+    await screen.findByRole("heading", { name: "Tuesday, December 15" });
+    expect(calls()).toEqual(["2026-12-15"]);
+    // Picking in the calendar has no typing before it, so it opens at once.
+    fireEvent.change(screen.getByLabelText("Go to a day"), { target: { value: "2026-12-20" } });
+    await screen.findByRole("heading", { name: "Sunday, December 20" });
+  });
+  it("goes back one day for each click, however quick", async () => {
+    await open();
+    const back = await screen.findByRole("button", { name: "Previous day" });
+    act(() => { back.click(); }); act(() => { back.click(); }); act(() => { back.click(); });
+    await screen.findByRole("heading", { name: "Sunday, December 27" });
+  });
+  it("leaves a message behind on the day it belongs to", async () => {
+    put("saved_foods", { name: "Toast", kcal: 200 });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: /^Toast/ }));
+    await screen.findByText(/Toast logged/);
+    fireEvent.click(button("Previous day"));
+    await screen.findByRole("button", { name: "Back to today" });
+    expect(screen.queryByText(/Toast logged/)).toBeNull();
+  });
+});
+
+describe("editing a food", () => {
+  const rice = { date: "2026-12-30", meal: "lunch", item: "Rice", grams: 150, kcal: 195, protein_g: 3.6 };
+  const edit = async (data: RecordData = rice) => { put("food_entries", data); await open(); fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${String(data.item)}`) })); };
+  it("keeps the values when the amount is cleared one character at a time", async () => {
+    await edit();
+    for (const value of ["15", "1", ""]) type("Amount", value);
+    fireEvent.click(button("Save"));
+    await screen.findByText("Rice updated.");
+    expect(eaten()).toEqual([{ ...rice, grams: null }]);
+  });
+  it("changes every value with the portion buttons, typed ones too", async () => {
+    await edit({ ...rice, item: "Stew", grams: 300, kcal: 600, protein_g: 20 });
+    type("Calories", "480");
+    fireEvent.click(button("2 times this amount"));
+    expect([screen.getByLabelText("Amount"), screen.getByLabelText("Calories"), screen.getByLabelText("Protein")].map((e) => (e as HTMLInputElement).value)).toEqual(["600", "960", "40"]);
+  });
+  it("won't move a food to a day that hasn't come", async () => {
+    await edit();
+    type("Date", "2027-12-30");
+    fireEvent.click(button("Save"));
+    expect(screen.getByLabelText("Date")).toHaveAccessibleDescription("Pick today or an earlier day.");
+    expect(patch).not.toHaveBeenCalled();
+  });
+  it("won't move a weigh-in there either", async () => {
+    put("body_stats", { date: "2026-12-20", weight_kg: 66 });
+    await open("goals");
+    fireEvent.click(await screen.findByRole("button", { name: /66 kg/ }));
+    const dates = screen.getAllByLabelText("Date");
+    fireEvent.change(dates.at(-1)!, { target: { value: "2027-12-20" } });
+    fireEvent.submit(dates.at(-1)!);
+    expect(dates.at(-1)!).toHaveAccessibleDescription("Pick today or an earlier day.");
+    expect(patch).not.toHaveBeenCalled();
+  });
+  it("drops the ≈ once the real calories are typed", async () => {
+    await edit({ ...rice, item: "Stew", kcal: 600, source: "manual", confidence: "low" });
+    expect(button(/^Stew/)).toHaveTextContent("≈ 600 kcal");
+    type("Calories", "480");
+    fireEvent.click(button("Save"));
+    await screen.findByText("Stew updated.");
+    await waitFor(() => expect(button(/^Stew/)).toHaveTextContent(/[^≈] ?480 kcal/));
+    expect(button(/^Stew/)).not.toHaveTextContent("≈");
+  });
+  it("puts the focus back on the food after saving and cancelling", async () => {
+    await edit();
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(button(/^Rice/)).toHaveFocus());
+    fireEvent.click(button(/^Rice/));
+    type("Amount", "100");
+    fireEvent.click(button("Save"));
+    await screen.findByText("Rice updated.");
+    await waitFor(() => expect(button(/^Rice/)).toHaveFocus());
+  });
+  it("puts the focus on Undo after deleting, and keeps it there after Undo", async () => {
+    put("food_entries", rice);
+    await open();
+    // On the page before anything has happened, or screen readers miss the first message.
+    expect(await screen.findAllByRole("status")).not.toEqual([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Rice" }));
+    await waitFor(() => expect(button("Undo")).toHaveFocus());
+    fireEvent.click(button("Undo"));
+    await screen.findByText("Put back.");
+    await waitFor(() => expect(button("Undo")).toHaveFocus());
+  });
+  it("counts a typed amount as the amount the portion buttons change", async () => {
+    await edit();
+    type("Amount", "200");
+    fireEvent.click(button("½ times this amount"));
+    expect([input("Amount").value, input("Calories").value]).toEqual(["100", "130"]);
+    fireEvent.click(button("2 times this amount"));
+    expect([input("Amount").value, input("Calories").value]).toEqual(["400", "520"]);
+    type("Amount", "");
+    expect(input("Calories").value).toBe("520");
+  });
+  it("doesn't rescale from the first digit of an amount that wasn't known", async () => {
+    await edit({ ...rice, item: "Stew", grams: null, kcal: 600 });
+    for (const value of ["3", "30", "300"]) type("Amount", value);
+    expect(input("Calories").value).toBe("600");
+    fireEvent.click(button("2 times this amount"));
+    expect([input("Amount").value, input("Calories").value]).toEqual(["600", "1200"]);
+  });
+});
+
+describe("saved meals and weigh-ins", () => {
+  it("shows every saved meal where it can be logged with one click", async () => {
+    const names = ["Bento", "Curry night", "Office lunch", "Pasta night", "Usual breakfast", "Weekend brunch"];
+    put("saved_meals", ...names.flatMap((name) => [{ name, item: "A", kcal: 100 }, { name, item: "B", kcal: 100 }]));
+    expect(groupMeals(rows("saved_meals"))).toHaveLength(6);
+    await open();
+    for (const name of names) expect(await screen.findByRole("button", { name: new RegExp(name) })).toBeVisible();
+  });
+  it("doesn't turn an old profile weight into today's weigh-in", async () => {
+    profile = { sex: "female", age: 34, height_cm: 166, weight_kg: 68, activity: "light", goal: "maintain" };
+    await open("goals");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    type("Age", "35");
+    fireEvent.click(within(screen.getByRole("region", { name: "About you" })).getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(profile).toMatchObject({ age: 35 });
+    expect(rows("body_stats")).toEqual([]);
+  });
+  it("starts the next weigh-in on today again, also after midnight", async () => {
+    await open("goals");
+    fireEvent.change(await screen.findByLabelText("Date"), { target: { value: "2026-12-20" } });
+    const weight = within(screen.getByRole("region", { name: "Weight" }));
+    fireEvent.change(weight.getByRole("textbox", { name: "Weight" }), { target: { value: "66" } });
+    fireEvent.click(weight.getByRole("button", { name: "Save" }));
+    await screen.findByText(/66 kg saved for Dec 20/);
+    expect(screen.getAllByLabelText("Date")[0]).toHaveValue("2026-12-30");
+    today = "2026-12-31";
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(screen.getAllByLabelText("Date")[0]).toHaveValue("2026-12-31"));
+  });
+});

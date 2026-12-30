@@ -1,5 +1,6 @@
 import type { ExtensionField, ExtensionManifest } from "@/lib/extensions/manifest";
 import type { RecordData } from "@/lib/extensions/records";
+import { toNumber } from "@/lib/extensions/nutrition/amount";
 import { MEALS, NUTRIENTS, type Meal } from "@/lib/extensions/nutrition/model";
 import { text, type Copy } from "../copy";
 import { formatNumber } from "../format";
@@ -10,6 +11,7 @@ export type Screen = {
   locale: string;
   copy: Copy;
   actions: Actions;
+  today: string;
   /** Show another day on Today, or today itself. */
   openDay: (date?: string) => void;
   selectView: (view: string) => void;
@@ -22,11 +24,10 @@ export const fieldOf = (manifest: ExtensionManifest, collection: string, name: s
 export const labelOf = (screen: Screen, collection: string, name: string) => text(fieldOf(screen.manifest, collection, name)?.label, screen.locale) || name;
 export const mealLabel = (screen: Screen, meal: Meal) => text(fieldOf(screen.manifest, "food_entries", "meal")?.optionLabels?.[meal], screen.locale) || meal;
 export const mealOptions = (screen: Screen) => MEALS.map((meal) => ({ meal, label: mealLabel(screen, meal) }));
-/** A typed number: full-width digits and a decimal comma count. Undefined when it isn't one. */
+/** A typed number, or null when nothing was typed. Undefined when it isn't a number. */
 export function readNumber(raw: string | undefined): number | null | undefined {
-  const clean = (raw ?? "").normalize("NFKC").trim().replace(/^(\d+),(\d{1,2})$/, "$1.$2").replace(/,(?=\d{3}\b)/g, "");
-  if (!clean) return null;
-  const value = Number(clean);
+  if (!raw?.trim()) return null;
+  const value = toNumber(raw);
   return Number.isFinite(value) ? value : undefined;
 }
 /** Record values as they appear in inputs. */
@@ -38,6 +39,8 @@ function problemWith(field: ExtensionField, raw: string, screen: Screen): { valu
   const label = text(field.label, locale) || field.name;
   const value = raw.trim();
   if (!value) return { value: null, ...(field.required ? { problem: copy(`${label} is needed.`, `请填写${label}。`, `${label}を入力してください。`) } : {}) };
+  // Nothing here is planned ahead, and the screens can't open a day that hasn't come.
+  if (field.type === "date" && value > screen.today) return { value, problem: copy("Pick today or an earlier day.", "请选择今天或更早的日期。", "今日以前の日付を選んでください。") };
   if (field.type !== "number" && field.type !== "integer") {
     const max = field.maxLength ?? 500;
     return value.length > max ? { value, problem: copy(`Keep ${label} under ${max} characters.`, `${label}不能超过 ${max} 个字符。`, `${label}は${max}文字以内にしてください。`) } : { value };

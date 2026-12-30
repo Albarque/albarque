@@ -12,18 +12,18 @@ export const nutritionGuide: WalkthroughGuide | null = {
       id: "log", view: "today", anchor: '[data-tour="nutrition-log"]',
       title: { en: "Log what you ate", "zh-CN": "记录吃了什么", ja: "食べたものを記録" },
       body: {
-        en: "Pick a food below the search box, or type a name and press Enter. An amount works too, such as “150 g rice”.",
-        "zh-CN": "点选搜索框下方的食物，或输入名称后按回车。也可以带上分量，例如“150克米饭”。",
-        ja: "検索欄の下から食品を選ぶか、名前を入力して Enter を押します。「ご飯 150g」のように量も入力できます。",
+        en: "Pick a food below the search box, or type its name and press Enter. You can add an amount, such as “150 g rice” or “2 eggs”.",
+        "zh-CN": "点选搜索框下方的食物，或输入名称后按回车。也可以带上分量，例如“150克米饭”或“2个鸡蛋”。",
+        ja: "検索欄の下から食品を選ぶか、名前を入力して Enter を押します。「ご飯 150g」や「卵2個」のように量も入力できます。",
       },
     },
     {
       id: "day", view: "today", anchor: '[data-tour="nutrition-day"]',
       title: { en: "See how the day stands", "zh-CN": "查看当天情况", ja: "1日の様子を見る" },
       body: {
-        en: "These are the day's totals. Once you have a daily range, the shaded part of each bar is where to aim. ≈ marks an estimate.",
-        "zh-CN": "这里是当天的合计。设置每日范围后，进度条的深色部分就是参考目标。≈ 表示估算。",
-        ja: "その日の合計です。1日の目安を設定すると、バーの色の濃い部分が目指す範囲になります。≈ は推定値です。",
+        en: "These are the day's totals. Once you have a daily range, the part between the two marks on each bar is where to aim. ≈ marks an estimate.",
+        "zh-CN": "这里是当天的合计。设置每日范围后，进度条上两条竖线之间就是参考目标。≈ 表示估算。",
+        ja: "その日の合計です。1日の目安を設定すると、バーの2本の線の間が目指す範囲になります。≈ は推定値です。",
       },
     },
     {

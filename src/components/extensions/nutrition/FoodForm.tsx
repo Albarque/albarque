@@ -1,8 +1,8 @@
 "use client";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import type { RecordData } from "@/lib/extensions/records";
-import { foodKey, kcalFromMacros, KJ_PER_KCAL, NUTRIENTS, num, saltFromSodium, scaleFood, tidyAmount, type Nutrient, type Row } from "@/lib/extensions/nutrition/model";
-import { draftOf, foodValues, formats, labelOf, mealOptions, readDraft, readNumber, type Draft, type Screen } from "./fields";
+import { foodKey, isEstimate, kcalFromMacros, KJ_PER_KCAL, NUTRIENTS, num, saltFromSodium, scaleFood, tidyAmount, type Nutrient, type Row } from "@/lib/extensions/nutrition/model";
+import { draftOf, fieldOf, foodValues, formats, labelOf, mealOptions, readDraft, readNumber, type Draft, type Screen } from "./fields";
 import styles from "./nutrition.module.css";
 const EXTRA = ["protein_g", "fat_g", "carbs_g", "fibre_g", "salt_g"] as const;
 const AMOUNTS = ["grams", ...NUTRIENTS] as const;
@@ -34,9 +34,12 @@ export function Choices<T extends string>({ label, options, value, onChange }: {
 function Nutrients({ screen, collection, draft, problems, set, names = EXTRA }: { screen: Screen; collection: string; draft: Draft; problems: Record<string, string>; set: (name: string, value: string) => void; names?: readonly Nutrient[] }) {
   return names.map((name) => <Field key={name} number label={labelOf(screen, collection, name)} unit={name === "kcal" ? "kcal" : "g"} value={draft[name] ?? ""} problem={problems[name]} onChange={(v) => set(name, v)} />);
 }
+/** The numbers of a food as typed; null where there is none. */
+const readAmounts = (draft: Draft): RecordData => Object.fromEntries(AMOUNTS.map((name) => [name, readNumber(draft[name]) ?? null]));
 /**
- * Edit a saved food in place. Changing the amount rescales the values nobody retyped, so correcting
- * "I had half of that" is one click.
+ * Edit a saved food in place. The portion buttons change every value together, so correcting "I had
+ * half of that" is one click. Typing an amount rescales the values nobody retyped; clearing it, on the
+ * way to another number or for good, puts them back.
  */
 export function FoodEditor({ screen, collection, row, title, extra, onSave, onCancel, onRemove }: {
   screen: Screen; collection: string; row: Row; title: "item" | "name";
@@ -47,17 +50,34 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
   const { copy } = screen;
   const names = [title, ...(extra ?? []), ...AMOUNTS];
   const [draft, setDraft] = useState<Draft>(() => draftOf(row.data, names));
-  const [typed, setTyped] = useState<string[]>([]);
+  /** The fields show `base` times `factor`. `portion` is the factor of the last button, and `amount` says the amount was typed since. */
+  const [scale, setScale] = useState({ base: readAmounts(draftOf(row.data, AMOUNTS)), factor: 1, portion: 1, amount: false, typed: [] as string[] });
   const [problems, setProblems] = useState<Record<string, string>>({});
-  const set = (name: string, value: string) => { setDraft((d) => ({ ...d, [name]: value })); setTyped((t) => [...new Set([...t, name])]); };
-  const scaleTo = (factor: number, grams?: string) => {
-    const next = draftOf(scaleFood(row.data, factor), AMOUNTS);
-    setDraft((d) => ({ ...d, ...Object.fromEntries(Object.entries(next).filter(([name]) => !typed.includes(name) || name === "grams")), ...(grams === undefined ? {} : { grams }) }));
+  const set = (name: string, value: string) => setDraft((d) => ({ ...d, [name]: value }));
+  const setNutrient = (name: string, raw: string) => {
+    const value = readNumber(raw) ?? null;
+    set(name, raw);
+    setScale((s) => ({ ...s, base: { ...s.base, [name]: value === null ? null : value / s.factor }, typed: [...new Set([...s.typed, name])] }));
   };
-  const base = num(row.data.grams);
   const setGrams = (raw: string) => {
-    const grams = readNumber(raw);
-    if (base && grams && grams > 0) scaleTo(grams / base, raw); else setDraft((d) => ({ ...d, grams: raw }));
+    const typed = readNumber(raw), grams = typed && typed > 0 ? typed : null;
+    const own = num(row.data.grams) ? num(scale.base.grams) : null;
+    // Without an amount of its own there is nothing to compare with: the values are for whatever is typed.
+    if (!own) { set("grams", raw); setScale((s) => ({ ...s, base: { ...s.base, grams: grams === null ? null : grams / s.factor } })); return; }
+    const factor = grams === null ? scale.portion : grams / own;
+    const next = draftOf(scaleFood(scale.base, factor), NUTRIENTS);
+    const kept = Object.fromEntries(scale.typed.map((name) => [name, draft[name]]));
+    const shown = { ...draft, ...next, ...kept, grams: raw };
+    setDraft(shown);
+    const values = readAmounts(shown);
+    setScale({ ...scale, factor, amount: grams !== null, base: { ...scale.base, ...Object.fromEntries(scale.typed.map((name) => { const value = num(values[name]); return [name, value === null ? null : value / factor]; })) } });
+  };
+  /** "This amount" is what the fields say, so a typed amount counts. */
+  const pickPortion = (portion: number) => {
+    const base = scale.amount ? readAmounts(draft) : scale.base;
+    const next = draftOf(scaleFood(base, portion), AMOUNTS);
+    setDraft({ ...draft, ...Object.fromEntries(Object.entries(next).filter(([name]) => num(base[name]) !== null)) });
+    setScale({ base, factor: portion, portion, amount: false, typed: scale.typed });
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -66,6 +86,8 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
     if (Object.keys(found).length) return;
     const changed = Object.fromEntries(Object.entries(data).filter(([name, value]) => value !== (row.data[name] ?? null)));
     if (!Object.keys(changed).length) { onCancel(); return; }
+    // Calories someone typed over an estimate are no longer one.
+    if (scale.typed.includes("kcal") && "kcal" in changed && isEstimate(row.data) && fieldOf(screen.manifest, collection, "confidence")) changed.confidence = "high";
     if (changed.meal_time) changed.meal_zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     else if ("meal_time" in changed) changed.meal_zone = null;
     onSave(changed, Object.fromEntries(Object.keys(changed).map((name) => [name, row.data[name] ?? null])));
@@ -74,7 +96,7 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
     <form className={styles.editor} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
       <div className={styles.portions} role="group" aria-label={copy("Portion", "份量", "量")}>
         {([[0.5, "½"], [1, "1"], [1.5, "1½"], [2, "2"]] as const).map(([factor, label]) => (
-          <button key={factor} type="button" onClick={() => scaleTo(factor)} aria-label={copy(`${label} times this amount`, `此份量的 ${label} 倍`, `この量の${label}倍`)}>×{label}</button>
+          <button key={factor} type="button" onClick={() => pickPortion(factor)} aria-label={copy(`${label} times this amount`, `此份量的 ${label} 倍`, `この量の${label}倍`)}>×{label}</button>
         ))}
         <span className={styles.hint}>{copy("Changes every value together", "所有数值一起调整", "すべての値がまとめて変わります")}</span>
       </div>
@@ -82,9 +104,9 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
         <Field autoFocus required label={labelOf(screen, collection, title)} value={draft[title]} problem={problems[title]} onChange={(v) => set(title, v)} />
         {extra?.includes("serving") ? <Field label={labelOf(screen, collection, "serving")} placeholder={copy("1 bowl", "1 碗", "1杯")} value={draft.serving} problem={problems.serving} onChange={(v) => set("serving", v)} /> : null}
         <Field number label={labelOf(screen, collection, "grams")} unit="g" value={draft.grams} problem={problems.grams} onChange={setGrams} />
-        <Nutrients screen={screen} collection={collection} draft={draft} problems={problems} set={set} names={NUTRIENTS} />
+        <Nutrients screen={screen} collection={collection} draft={draft} problems={problems} set={setNutrient} names={NUTRIENTS} />
         {extra?.includes("meal") ? <Select label={labelOf(screen, "food_entries", "meal")} value={draft.meal} onChange={(v) => set("meal", v)} options={mealOptions(screen).map((o) => ({ value: o.meal, label: o.label }))} /> : null}
-        {extra?.includes("date") ? <Field type="date" label={labelOf(screen, collection, "date")} value={draft.date} problem={problems.date} onChange={(v) => set("date", v)} /> : null}
+        {extra?.includes("date") ? <Field type="date" max={screen.today} label={labelOf(screen, collection, "date")} value={draft.date} problem={problems.date} onChange={(v) => set("date", v)} /> : null}
         {extra?.includes("meal_time") ? <Field type="time" label={copy("Time", "时间", "時刻")} optional={copy("optional", "可不填", "任意")} value={draft.meal_time} problem={problems.meal_time} onChange={(v) => set("meal_time", v)} /> : null}
       </div>
       <div className={styles.actions}>
@@ -117,8 +139,10 @@ const SIZES = [["small", 150], ["medium", 350], ["large", 600], ["huge", 900]] a
  * A food that isn't in any list yet: from its known values, from a label per 100 g, or as a rough
  * guess by size. `onAdd` gets the values, and whether to keep it as a usual food.
  */
-export function NewFood({ screen, name, submit, guess = true, keep, taken, onAdd, onCancel }: {
-  screen: Screen; name: string; submit: string; guess?: boolean; keep?: boolean;
+export function NewFood({ screen, name, grams = null, submit, guess = true, keep, taken, onAdd, onCancel }: {
+  screen: Screen; name: string; submit: string;
+  /** The weight already typed with the name. */
+  grams?: number | null; guess?: boolean; keep?: boolean;
   /** Names already in use, as `foodKey`s, where two of the same would be confusing. */
   taken?: Set<string>;
   onAdd: (food: RecordData, keep: boolean) => void; onCancel: () => void;
@@ -128,7 +152,7 @@ export function NewFood({ screen, name, submit, guess = true, keep, taken, onAdd
   // Chinese labels give energy in kilojoules and sodium instead of salt.
   const chinese = locale === "zh-CN";
   const [mode, setMode] = useState<Mode>("known");
-  const [draft, setDraft] = useState<Draft>({ item: name, grams: "", per: "100", kcal: "", sodium: "", ...draftOf(undefined, EXTRA) });
+  const [draft, setDraft] = useState<Draft>({ item: name, grams: grams === null ? "" : String(grams), per: "100", kcal: "", sodium: "", ...draftOf(undefined, EXTRA) });
   const [energy, setEnergy] = useState<"kcal" | "kJ">(chinese ? "kJ" : "kcal");
   const [salt, setSalt] = useState<"salt" | "sodium">(locale === "ja" ? "salt" : chinese ? "sodium" : "salt");
   const [size, setSize] = useState<(typeof SIZES)[number][0] | null>(null);

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,7 +55,7 @@ describe("logging on Today", () => {
     await open(day());
     const box = await screen.findByRole("combobox");
     box.focus();
-    fireEvent.change(box, { target: { value: "100 g porr" } });
+    fireEvent.change(box, { target: { value: "100 g porridge" } });
     expect(screen.getAllByRole("option")[0]).toHaveTextContent("Porridge100 g128 kcal");
     fireEvent.keyDown(box, { key: "Enter" });
     await screen.findByText(/Porridge logged/);
@@ -155,6 +155,24 @@ describe("the other screens", () => {
     fireEvent.click(button("Save food"));
     expect(screen.getByLabelText("What was it?")).toHaveAccessibleDescription(/already have this one/);
     expect(post).not.toHaveBeenCalled();
+  });
+  const about = { sex: "female", age: 34, height_cm: 166, weight_kg: 54, activity: "light", goal: "maintain" };
+  const goals = (t: object, profile: object = about) => open({ view: "goals", today, targets: { ...targets, healthy_min_kg: 40, plan_goal_kg: 0, weeks_to_goal: 0, resting_kcal: 1250, formula_maintenance: 1720, adaptive: 0, ...t }, missing: [], waterGoal: null, weights: [], profile, logged: 0, weighDays: 0 } as unknown as NutritionData);
+  it("says a target above what someone uses would add weight, not hold it steady", async () => {
+    await goals({ weight_now: 45, maintenance_kcal: 924, kcal: 1200, kcal_low: 1200, kcal_high: 1320, plan_rate: -0.5, goal_rate_kg_week: -0.5, pace_kg_week: 0.25, plan_goal_kg: 41 }, { ...about, age: 85, height_cm: 145, weight_kg: 45, goal: "lose", goal_weight_kg: 41 });
+    expect(await screen.findByText(/expect to gain about 0.25 kg a week rather than lose/)).toBeVisible();
+    expect(screen.queryByText(/hold steady/)).toBeNull();
+    expect(screen.queryByText(/For your pace/)).toBeNull();
+    expect(screen.getByText(/under the lowest amount suggested here, so the target is 1,200 kcal/)).toBeInTheDocument();
+  });
+  it("mentions the lowest amount only when it changed the target", async () => {
+    const steady = { plan_rate: 0, goal_rate_kg_week: 0, pace_kg_week: 0, weight_now: 54, maintenance_kcal: 1715, kcal: 1720, kcal_low: 1550, kcal_high: 1890 };
+    await goals(steady);
+    expect(await screen.findByText(/your weight holds steady/)).toBeInTheDocument();
+    expect(screen.queryByText(/^That is under the lowest amount/)).toBeNull();
+    cleanup();
+    await goals({ ...steady, maintenance_kcal: 1100, kcal: 1200, kcal_low: 1200, pace_kg_week: 0.09 });
+    expect(await screen.findByText(/^That is under the lowest amount/)).toBeInTheDocument();
   });
   it("logs a new profile weight as a weigh-in, because the targets follow the newest one", async () => {
     const profile = { sex: "female", age: 34, height_cm: 166, weight_kg: 68, activity: "light", goal: "lose_slow", goal_weight_kg: 63 };
