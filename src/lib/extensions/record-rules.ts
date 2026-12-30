@@ -17,7 +17,7 @@ export type RecordRules = {
 };
 /** Fields added after 0.1.7, per Expense book collection. */
 const NEWER_FIELDS: Record<string, string[]> = {
-  expenses: ["bill_id", "kind", "paid", "owed", "settled", "income_source", "currency", "original_amount", "original_paid", "original_currency"],
+  expenses: ["bill_id", "bill_due", "kind", "paid", "owed", "settled", "income_source", "currency", "original_amount", "original_paid", "original_currency"],
   settings: ["limit_alerts"],
   bills: ["skipped"],
   category_rules: ["field"],
@@ -31,6 +31,8 @@ const rules: Record<string, RecordRules> = {
       if (collection === "expenses") {
         if (data.kind === "income" || data.kind === "transfer") data = { ...data, category: null, tag: null };
         if (data.kind !== "income") data = { ...data, income_source: null };
+        // The date a payment settled means nothing without its bill.
+        if (data.bill_due != null && !data.bill_id) data = { ...data, bill_due: null };
       }
       const newer = NEWER_FIELDS[collection];
       if (!newer?.some((f) => f in data && data[f] == null)) return data;

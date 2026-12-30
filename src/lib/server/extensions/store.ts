@@ -10,7 +10,7 @@ import { companionSettings, companionState, type CompanionSettings, type Compani
 import { catalogExtension } from "./catalog";
 import { recordMedia, removeUnusedMedia } from "./media";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
-import { currencyDigits } from "@/lib/extensions/ledger";
+import { currencyDigits, originalAfterEdit } from "@/lib/extensions/ledger";
 import { recordRules } from "@/lib/extensions/record-rules";
 export type ExtensionInstall = {
   extensionId: string;
@@ -286,7 +286,8 @@ export class ExtensionRecords {
     for (const name of [learn.field, ...(learn.also ?? [])]) {
       if (name === "income_source" && value.kind !== "income") continue;
       if ((name === "category" || name === "tag") && (value.kind === "income" || value.kind === "transfer")) continue;
-      if (name === "kind" && (value.kind === "income" || value.kind === "transfer")) continue;
+      // Money back from a shop stays a refund, whatever its purchases are remembered as.
+      if (name === "kind" && (value.kind === "income" || value.kind === "transfer" || Number(value.amount) < 0)) continue;
       const remembered = this.rules.get(`${name}\u0000${match}`);
       const field = this.collection(learn.collection).fields.find((f) => f.name === name);
       if (remembered && (field?.options?.includes(remembered) || (field?.type === "string" && field.vocabulary))) found[name] = remembered;
@@ -463,12 +464,18 @@ export class ExtensionRecords {
       // The owner confirms their share. Keep the other shares and total in the same unit.
       if (current.data.paid != null || current.data.owed != null) {
         if (!current.data.amount) throw new ExtensionError("invalid", ["Resolve a zero-share split first."]);
-        checkedPatch.value.original_paid = current.data.paid ?? null;
-        const rate = Number(checkedPatch.value.amount) / Number(current.data.amount);
-        const owed = Number((Number(current.data.owed ?? 0) * rate).toFixed(currencyDigits(home) ?? 2));
+        const digits = currencyDigits(home) ?? 2, amount = Number(checkedPatch.value.amount), before = Number(current.data.owed ?? 0);
+        const whole = Number(current.data.paid ?? Number(current.data.amount) + before);
+        // The others may have paid part of it back already.
+        const all = Math.abs(whole - Number(current.data.amount) - before) < 1e-6, given = checkedPatch.value.paid;
+        checkedPatch.value.original_paid = whole;
+        const rate = typeof given === "number" ? given / whole : amount / Number(current.data.amount);
+        const owed = Number((all && typeof given === "number" ? given - amount : before * rate).toFixed(digits));
         checkedPatch.value.owed = owed;
-        checkedPatch.value.paid = Number(checkedPatch.value.amount) + owed;
+        checkedPatch.value.paid = typeof given === "number" ? given : Number((all ? amount + owed : whole * rate).toFixed(digits));
       }
+    } else if (this.manifest.id === EXPENSE_BOOK && collectionId === "expenses" && current.data.original_currency) {
+      Object.assign(checkedPatch.value, originalAfterEdit(current.data, checkedPatch.value, String((await this.single("settings"))?.data.currency ?? "").trim().toUpperCase()));
     }
     const merged = checkRecord(collection, { ...current.data, ...checkedPatch.value });
     if (!merged.ok) throw new ExtensionError("invalid", merged.problems);
@@ -593,20 +600,20 @@ export class ExtensionRecords {
     await this.writeMany(records.map((record) => ({ record, data: record.data })), true);
   }
 
-  /** Change several records at once. Each is checked like any other edit before any is written. */
-  async rewrite(changes: readonly { record: StoredRecord; data: RecordData }[]) {
+  /** Change several records at once. Each is checked like any other edit before any is written. `keepTime` is for a change that isn't an edit of the record, such as its unit. */
+  async rewrite(changes: readonly { record: StoredRecord; data: RecordData; keepTime?: boolean }[]) {
     await this.writeMany(changes, false);
   }
 
-  private async writeMany(changes: readonly { record: StoredRecord; data: RecordData }[], ignoreDuplicates: boolean) {
+  private async writeMany(changes: readonly { record: StoredRecord; data: RecordData; keepTime?: boolean }[], ignoreDuplicates: boolean) {
     const now = new Date().toISOString();
-    const rows = changes.map(({ record, data }) => {
+    const rows = changes.map(({ record, data, keepTime }) => {
       const collection = this.collection(record.collection);
       const checked = checkRecord(collection, data);
       if (!checked.ok) throw new ExtensionError("invalid", checked.problems);
       const value = this.checkRules(collection.id, checked.value);
       return { id: record.id, user_id: this.userId, extension_id: this.manifest.id, collection: collection.id, data: value,
-        record_date: this.dateOf(collection, value), source: record.source, created_at: record.createdAt, updated_at: ignoreDuplicates ? record.updatedAt : now };
+        record_date: this.dateOf(collection, value), source: record.source, created_at: record.createdAt, updated_at: ignoreDuplicates || keepTime ? record.updatedAt : now };
     });
     for (let i = 0; i < rows.length; i += WRITE_CHUNK) {
       const { error } = await this.scoped().upsert(rows.slice(i, i + WRITE_CHUNK), { onConflict: "id", ignoreDuplicates });

@@ -22,6 +22,7 @@
 .none, .hint, .sumLine { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-base); }
 .sumLine { font-variant-numeric: tabular-nums; }
 .problem { margin: 0; color: var(--red); font-size: var(--text-sm); }
+.readings { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin-inline-start: var(--space-2); vertical-align: middle; }
 .stale { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--amber-soft); color: var(--ink); font-size: var(--text-sm); }
 .link { justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-block-size: 24px; padding: 0; border: 0; background: none; color: var(--green); font: inherit; font-size: var(--text-sm); font-weight: 600; text-align: start; cursor: pointer; }
 .link:hover:not(:disabled) { color: var(--green-hover); text-decoration: underline; }
@@ -69,6 +70,8 @@
 .field > label { color: var(--muted); font-size: var(--text-xs); font-weight: 600; }
 .field > :is(input, select), .field > span > :is(input, select) { inline-size: 100%; box-sizing: border-box; }
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: var(--space-3); align-items: end; }
+fieldset.fields { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.doubts { display: grid; gap: var(--space-1); margin: 0 0 var(--space-3); padding: 0; list-style: none; }
 .amountInput { position: relative; display: flex; align-items: center; min-inline-size: 0; }
 .amountInput > input { inline-size: 100%; box-sizing: border-box; font-variant-numeric: tabular-nums; }
 .screen .amountInput > input { padding-inline-end: 3rem; }
@@ -144,6 +147,7 @@
 .what small { color: var(--muted); font-size: var(--text-xs); }
 .what .late { color: var(--amber); font-weight: 600; }
 .sum { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; overflow-wrap: anywhere; }
+.coming .asking { grid-column: 1 / -1; margin: 0; color: var(--muted); }
 .rowActions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .rowActions :global(.om-button) { min-block-size: 30px; padding: 4px 10px; font-size: var(--text-sm); }
 @container column (min-width: 460px) {

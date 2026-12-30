@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { roundMoney, sumMoney } from "@/lib/extensions/expense-book";
 import { monthEnd, monthStart } from "@/lib/extensions/records";
 import type { YearData } from "@/lib/server/extensions/expense-book";
@@ -22,7 +22,10 @@ export function YearScreen({ initial, ctx }: { initial: YearData; ctx: Ctx }) {
   const { home, digits, today, year, months, categories, before } = data;
   const thisYear = today.slice(0, 4);
   const show = (value: number) => money(value, home, locale);
-  const go = (to: number) => { setMonth(null); setPick(null); setAll(false); void load(String(to) === thisYear ? undefined : `${to}-01-01`); };
+  const asked = useRef(year);
+  useEffect(() => { if (!loading) asked.current = year; }, [loading, year]);
+  const step = (by: number) => { const to = Number(asked.current) + by; if (to >= Number(data.first) && to <= Number(data.last)) go(to); };
+  const go = (to: number) => { asked.current = String(to); setMonth(null); setPick(null); setAll(false); void load(String(to) === thisYear ? null : `${to}-01-01`); };
 
   const category = pick?.group === "category" ? pick : null;
   const values = months.map((m, i) => category ? data.byCategory[category.key]?.[i] ?? 0 : m.spent);
@@ -38,7 +41,7 @@ export function YearScreen({ initial, ctx }: { initial: YearData; ctx: Ctx }) {
   const whole = months.filter(m => m.entries && m.month < monthStart(today));
   const average = whole.length ? roundMoney(sumMoney(whole.map(m => m.spent), digits) / whole.length, digits) : null;
   const difference = before ? roundMoney(data.spent - before.spent, digits) : 0;
-  const choices = { categories, incomes: [], cards: [], tags: [], home };
+  const choices = { categories, incomes: data.incomes, cards: data.cards, tags: data.tags, home };
   const query: Query | null = !month && !pick ? null : {
     from: month ?? `${year}-01-01`, to: month ? monthEnd(month) : year === thisYear ? today : `${year}-12-31`, ...(pick ? { group: pick.group, key: pick.key } : {}),
   };
@@ -46,7 +49,7 @@ export function YearScreen({ initial, ctx }: { initial: YearData; ctx: Ctx }) {
   return <div className={styles.screen}>
     <div className={styles.toolbar}>
       <Stepper label={year} busy={loading} previous={year > data.first} next={year < data.last} names={[copy("Previous year", "上一年", "前の年"), copy("Next year", "下一年", "次の年")]}
-        onPrevious={() => go(Number(year) - 1)} onNext={() => go(Number(year) + 1)} back={year === thisYear ? undefined : { label: copy("Back to this year", "回到今年", "今年に戻る"), onClick: () => go(Number(thisYear)) }} />
+        onPrevious={() => step(-1)} onNext={() => step(1)} back={year === thisYear ? undefined : { label: copy("Back to this year", "回到今年", "今年に戻る"), onClick: () => go(Number(thisYear)) }} />
     </div>
     {failed ? <Stale copy={copy} retry={() => void load()} /> : null}
     <section className={styles.panel} data-tour="expense-year">
@@ -80,7 +83,7 @@ export function YearScreen({ initial, ctx }: { initial: YearData; ctx: Ctx }) {
         {shown.length < parts.length ? <button type="button" className={styles.link} onClick={() => setAll(true)}>{copy(`Show ${parts.length - shown.length} more`, `再显示 ${parts.length - shown.length} 项`, `ほか ${parts.length - shown.length} 件を表示`)}</button> : null}
       </section></div>
       <div className={styles.column}>
-        {query ? <Found query={query} title={title} clear={() => { setMonth(null); setPick(null); }} clearLabel={copy("Close", "关闭", "閉じる")} today={today} ctx={ctx} choices={choices} years={!month} /> : null}
+        {query ? <Found query={query} reveal={JSON.stringify(query)} title={title} clear={() => { setMonth(null); setPick(null); }} clearLabel={copy("Close", "关闭", "閉じる")} today={today} ctx={ctx} choices={choices} shops={data.known} years={!month} /> : null}
         {!month && data.shops.length ? <section className={styles.panel}>
           <header><h2>{copy("Where you spent most", "支出最多的商家", "支出の多い店")}</h2></header>
           <Bars rows={data.shops.map(s => ({ key: s.key, label: s.name, total: s.total }))} total={data.spent} home={home} locale={locale} copy={copy} chosen={pick?.group === "shop" ? pick.key : null}

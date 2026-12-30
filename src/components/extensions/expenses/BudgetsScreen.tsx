@@ -1,17 +1,18 @@
 "use client";
 import { useId, useState, type FormEvent } from "react";
 import { Pencil, Plus } from "lucide-react";
-import { digitsOf, parseAmount } from "@/lib/extensions/expense-book";
+import { digitsOf, parseAmount, parseRate } from "@/lib/extensions/expense-book";
 import type { BudgetsData, EditableOption } from "@/lib/server/extensions/expense-book";
 import { announceExtensionsChanged, extensionsApi } from "../extensions-client";
 import { CurrencyInput } from "../MoneyBlocks";
 import { ConfirmDialog } from "@/components/primitives/ConfirmDialog";
 import { book, useScreen, type Ctx } from "./client";
 import { useSaved } from "./Coming";
-import { Dot, problemText } from "./EntryFields";
+import type { DraftProblem } from "./draft";
+import { Dot, NumberProblem } from "./EntryFields";
 import { money } from "./format";
 import { Stale } from "./MonthScreen";
-import { readRate } from "./Unconverted";
+import { RateField } from "./Unconverted";
 import styles from "./expenses.module.css";
 
 const always = () => undefined;
@@ -96,29 +97,34 @@ function AmountCell({ label, short, value, home, ctx, save, wide }: { label: str
   const { copy, locale } = ctx;
   const digits = digitsOf(home);
   const resting = value === null ? "" : new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
-  const [text, setText] = useState(resting);
-  const [problem, setProblem] = useState("");
+  // While it is being typed the amount has no mark for thousands. A digit taken off "3,500" would leave "3,50", which reads as 3.50.
+  const plain = value === null ? "" : String(value);
+  const [text, setText] = useState<string | null>(null);
+  const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [busy, setBusy] = useState(false);
-  const commit = async () => {
-    if (busy || text === resting) return;
+  const commit = async (written = text) => {
+    if (busy || written === null) return;
+    // Leaving it untouched changes nothing, even an amount with more decimals than the currency has now.
+    if (written === plain) { setText(null); setProblem(null); return; }
     let next: number | null = null;
-    if (text.trim()) {
-      const typed = parseAmount(text, digits);
-      if (!typed.ok || typed.value < 0) { setProblem(problemText({ field: "amount", problem: typed.ok ? "number" : typed.problem }, { currency: home, digits }, copy)); return; }
+    if (written.trim()) {
+      const typed = parseAmount(written, digits, home);
+      if (!typed.ok) { setProblem({ field: "amount", ...typed }); return; }
+      if (typed.value < 0) { setProblem({ field: "amount", problem: "number" }); return; }
       next = typed.value || null;
     }
-    setProblem("");
-    if (next === value) { setText(resting); return; }
-    setBusy(true);
+    setProblem(null);
+    if (next === value) { setText(null); return; }
+    setText(written); setBusy(true);
     await save(next);
     setBusy(false);
   };
   return <span className={styles.amountCell} data-wide={wide || undefined} data-label={short}>
     <label htmlFor={id} className={wide ? undefined : styles.hidden}>{label}</label>
-    <span className={styles.amountInput}><input id={id} inputMode="decimal" autoComplete="off" value={text} placeholder={copy("None", "未设", "なし")} aria-invalid={Boolean(problem) || undefined} aria-describedby={problem ? `${id}-problem` : undefined} aria-busy={busy}
-      onChange={e => { setText(e.target.value); setProblem(""); }} onBlur={() => void commit()} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void commit(); } if (e.key === "Escape") { setText(resting); setProblem(""); } }} />
+    <span className={styles.amountInput}><input id={id} inputMode="decimal" autoComplete="off" value={text ?? resting} placeholder={copy("None", "未设", "なし")} aria-invalid={Boolean(problem) || undefined} aria-describedby={problem ? `${id}-problem` : undefined} aria-busy={busy}
+      onFocus={() => setText(current => current ?? plain)} onChange={e => { setText(e.target.value); setProblem(null); }} onBlur={() => void commit()} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void commit(); } if (e.key === "Escape") { setText(plain); setProblem(null); } }} />
       <span aria-hidden="true">{home}</span></span>
-    {problem ? <small id={`${id}-problem`} role="alert" className={styles.problem}>{problem}</small> : null}
+    {problem ? <NumberProblem id={`${id}-problem`} problem={problem} unit={{ currency: home, digits }} copy={copy} locale={locale} choose={next => void commit(next)} /> : null}
   </span>;
 }
 
@@ -191,9 +197,19 @@ function CurrencyChange({ data, ctx }: { data: BudgetsData; ctx: Ctx }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const valid = /^[A-Z]{3}$/.test(to) && to !== home;
-  const number = readRate(rate);
-  const plain = !home || !data.entries;
+  const typed = parseRate(rate), number = typed.ok ? typed.value : null;
+  // Amounts that aren't entries change as well: the budget, limits and bills.
+  const plain = !home || !(data.entries || data.budget !== null || Object.keys(data.limits).length || data.bills.length);
+  const bills = `${data.bills.slice(0, 5).join(copy(", ", "、", "、"))}${data.bills.length > 5 ? copy(` and ${data.bills.length - 5} more`, `等 ${data.bills.length} 项`, `ほか ${data.bills.length - 5} 件`) : ""}`;
   const ready = valid && (plain || mode === "relabel" || (mode === "convert" && number !== null));
+  // The user's own figures show a wrong rate at a glance, which a made-up thousand wouldn't.
+  const preview = (each: number) => {
+    const changes = (value: number) => [money(value, home, locale), money(value * each, to, locale)] as const;
+    const [spent, becomes] = changes(data.total || 1000), budget = data.budget === null ? null : changes(data.budget);
+    return [data.total ? copy(`The ${spent} you've recorded as spending becomes about ${becomes}.`, `已记录的支出 ${spent} 约合 ${becomes}。`, `これまでの支出 ${spent} は約 ${becomes} になります。`) : copy(`${spent} becomes about ${becomes}.`, `${spent} 约合 ${becomes}。`, `${spent} は約 ${becomes} になります。`),
+      budget ? copy(`Your monthly budget of ${budget[0]} becomes ${budget[1]}.`, `每月预算 ${budget[0]} 将变为 ${budget[1]}。`, `月の予算 ${budget[0]} は ${budget[1]} になります。`) : "",
+      copy("Original amounts are kept.", "原始金额会保留。", "元の金額も残ります。")].filter(Boolean).join(copy(" ", "", ""));
+  };
   const apply = async () => {
     if (!ready || busy) return;
     setBusy(true); setFailed(false);
@@ -210,11 +226,11 @@ function CurrencyChange({ data, ctx }: { data: BudgetsData; ctx: Ctx }) {
       <button type="button" className="om-button om-button-primary" disabled={!ready || busy} onClick={() => void apply()}>{busy ? copy("Changing…", "更改中…", "変更中…") : copy("Change currency", "更改货币", "通貨を変更")}</button></>}>
       <div className={styles.currencyForm}>
         <label htmlFor={`${id}-to`}>{copy("New currency", "新货币", "新しい通貨")}</label><CurrencyInput id={`${id}-to`} value={to} onChange={setTo} />
-        {plain || !valid ? null : <fieldset><legend>{copy(data.entries === 1 ? "What should happen to your entry?" : `What should happen to your ${data.entries} entries?`, `已有的 ${data.entries} 条记录如何处理？`, `これまでの ${data.entries} 件の記録をどうしますか？`)}</legend>
-          <label className={styles.check}><input type="radio" name={`${id}-mode`} checked={mode === "convert"} onChange={() => setMode("convert")} />{copy(`Convert them from ${home} to ${to}`, `从 ${home} 换算为 ${to}`, `${home} から ${to} に換算する`)}</label>
-          {mode === "convert" ? <div className={styles.rate}><label htmlFor={`${id}-rate`}>1 {home} =</label><input id={`${id}-rate`} inputMode="decimal" autoComplete="off" value={rate} onChange={e => setRate(e.target.value)} /><span>{to}</span>
-            <small>{number ? copy(`${money(1000, home, locale)} becomes ${money(1000 * number, to, locale)}. Original amounts are kept.`, `${money(1000, home, locale)} 将变为 ${money(1000 * number, to, locale)}，原始金额会保留。`, `${money(1000, home, locale)} は ${money(1000 * number, to, locale)} になります。元の金額も残ります。`) : copy("Budget and limits are converted too.", "预算和上限也会一并换算。", "予算と上限も換算します。")}</small></div> : null}
+        {plain || !valid ? null : <fieldset><legend>{!data.entries ? copy("What should happen to your budget, limits and bills?", "预算、上限和账单如何处理？", "予算・上限・定期支払いをどうしますか？") : copy(data.entries === 1 ? "What should happen to your entry?" : `What should happen to your ${data.entries} entries?`, `已有的 ${data.entries} 条记录如何处理？`, `これまでの ${data.entries} 件の記録をどうしますか？`)}</legend>
+          <label className={styles.check}><input type="radio" name={`${id}-mode`} checked={mode === "convert"} onChange={() => setMode("convert")} />{copy(`Convert the amounts from ${home} to ${to}`, `从 ${home} 换算为 ${to}`, `${home} から ${to} に換算する`)}</label>
+          {mode === "convert" ? <div className={styles.rate}><RateField id={`${id}-rate`} from={home!} to={to} text={rate} set={setRate} copy={copy} preview={preview} hint={copy("Budget and limits are converted too.", "预算和上限也会一并换算。", "予算と上限も換算します。")} /></div> : null}
           <label className={styles.check}><input type="radio" name={`${id}-mode`} checked={mode === "relabel"} onChange={() => setMode("relabel")} />{copy(`Keep the numbers. They were ${to} all along`, `数字不变，它们本来就是 ${to}`, `数字はそのまま（もともと ${to} だった）`)}</label>
+          {mode === "relabel" && data.bills.length ? <p className={styles.hint}>{copy(`These bills change to ${to} too: ${bills}. If one is charged in ${home}, set its currency again under Recurring bills.`, `以下账单也会改为 ${to}：${bills}。如果其中有以 ${home} 收费的，请在「固定账单」中重新设置货币。`, `次の定期支払いも ${to} になります：${bills}。${home} で請求されるものは、「定期支払い」で通貨を設定し直してください。`)}</p> : null}
         </fieldset>}
         {failed ? <p role="alert" className={styles.problem}>{copy("The change didn't finish. Try again with the same choices; nothing is converted twice.", "更改未完成。请用相同选项重试，不会重复换算。", "変更が完了しませんでした。同じ内容でもう一度お試しください。二重に換算されることはありません。")}</p> : null}
       </div>

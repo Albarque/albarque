@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { EXPENSE_BOOK, nearestBillDate } from "@/lib/extensions/bills";
+import { EXPENSE_BOOK, paidBillDate } from "@/lib/extensions/bills";
 import {
-  amountOf, billDates, breakdown, categoryOf, digitsOf, enteredByHand, filled, findRepeats, forecastMonth, groupKey, isOwed, kindOf, matchesSearch, restOfMonths, roundMoney,
-  shopsOf, sumMoney, summarise,
+  amountOf, breakdown, categoryOf, digitsOf, enteredByHand, filled, findRepeats, forecastMonth, groupKey, isOwed, kindOf, matchesSearch, restOfMonths, roundMoney,
+  MAX_RATE, shopsOf, sumMoney, summarise, wholeOf,
   type EntryKind, type EntryRow, type ExpenseScreen, type Forecast, type Group, type Incoming, type Option, type Repeat, type Shop, type Summary,
 } from "@/lib/extensions/expense-book";
 import { categoryColor, needsConversion, transactionCurrency } from "@/lib/extensions/ledger";
 import type { ExtensionField, ExtensionManifest, ViewBlock } from "@/lib/extensions/manifest";
 import { addDays, matchText, monthEnd, monthStart, type RecordData } from "@/lib/extensions/records";
-import { billPayments } from "./bills";
+import { paymentsFrom, paymentsTo, scheduleOf } from "./bills";
+import { readAll } from "./read-all";
 import type { ExtensionContext } from "./runtime";
 import { ExtensionError, type StoredRecord } from "./store";
 
@@ -17,19 +18,8 @@ import { ExtensionError, type StoredRecord } from "./store";
  * all the entries it covers, read a page at a time, and never from the first two thousand.
  */
 
-const PAGE = 1000;
 const ENTRIES = "expenses";
 const plain = ({ id, data }: StoredRecord): EntryRow => ({ id, data });
-
-type ListOptions = NonNullable<Parameters<ExtensionContext["records"]["list"]>[1]>;
-async function readAll(c: ExtensionContext, options: Omit<ListOptions, "limit" | "offset"> = {}, collection = ENTRIES) {
-  const rows: StoredRecord[] = [];
-  for (;;) {
-    const page = await c.records.list(collection, { ...options, limit: PAGE, offset: rows.length });
-    rows.push(...page);
-    if (page.length < PAGE) return rows;
-  }
-}
 
 async function settingsOf(c: ExtensionContext) {
   const data = (await c.records.single("settings"))?.data ?? {};
@@ -64,7 +54,7 @@ async function unconverted(c: ExtensionContext, home: string | null) {
   const [named, noted] = await Promise.all([
     readAll(c, { where: [{ field: "currency", set: true }] }),
     // Before entries had a currency, chat kept the code in the note.
-    readAll(c, { match: { field: "note", values: LEGACY_CODES.flatMap(code => [code, code.toLowerCase()]) } }),
+    readAll(c, { match: { field: "note", values: LEGACY_CODES.flatMap(code => [code, code.toLowerCase(), code[0] + code.slice(1).toLowerCase()]) } }),
   ]);
   const rows = new Map([...named, ...noted].map(r => [r.id, r]));
   return [...rows.values()].filter(r => needsConversion(r.data, home)).sort((a, b) => String(b.data.date).localeCompare(String(a.data.date)));
@@ -81,6 +71,10 @@ export type ComingBill = {
   maybe?: EntryRow;
   /** A payment made now would count for this date and no other. */
   payable: boolean;
+  /** An earlier payment that is still open, from the month before. Skipping this one would skip that as well. */
+  earlier: string | null;
+  /** One of the entries may have paid that earlier one. The question is in its own month. */
+  earlierAsked: boolean;
   /** The last date skipped so far, so skipping this one can be undone. */
   skippedThrough: string | null;
   /** How a payment would be filed, from the last time. */
@@ -108,39 +102,19 @@ async function limitsByCategory(c: ExtensionContext) {
   return Object.fromEntries(Object.entries(limits).filter(([, monthly]) => monthly > 0));
 }
 
-/** The bills due in a month, and what became of each. `rows` must reach a little past the month on both sides. */
+/** The bills due in a month, and what became of each. `rows` run from `paymentsFrom(month)` to `paymentsTo(month)`. */
 function billsInMonth(bills: readonly StoredRecord[], rows: readonly EntryRow[], home: string | null, month: string, today: string): ComingBill[] {
-  const active = bills.filter(b => b.data.status === "active");
-  const payments = billPayments(active, rows, home ?? "");
+  const { scheduled, earlier, payments, added } = scheduleOf(bills, rows, home ?? "", month);
   const data = new Map(rows.map(r => [r.id, r.data]));
-  const linked = new Set(payments.filter(p => p.billId).map(p => p.id));
-  const coming: ComingBill[] = [];
-  for (const bill of active) {
-    const own = payments.filter(p => p.billId === bill.id);
-    const last = own[0] && data.get(own[0].id);
-    const amount = typeof bill.data.amount === "number" ? bill.data.amount : null;
-    const code = filled(bill.data.currency) ? bill.data.currency.toUpperCase() : home;
-    const name = matchText(bill.data.service), biller = matchText(bill.data.biller);
-    for (const due of billDates(bill.data, month, monthEnd(month))) {
-      const payment = own.find(p => p.period === due);
-      const skipped = filled(bill.data.skipped) && due <= bill.data.skipped;
-      const maybe = payment || skipped ? undefined : rows.find(({ id, data: entry }) => {
-        const date = String(entry.date), paid = typeof entry.paid === "number" ? entry.paid : amountOf(entry);
-        if (linked.has(id) || filled(entry.bill_id) || kindOf(entry) !== "spend" || paid <= 0 || date < addDays(due, -6) || date > addDays(due, 10)) return false;
-        if ((transactionCurrency(entry) || home) !== code) return false;
-        const shop = matchText(entry.merchant);
-        const named = [name, biller].some(n => n.length > 2 && shop.length > 2 && (shop.includes(n) || n.includes(shop)));
-        return amount === null ? named : paid === amount || (named && Math.abs(paid - amount) <= amount * 0.3);
-      });
-      if (maybe) linked.add(maybe.id);
-      coming.push({
-        bill: bill.id, name: String(bill.data.service), due, amount, currency: code, estimated: bill.data.estimated === true,
-        state: payment ? "paid" : skipped ? "skipped" : "open", entry: payment?.id, maybe,
-        payable: due <= today || (due <= addDays(today, 7) && nearestBillDate(bill.data, today) === due), skippedThrough: filled(bill.data.skipped) ? bill.data.skipped : null,
-        category: filled(last?.category) ? last.category : null, card: filled(last?.card) ? last.card : null,
-      });
-    }
-  }
+  const coming = scheduled.map(({ bill, due, state, entry, maybe }): ComingBill => {
+    const before = earlier.find(p => p.bill.id === bill.id), paid = payments.find(p => p.billId === bill.id), last = paid && data.get(paid.id);
+    return {
+      bill: bill.id, name: String(bill.data.service), due, state, entry, maybe, estimated: bill.data.estimated === true,
+      amount: typeof bill.data.amount === "number" ? bill.data.amount : null, currency: filled(bill.data.currency) ? bill.data.currency.toUpperCase() : home,
+      payable: due <= today || (due <= addDays(today, 7) && paidBillDate(bill.data, today, added.get(bill.id)) === due), earlier: before?.due ?? null, earlierAsked: Boolean(before?.maybe), skippedThrough: filled(bill.data.skipped) ? bill.data.skipped : null,
+      category: filled(last?.category) ? last.category : null, card: filled(last?.card) ? last.card : null,
+    };
+  });
   return coming.sort((a, b) => a.due.localeCompare(b.due) || a.name.localeCompare(b.name));
 }
 
@@ -156,8 +130,8 @@ async function monthScreen(c: ExtensionContext, at: string | undefined, locale: 
   const { home, budget, digits } = await settingsOf(c);
   const isCurrent = month === current;
   // A year back, so a shop typed in January still knows its category. Never less than the months the figures need.
-  const from = [addDays(c.today, -400), monthStart(month, -1), monthStart(current, -3)].sort()[0];
-  const to = [addDays(monthEnd(month), 10), c.today].sort()[1];
+  const from = [addDays(c.today, -400), paymentsFrom(month)].sort()[0];
+  const to = [paymentsTo(month), c.today].sort()[1];
   const [all, bills, limits, owed, foreign, oldest, newest, categories, incomes] = await Promise.all([
     readAll(c, { from, to }), c.records.list("bills"), limitsByCategory(c),
     readAll(c, { where: [{ field: "owed", set: true }, { field: "settled", not: [true] }] }), unconverted(c, home),
@@ -169,7 +143,7 @@ async function monthScreen(c: ExtensionContext, at: string | undefined, locale: 
   const rows = read.filter(r => String(r.data.date) >= month && String(r.data.date) <= end);
   const known = new Set(categories.map(o => o.key));
   const summary = summarise(rows, home, c.today, month, end);
-  const coming = billsInMonth(bills, read.filter(r => String(r.data.date) >= addDays(month, -7)), home, month, c.today);
+  const coming = billsInMonth(bills, read, home, month, c.today);
   const first = oldest[0] ? String(oldest[0].data.date) : null;
   let before: MonthData["before"] = null;
   // A month someone joined halfway through isn't a fair comparison.
@@ -185,16 +159,12 @@ async function monthScreen(c: ExtensionContext, at: string | undefined, locale: 
     spent: summary.spent, known: knownAhead(coming, summary.later, home, digits), rest: restOfMonths(read, home, c.today, first), digits, lastDay: c.today === end,
   });
   const recent = read.filter(r => String(r.data.date) <= c.today);
-  const used = (name: "card" | "tag") => [...recent.reduce((counts, { data }) => {
-    const value = filled(data[name]) ? String(data[name]).trim() : "";
-    return value ? counts.set(value, (counts.get(value) ?? 0) + 1) : counts;
-  }, new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([value]) => value);
   return {
     screen: "month", today: c.today, month, home, digits,
     first: monthStart(first && first < c.today ? first : c.today),
     last: monthStart(newest[0] && String(newest[0].data.date) > c.today ? String(newest[0].data.date) : c.today),
     rows, summary, before, budget, limits, forecast, coming, owed: owed.filter(r => isOwed(r.data)).map(plain), unconverted: foreign.map(plain),
-    categories, incomes, shops: shopsOf(recent), cards: used("card"), tags: used("tag"),
+    categories, incomes, shops: shopsOf(recent), cards: used(recent, "card"), tags: used(recent, "tag"),
   };
 }
 
@@ -202,11 +172,11 @@ async function monthScreen(c: ExtensionContext, at: string | undefined, locale: 
 export async function monthHeading(c: ExtensionContext): Promise<{ projected: number; projected_gap: number }> {
   const month = monthStart(c.today), end = monthEnd(month);
   const [{ home, budget, digits }, all, bills, oldest] = await Promise.all([
-    settingsOf(c), readAll(c, { from: monthStart(month, -3), to: addDays(end, 10) }), c.records.list("bills"), c.records.list(ENTRIES, { limit: 1, oldestFirst: true }),
+    settingsOf(c), readAll(c, { from: paymentsFrom(month), to: paymentsTo(month) }), c.records.list("bills"), c.records.list(ENTRIES, { limit: 1, oldestFirst: true }),
   ]);
   const read = all.map(plain);
   const summary = summarise(read, home, c.today, month, end);
-  const coming = billsInMonth(bills, read.filter(r => String(r.data.date) >= addDays(month, -7)), home, month, c.today);
+  const coming = billsInMonth(bills, read, home, month, c.today);
   const { amount } = forecastMonth({
     spent: summary.spent, known: knownAhead(coming, summary.later, home, digits),
     rest: restOfMonths(read, home, c.today, oldest[0] ? String(oldest[0].data.date) : null), digits, lastDay: c.today === end,
@@ -216,6 +186,11 @@ export async function monthHeading(c: ExtensionContext): Promise<{ projected: nu
 
 /* ---------- Year ---------- */
 
+/** What was typed in a field before, most often first. */
+const used = (rows: readonly EntryRow[], name: "card" | "tag") => [...rows.reduce((counts, { data }) => {
+  const value = filled(data[name]) ? String(data[name]).trim() : "";
+  return value ? counts.set(value, (counts.get(value) ?? 0) + 1) : counts;
+}, new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([value]) => value);
 export type YearData = {
   screen: "year"; today: string; year: string; home: string | null; digits: number; first: string; last: string;
   months: { month: string; spent: number; income: number; entries: number; unconverted: number }[];
@@ -226,6 +201,8 @@ export type YearData = {
   before: { to: string; spent: number; categories: Record<string, number> } | null;
   shops: { key: string; name: string; total: number; count: number }[];
   categories: Option[];
+  /** What an entry opened here can be filed under, and what was typed before. */
+  incomes: Option[]; cards: string[]; tags: string[]; known: Shop[];
 };
 
 async function yearScreen(c: ExtensionContext, at: string | undefined, locale: string): Promise<YearData> {
@@ -234,9 +211,9 @@ async function yearScreen(c: ExtensionContext, at: string | undefined, locale: s
   const prior = String(Number(year) - 1);
   const sameDay = year === thisYear ? c.today.slice(5) : "12-31";
   const priorEnd = `${prior}-${sameDay === "02-29" ? "02-28" : sameDay}`;
-  const [{ home, digits }, all, earlier, oldest, newest, categories] = await Promise.all([
+  const [{ home, digits }, all, earlier, oldest, newest, categories, incomes] = await Promise.all([
     settingsOf(c), readAll(c, { from: start, to: end }), readAll(c, { from: `${prior}-01-01`, to: priorEnd }),
-    c.records.list(ENTRIES, { limit: 1, oldestFirst: true }), c.records.list(ENTRIES, { limit: 1 }), optionsOf(c, "category", locale),
+    c.records.list(ENTRIES, { limit: 1, oldestFirst: true }), c.records.list(ENTRIES, { limit: 1 }), optionsOf(c, "category", locale), optionsOf(c, "income_source", locale),
   ]);
   const rows = all.map(plain), before = earlier.map(plain);
   const known = new Set(categories.map(o => o.key));
@@ -257,7 +234,7 @@ async function yearScreen(c: ExtensionContext, at: string | undefined, locale: s
     // A year someone joined halfway through isn't a fair comparison.
     before: oldest[0] && String(oldest[0].data.date) <= `${prior}-01-07` ? { to: priorEnd, spent: summarise(before, home, c.today, `${prior}-01-01`, priorEnd).spent,
       categories: Object.fromEntries(breakdown(before, "category", home, c.today, known).map(p => [p.key, p.total])) } : null,
-    shops: breakdown(rows, "shop", home, c.today, known).slice(0, 12), categories,
+    shops: breakdown(rows, "shop", home, c.today, known).slice(0, 12), categories, incomes, cards: used(rows, "card"), tags: used(rows, "tag"), known: shopsOf(rows),
   };
 }
 
@@ -295,13 +272,17 @@ export type BudgetsData = {
   spent: Record<string, number>; usual: Record<string, number>; usualTotal: number | null; months: number;
   limits: Record<string, number>; categories: EditableOption[]; incomes: EditableOption[];
   rules: { id: string; shop: string; field: string; value: string }[]; entries: number;
+  /** Tracked bills in the home currency, which a change of unit changes too. */
+  bills: string[];
+  /** Everything ever spent, so a change of currency can be checked against a familiar figure. */
+  total: number;
 };
 
 async function budgetsScreen(c: ExtensionContext, locale: string): Promise<BudgetsData> {
   const current = monthStart(c.today);
-  const [{ home, budget, alerts, digits }, all, limits, categories, incomes, ruleRows, categoryRows, incomeRows] = await Promise.all([
+  const [{ home, budget, alerts, digits }, all, limits, categories, incomes, ruleRows, categoryRows, incomeRows, bills] = await Promise.all([
     settingsOf(c), readAll(c), limitsByCategory(c), optionsOf(c, "category", locale), optionsOf(c, "income_source", locale),
-    c.records.list("category_rules"), c.records.list("categories", { limit: 200 }), c.records.list("income_categories", { limit: 200 }),
+    c.records.list("category_rules"), c.records.list("categories", { limit: 200 }), c.records.list("income_categories", { limit: 200 }), c.records.list("bills"),
   ]);
   const rows = all.map(plain), known = new Set(categories.map(o => o.key));
   const first = rows.length ? String(rows[rows.length - 1].data.date) : null;
@@ -329,7 +310,8 @@ async function budgetsScreen(c: ExtensionContext, locale: string): Promise<Budge
     usualTotal: past.length ? roundMoney(sumMoney([...sums.values()].flat(), digits) / past.length, digits) : null,
     limits, categories: withRecords(categories, categoryRows, "category"), incomes: withRecords(incomes, incomeRows, "income"),
     rules: ruleRows.map(({ id, data }) => ({ id, shop: spelled.get(String(data.match)) ?? String(data.match), field: filled(data.field) ? data.field : "category", value: String(data.value) })),
-    entries: rows.length,
+    entries: rows.length, bills: bills.filter(({ data }) => data.status === "active" && (!filled(data.currency) || data.currency === home)).map(r => String(r.data.service)),
+    total: summarise(rows, home, c.today, "", "9999").spent,
   };
 }
 
@@ -395,7 +377,7 @@ async function importScreen(c: ExtensionContext, locale: string): Promise<Import
   const imports = [...groups].map(([id, own]) => {
     const dates = own.map(r => String(r.data.date)).sort(), source = own[0].source!;
     return { id, file: String(source.file ?? ""), at: String(source.at ?? own[0].createdAt), count: own.length, from: dates[0], to: dates[dates.length - 1],
-      spent: summarise(own.map(plain), home, "9999", "", "9999").spent, edited: own.filter(r => Date.parse(r.updatedAt) - Date.parse(String(r.source?.at ?? r.createdAt)) > 5 * 60_000).length };
+      spent: summarise(own.map(plain), home, "9999", "", "9999").spent, edited: own.filter(r => Date.parse(r.updatedAt) - Date.parse(r.createdAt) > 30_000).length };
   }).sort((a, b) => b.at.localeCompare(a.at));
   return { screen: "import", today: c.today, home, digits, categories, imports };
 }
@@ -411,7 +393,7 @@ export async function checkStatement(c: ExtensionContext, rows: StatementEntry[]
   const repeats = findRepeats(rows, near.map(plain), home);
   const checked: StatementCheck = [];
   for (const [i, row] of rows.entries()) {
-    const learned = await c.records.withLearned(ENTRIES, { merchant: row.merchant, kind: row.kind });
+    const learned = await c.records.withLearned(ENTRIES, { merchant: row.merchant, kind: row.kind, amount: row.amount });
     const shop = shops.get(matchText(row.merchant));
     const kind = row.kind === "spend" && row.amount > 0 && (learned.kind === "transfer" || shop?.kind === "transfer") ? "transfer" : row.kind;
     checked.push({ repeat: repeats[i], kind, category: kind !== "spend" ? null : filled(learned.category) ? learned.category : shop?.category ?? null });
@@ -430,8 +412,9 @@ export async function saveStatement(c: ExtensionContext, input: { import: string
     }, { key, source, defaults: {} }) ?? await c.records.get(ENTRIES, c.records.keyedId(key));
     if (!saved) throw new ExtensionError("unavailable");
     // A remembered shop is filed the remembered way as it is saved. What was chosen in the review comes first.
-    if (kindOf(saved.data) !== wanted.kind || (wanted.category && saved.data.category !== wanted.category)) {
-      await c.records.update(ENTRIES, saved.id, wanted.category ? wanted : { kind: wanted.kind });
+    if (kindOf(saved.data) !== wanted.kind || (wanted.kind === "spend" && (filled(saved.data.category) ? saved.data.category : null) !== wanted.category)) {
+      // Leaving one line without a category isn't an answer about the shop, so that isn't remembered.
+      await c.records.update(ENTRIES, saved.id, wanted, { learn: wanted.kind !== "spend" || wanted.category !== null });
     }
   }
   return { saved: input.rows.length };
@@ -443,8 +426,10 @@ export async function undoImport(c: ExtensionContext, id: string) {
 
 /* ---------- Currencies ---------- */
 
-const RATE_MAX = 10_000_000;
-const validRate = (rate: unknown): rate is number => typeof rate === "number" && rate > 0 && rate <= RATE_MAX;
+const validRate = (rate: unknown): rate is number => typeof rate === "number" && rate > 0 && rate <= MAX_RATE;
+
+/** What the others had to pay back at first. Less may be owed by now. */
+const othersOf = (data: RecordData) => Number(((wholeOf(data) ?? amountOf(data)) - amountOf(data)).toFixed(6));
 
 function converted(data: RecordData, from: string, to: string, rate: number): RecordData {
   const digits = digitsOf(to);
@@ -452,20 +437,23 @@ function converted(data: RecordData, from: string, to: string, rate: number): Re
   const change = (value: number) => value ? roundMoney(value * rate, digits) || Math.sign(value) / 10 ** digits : 0;
   const amount = change(amountOf(data));
   const shared = typeof data.paid === "number" || typeof data.owed === "number";
-  const owed = change(Number(data.owed ?? 0));
+  const owed = change(Number(data.owed ?? 0)), whole = Number(data.owed ?? 0) === othersOf(data) ? roundMoney(amount + owed, digits) : change(wholeOf(data) ?? amountOf(data));
+  // An amount still in the currency it came in is its own original, also after an edit.
+  const before = filled(data.original_currency) && data.original_currency !== from;
   return {
-    ...data, amount, currency: to, ...(shared ? { owed, paid: roundMoney(amount + owed, digits) } : {}),
-    original_amount: data.original_amount ?? amountOf(data), original_currency: data.original_currency ?? from,
-    original_paid: filled(data.original_currency) ? data.original_paid ?? null : data.paid ?? null,
+    ...data, amount, currency: to, ...(shared ? { owed, paid: whole } : {}),
+    original_amount: before ? data.original_amount ?? amountOf(data) : amountOf(data), original_currency: before ? data.original_currency : from,
+    original_paid: before ? data.original_paid ?? null : wholeOf(data),
   };
 }
 
 /** The entry as it was before it was converted. */
 function unconvert(data: RecordData): RecordData {
-  const amount = Number(data.original_amount), paid = typeof data.original_paid === "number" ? data.original_paid : null;
+  const amount = Number(data.original_amount), digits = digitsOf(String(data.original_currency)), paid = typeof data.original_paid === "number" ? data.original_paid : null;
   return {
     ...data, amount, currency: data.original_currency, original_amount: null, original_currency: null, original_paid: null,
-    ...(paid !== null ? { paid, owed: roundMoney(paid - amount, digitsOf(String(data.original_currency))) } : {}),
+    // What has been paid back since stays paid back.
+    ...(paid !== null ? { paid, owed: Number(data.owed ?? 0) === othersOf(data) ? Number((paid - amount).toFixed(6)) : roundMoney(Number(data.owed ?? 0) * paid / (wholeOf(data) || 1), digits) } : { paid: null, owed: null }),
   };
 }
 
@@ -498,16 +486,27 @@ export async function changeHome(c: ExtensionContext, to: string, how: { mode: "
   if (!/^[A-Z]{3}$/.test(to)) throw new ExtensionError("invalid");
   if (home && home !== to) {
     if (how.mode === "convert" && !validRate(how.rate)) throw new ExtensionError("invalid");
-    const entries = (await readAll(c)).filter(r => !needsConversion(r.data, home) && transactionCurrency(r.data) !== to);
-    // An amount that was in the new currency to begin with goes back to exactly what it was.
+    const all = await readAll(c);
+    const entries = all.filter(r => !needsConversion(r.data, home) && transactionCurrency(r.data) !== to);
+    // An entry in the new currency counts from now on. It keeps a note of what it was, so changing back doesn't take it for one of the others.
+    const own = (data: RecordData) => ({ ...data, currency: to, original_currency: to, original_amount: amountOf(data), original_paid: wholeOf(data) });
+    const waiting = all.filter(r => transactionCurrency(r.data) === to && !filled(r.data.original_currency)).map(record => ({ record, data: own(record.data), keepTime: true }));
+    const waited = (data: RecordData) => data.original_currency === home && (transactionCurrency(data) || home) === home;
+    // An amount that was in the new currency to begin with goes back to exactly what it was. What it came to in the old one is kept, as a card may have charged that.
     const wasIn = (data: RecordData) => data.original_currency === to && typeof data.original_amount === "number";
     const bills = await c.records.list("bills"), limits = await c.records.list("budgets"), settings = await c.records.single("settings");
     if (how.mode === "relabel") {
-      const named = [...entries.filter(r => transactionCurrency(r.data)), ...bills.filter(r => r.data.currency === home)];
-      await c.records.rewrite(named.map(record => ({ record, data: wasIn(record.data) ? unconvert(record.data) : { ...record.data, currency: to } })));
+      const relabelled = (data: RecordData) => wasIn(data) ? own(unconvert(data)) : waited(data) ? { ...data, currency: home, original_currency: null, original_amount: null, original_paid: null } : { ...data, currency: to };
+      // All at once, so a change cut short doesn't leave some behind that look as if they had been waiting.
+      await c.records.rewrite([...waiting,
+        ...entries.filter(({ data }) => transactionCurrency(data) || wasIn(data) || waited(data)).map(record => ({ record, data: relabelled(record.data), keepTime: true })),
+        ...bills.filter(r => r.data.currency === home).map(record => ({ record, data: { ...record.data, currency: to } })),
+        ...(settings ? [{ record: settings, data: { ...settings.data, currency: to } }] : [])]);
+      if (settings) return;
     } else {
-      await c.records.rewrite(entries.map(record => ({ record,
-        data: wasIn(record.data) ? unconvert(record.data) : converted(record.data, home, to, how.rate) })));
+      await c.records.rewrite(waiting);
+      await c.records.rewrite(entries.map(record => ({ record, keepTime: true,
+        data: wasIn(record.data) ? { ...unconvert(record.data), original_currency: home, original_amount: amountOf(record.data), original_paid: wholeOf(record.data) } : converted(record.data, home, to, how.rate) })));
       const change = (value: unknown) => typeof value === "number" ? roundMoney(value * how.rate, digitsOf(to)) : value ?? null;
       await c.records.rewrite([
         // A bill is still charged in the currency it was charged in.

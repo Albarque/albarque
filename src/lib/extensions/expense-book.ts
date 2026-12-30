@@ -105,43 +105,98 @@ export function breakdown(rows: readonly EntryRow[], group: Group, home: string 
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 }
 
-/* ---------- Typing an amount ---------- */
+/* ---------- Typing a number ---------- */
 
-export type AmountResult = { ok: true; value: number } | { ok: false; problem: "empty" | "number" | "decimals" | "large" };
+/** The two numbers an unclear one could mean: with its mark for thousands, then for decimals. */
+export type Readings = [thousands: number, decimal: number];
+export type NumberResult = { ok: true; value: number }
+  | { ok: false; problem: "empty" | "number" | "decimals" | "large" | /** It names another currency. */ "unit" }
+  | { ok: false; problem: "unclear"; readings: Readings };
 
 /**
- * Reads an amount the way people type it: "12.50", "12,50", "1,250", "１２００円", "¥1,200" or "3万".
- * One reading that could be a thousand times off ("1.250" for euros) is refused so the user can clear it up.
+ * Every number someone types here goes through this reader: "12.50", "12,50", "1,250", "１２００円", "¥1,200" or "3万".
+ * One that could be a thousand times off ("1.250" for euros, "1,380" for a rate) comes back as unclear, so the page asks.
+ * So does one with the sign or code of a currency other than `currency`.
  */
-export function parseAmount(text: string, digits: number): AmountResult {
-  if (!text.trim()) return { ok: false, problem: "empty" };
-  const plain = text.normalize("NFKC").replace(/[\s'’]/g, "").replace(/\p{Sc}|円|元|원|^[A-Za-z]{3}|[A-Za-z]{3}$/gu, "").replace(/^[−–]/, "-");
-  const match = /^([+-]?)([\d.,]*\d)(万|萬|만)?$/.exec(plain);
-  if (!match) return { ok: false, problem: "number" };
-  const [, sign, body, tenThousand] = match;
-  const number = readNumber(body, digits, Boolean(tenThousand));
-  if (typeof number === "string") return { ok: false, problem: number };
-  const value = roundMoney((sign === "-" ? -1 : 1) * number * (tenThousand ? 10_000 : 1), digits);
-  return Math.abs(value) > MAX_AMOUNT ? { ok: false, problem: "large" } : { ok: true, value };
+export function parseAmount(text: string, digits: number, currency?: string | null): NumberResult {
+  return parseNumber(text, digits, MAX_AMOUNT, value => roundMoney(value, digits), currency);
 }
 
-function readNumber(body: string, digits: number, scaled: boolean): number | "number" | "decimals" {
+const CODES = new Set(Intl.supportedValuesOf("currency"));
+const written = new Map<string, Set<string>>();
+/** Every way to write a currency beside an amount, such as "CA$", "$" and "CAD". */
+function waysToWrite(currency: string) {
+  let ways = written.get(currency);
+  if (!ways) {
+    const extra: Record<string, string[]> = { JPY: ["円", "元"], CNY: ["元", "rmb"], TWD: ["元"], HKD: ["元"], KRW: ["원"], AUD: ["au$"], USD: ["us$"], SGD: ["s$"], INR: ["rs"] };
+    ways = new Set([currency.toLowerCase(), ...extra[currency] ?? []]);
+    if (CODES.has(currency)) for (const locale of ["en", "zh-CN", "ja"]) for (const currencyDisplay of ["symbol", "narrowSymbol"] as const) {
+      const sign = new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay }).formatToParts(1).find(part => part.type === "currency")?.value;
+      if (sign) ways.add(sign.normalize("NFKC").toLowerCase());
+    }
+    written.set(currency, ways);
+  }
+  return ways;
+}
+/** Whether letters or a sign beside a number stand for some currency. */
+const isUnit = (text: string) => /\p{Sc}|^(円|元|원|zł|kč|kr|rs|rmb)$/iu.test(text) || CODES.has(text.toUpperCase());
+
+export const MAX_RATE = 10_000_000;
+/** Reads what one unit of a currency costs in another. A rate may have any number of decimals. */
+export function parseRate(text: string): NumberResult {
+  const typed = parseNumber(text, null, MAX_RATE, value => value);
+  const least = typed.ok ? typed.value : typed.problem === "unclear" ? typed.readings[1] : 1;
+  return least > 0 ? typed : { ok: false, problem: "number" };
+}
+
+/** A rate written so that it reads one way only: "1380", or "151.2340" for one with three decimals. */
+export function rateText(rate: number) {
+  const text = new Intl.NumberFormat("en", { useGrouping: false, maximumFractionDigits: 12 }).format(rate);
+  return /\.\d{3}$/.test(text) ? `${text}0` : text;
+}
+
+/** `digits` is how many decimals the number can have, or null when it can have any. */
+function parseNumber(text: string, digits: number | null, max: number, round: (value: number) => number, currency?: string | null): NumberResult {
+  if (!text.trim()) return { ok: false, problem: "empty" };
+  // A space or an apostrophe between digits marks thousands. A currency sign stands before or after the number, so "12€50" isn't one.
+  const plain = text.normalize("NFKC").replace(/(?<=\d)[\s'’](?=\d{3}(?!\d))/g, "").replace(/(?<!\d)\s+|\s+(?!\d)/g, "").replace(/^[−–]/, "-")
+    .replace(/^([+-]?)(\p{L}{0,3}\p{Sc}|円|元|원|\p{Script=Latin}{2,3}\.?)[-−–]/u, "-$2");
+  const match = /^([+-]?)(\p{Script=Latin}{0,3}\p{Sc}|元|\p{Script=Latin}{2,3}(?:\.(?=\d))?)?([\d.,]*\d)(万|萬|만)?(\p{Script=Latin}{0,3}\p{Sc}|円|元|원|\p{Script=Latin}{2,3})?$/u.exec(plain);
+  if (!match) return { ok: false, problem: "number" };
+  const [, sign, front, body, tenThousand, back] = match, units = [front, back].filter(Boolean).map(unit => unit.replace(".", ""));
+  if (!units.every(isUnit)) return { ok: false, problem: "number" };
+  if (currency && !units.every(unit => waysToWrite(currency).has(unit.toLowerCase()))) return { ok: false, problem: "unit" };
+  const number = readNumber(body, digits, Boolean(tenThousand));
+  if (typeof number === "string") return { ok: false, problem: number };
+  const signed = (value: number) => round((sign === "-" ? -1 : 1) * value * (tenThousand ? 10_000 : 1));
+  if (typeof number !== "number") return { ok: false, problem: "unclear", readings: [signed(number[0]), signed(number[1])] };
+  const value = signed(number);
+  return Math.abs(value) > max ? { ok: false, problem: "large" } : { ok: true, value };
+}
+
+function readNumber(body: string, digits: number | null, scaled: boolean): number | Readings | "number" | "decimals" {
   const last = Math.max(body.lastIndexOf("."), body.lastIndexOf(","));
   if (last < 0) return Number(body);
   const mark = body[last], other = mark === "." ? "," : ".";
-  const after = body.length - last - 1;
   const repeated = body.indexOf(mark) !== last;
-  const grouped = (whole: string, separator: string) => new RegExp(`^\\d{1,3}(\\${separator}\\d{3})+$`).test(whole);
+  const grouped = (whole: string, separator: string) => new RegExp(`^\\d{1,3}(\\${separator}\\d{3})+$`).test(whole)
+    // In India the groups after the first thousand have two digits.
+    || (separator === "," && /^\d{1,2}(,\d{2})+,\d{3}$/.test(whole));
   if (repeated) return !body.includes(other) && grouped(body, mark) ? Number(body.replaceAll(mark, "")) : "number";
   const whole = body.slice(0, last), decimals = body.slice(last + 1);
+  const asDecimal = Number(`${whole.replaceAll(other, "") || "0"}.${decimals}`);
   if (whole.includes(other)) {
     if (!grouped(whole, other)) return "number";
-  } else if (after === 3 && /^[1-9]\d{0,2}$/.test(whole) && (mark === "," || digits === 0) && !scaled) {
-    // "1,250" is a thousand and a bit. So is "1.250" in a currency without decimals.
-    return digits === 3 ? "decimals" : Number(whole + decimals);
+  } else if (decimals.length === 3 && /^[1-9]\d{0,2}$/.test(whole)) {
+    const asThousands = Number(whole + decimals);
+    // "1,250万" is written with a comma for thousands. With a point it could be either.
+    if (scaled) return mark === "," ? asThousands : [asThousands, asDecimal];
+    // "1,250" is a thousand and a bit where an amount can't have three decimals. So is "1.250" where it can't have any.
+    if (digits === 0 || (mark === "," && digits !== null && digits < 3)) return asThousands;
+    // A currency with three decimals is written "1.250". A rate is written every way there is, so nothing settles it.
+    if (digits === null || (mark === "," ? digits >= 3 : digits < 3 && roundMoney(asDecimal, digits) === asDecimal)) return [asThousands, asDecimal];
   }
-  if (after > (scaled ? 4 : digits)) return "decimals";
-  return Number(`${whole.replaceAll(other, "") || "0"}.${decimals}`);
+  return decimals.length > (scaled ? 4 : digits ?? Infinity) ? "decimals" : asDecimal;
 }
 
 /* ---------- Sharing a cost ---------- */
@@ -203,7 +258,10 @@ export function billDates(data: RecordData, from: string, to: string) {
 
 /* ---------- Telling a repeat from a new purchase ---------- */
 
-export type Incoming = { date: string; amount: number; merchant: string; currency?: string | null };
+/** What was paid for a shared cost, also where an old entry only says what is owed. Null for one that isn't shared. */
+export const wholeOf = (data: RecordData) => typeof data.paid === "number" ? data.paid : Number(data.owed ?? 0) > 0 ? amountOf(data) + Number(data.owed) : null;
+
+export type Incoming = { date: string; amount: number; merchant: string; currency?: string | null; kind?: EntryKind };
 export type Repeat = { id: string; date: string; merchant: string; sure: boolean };
 
 const sameShop = (a: string, b: string) => a.length > 1 && b.length > 1 && (a === b || (Math.min(a.length, b.length) >= 3 && (a.includes(b) || b.includes(a))));
@@ -215,36 +273,67 @@ const sameShop = (a: string, b: string) => a.length > 1 && b.length > 1 && (a ==
  */
 export function findRepeats(incoming: readonly Incoming[], existing: readonly EntryRow[], home: string | null): (Repeat | null)[] {
   const unit = (currency: string) => currency || (home ?? "");
-  const byAmount = new Map<string, { row: EntryRow; date: string; shop: string; used: boolean }[]>();
+  type Entry = { row: EntryRow; date: string; shop: string; /** The incoming row it explains. */ by: number | null };
+  const byCost = new Map<string, Entry[]>();
   for (const row of existing) {
     const { data } = row;
-    const entry = { row, date: String(data.date), shop: matchText(data.merchant), used: false };
+    const entry: Entry = { row, date: String(data.date), shop: matchText(data.merchant), by: null };
     // A shared cost is on the statement as what was paid. A converted one as what it was before.
     const seen = new Set<string>();
     const add = (amount: unknown, currency: string) => {
-      const key = `${amount} ${unit(currency)}`;
+      const key = `${amount} ${unit(currency)} ${entry.date}`;
       if (typeof amount !== "number" || seen.has(key)) return;
       seen.add(key);
-      byAmount.set(key, [...(byAmount.get(key) ?? []), entry]);
+      const same = byCost.get(key);
+      if (same) same.push(entry); else byCost.set(key, [entry]);
     };
-    add(typeof data.paid === "number" ? data.paid : data.amount, transactionCurrency(data));
+    add(wholeOf(data) ?? data.amount, transactionCurrency(data));
     if (filled(data.original_currency)) add(typeof data.original_paid === "number" ? data.original_paid : data.original_amount, data.original_currency);
   }
   const found: (Repeat | null)[] = incoming.map(() => null);
-  const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
-  // Sure matches first, so a maybe can't take the entry a later row clearly repeats.
-  for (const sure of [true, false]) {
-    incoming.forEach((row, index) => {
-      if (found[index]) return;
-      const shop = matchText(row.merchant);
-      const match = (byAmount.get(`${row.amount} ${unit(row.currency ?? "")}`) ?? [])
-        .filter(e => !e.used && (sure ? sameShop(e.shop, shop) && days(e.date, row.date) <= 3 : e.date === row.date))
-        .sort((a, b) => days(a.date, row.date) - days(b.date, row.date))[0];
-      if (!match) return;
-      match.used = true;
-      found[index] = { id: match.row.id, date: match.date, merchant: String(match.row.data.merchant), sure };
-    });
-  }
+  // Money that was earned never repeats a purchase, whatever the amount.
+  const opposite = (row: Incoming, { row: { data } }: Entry) => row.kind !== undefined && row.kind !== kindOf(data) && row.kind !== "transfer" && kindOf(data) !== "transfer";
+  /** The entries each row may repeat, nearest day first. */
+  const near = incoming.map(row => {
+    const shop = matchText(row.merchant);
+    return [0, 1, -1, 2, -2, 3, -3].flatMap(by => (byCost.get(`${row.amount} ${unit(row.currency ?? "")} ${addDays(row.date, by)}`) ?? [])
+      .filter(entry => !opposite(row, entry)).map(entry => ({ entry, apart: Math.abs(by), same: sameShop(entry.shop, shop) })));
+  });
+  const explain = (index: number, entry: Entry, sure: boolean) => {
+    entry.by = index;
+    found[index] = { id: entry.row.id, date: entry.date, merchant: String(entry.row.data.merchant), sure };
+  };
+  const pass = (apart: number, sure: boolean) => near.forEach((likely, index) => {
+    const match = found[index] ? undefined : likely.find(e => e.entry.by === null && e.apart <= apart && (!sure || e.same));
+    if (match) explain(index, match.entry, sure);
+  });
+  // The same day goes first, so no row takes the entry another one repeats more closely.
+  for (const apart of [0, 1, 2, 3]) pass(apart, true);
+  // A bank posts a daily coffee a day late, which leaves the last one over. The others move along if that gives every row an entry.
+  const spent = new Set<Entry>();
+  near.forEach((_, start) => {
+    if (found[start]) return;
+    // Which row wants each entry, followed until one is free. Entries that led nowhere never will.
+    const wanted = new Map<Entry, number>(), rows = [start];
+    let free: Entry | undefined;
+    while (rows.length && !free) {
+      const index = rows.pop()!;
+      for (const { entry, same } of near[index]) {
+        if (!same || wanted.has(entry) || spent.has(entry)) continue;
+        wanted.set(entry, index);
+        if (entry.by === null) { free = entry; break; }
+        rows.push(entry.by);
+      }
+    }
+    if (!free) { for (const entry of wanted.keys()) spent.add(entry); return; }
+    for (let entry: Entry | undefined = free; entry;) {
+      const index: number = wanted.get(entry)!, left: Entry | undefined = index === start ? undefined : near[index].find(e => e.entry.by === index)?.entry;
+      explain(index, entry, true);
+      entry = left;
+    }
+  });
+  // A maybe goes last.
+  pass(0, false);
   return found;
 }
 
@@ -256,11 +345,15 @@ export function matchesSearch(data: RecordData, query: string, labels: readonly 
   if (!words.length) return true;
   const text = matchText([data.merchant, data.item, data.tag, data.card, data.note, ...labels].filter(filled).join(" "));
   const amounts = [data.amount, data.paid, data.original_amount].filter(v => typeof v === "number").map(v => Math.abs(v as number));
+  // An amount can be copied from the page with its sign, or with its code after a space.
+  const priced = words.some(word => /\d/.test(word));
   return words.every(word => {
     const plain = matchText(word);
     if (plain && text.includes(plain)) return true;
-    const number = /^[\d.,]+$/.test(word) ? readNumber(word.replace(/^[.,]+|[.,]+$/g, "") || "x", 2, false) : NaN;
-    return typeof number === "number" && amounts.includes(number);
+    if (priced && !/\d/.test(word) && isUnit(word)) return true;
+    const bare = word.replace(/^[-−–+]?(\p{L}{0,3}\p{Sc})?[-−–]?|(\p{Sc}|円|元|원)$/gu, "");
+    const number = /^[\d.,]*\d[\d.,]*$/.test(bare) ? readNumber(bare.replace(/^[.,]+|[.,]+$/g, ""), 2, false) : "number";
+    return typeof number !== "string" && [number].flat().some(value => amounts.includes(value));
   });
 }
 

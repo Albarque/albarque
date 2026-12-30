@@ -2,10 +2,11 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Trash2, Undo2 } from "lucide-react";
 import { filled, type EntryRow } from "@/lib/extensions/expense-book";
+import { transactionCurrency } from "@/lib/extensions/ledger";
 import { announceExtensionsChanged, extensionsApi } from "../extensions-client";
 import { book, type Ctx } from "./client";
 import { changeDraft, changedFields, draftData, draftOf, draftUnit, type DraftProblem } from "./draft";
-import { MainFields, MoreFields, problemText, type Choices } from "./EntryFields";
+import { MainFields, MoreFields, NumberProblem, type Choices } from "./EntryFields";
 import { fullDay, money } from "./format";
 import styles from "./expenses.module.css";
 
@@ -21,7 +22,8 @@ export function EntryEditor({ row, ctx, choices, shops, onClose, onDelete }: {
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState(false);
-  const original = filled(row.data.original_currency) && typeof row.data.original_amount === "number"
+  // An entry that was in the home currency before it became that has nothing to undo.
+  const original = filled(row.data.original_currency) && row.data.original_currency !== (transactionCurrency(row.data) || choices.home) && typeof row.data.original_amount === "number"
     ? money(row.data.original_amount, row.data.original_currency, locale) : null;
 
   const attempt = async (action: () => Promise<unknown>, message: string) => {
@@ -39,7 +41,7 @@ export function EntryEditor({ row, ctx, choices, shops, onClose, onDelete }: {
     }
     setProblem(null);
     const before = draftData(opened, choices.home);
-    const patch = changedFields(before.ok ? before.data : {}, next.data, row.data);
+    const patch = changedFields(before.ok ? before.data : {}, next.data, row.data, choices.home);
     if (!Object.keys(patch).length) { onClose(); return; }
     void attempt(async () => {
       await extensionsApi.updateRecord(ctx.manifest.id, "expenses", row.id, patch);
@@ -52,8 +54,12 @@ export function EntryEditor({ row, ctx, choices, shops, onClose, onDelete }: {
     <div className={styles.fields}><MainFields {...fields} shops={shops} /><MoreFields {...fields} /></div>
     {original ? <p className={styles.hint}>{copy(`Converted from ${original}.`, `由 ${original} 换算。`, `${original} から換算しました。`)}{" "}
       <button type="button" className={styles.link} disabled={busy} onClick={() => void attempt(async () => { await book.undoConvert(ctx, [row.id]); announceExtensionsChanged(); onClose(); },
-        copy("The conversion couldn't be undone. Try again.", "无法撤销换算，请重试。", "換算を取り消せませんでした。もう一度お試しください。"))}><Undo2 size={13} aria-hidden="true" />{copy("Undo conversion", "撤销换算", "換算を取り消す")}</button></p> : null}
-    {problem ? <p id={`${id}-problem`} role="alert" className={styles.problem}>{problemText(problem, draftUnit(draft, choices.home), copy)}</p> : null}
+        copy("The conversion couldn't be undone. Try again.", "无法撤销换算，请重试。", "換算を取り消せませんでした。もう一度お試しください。"))}><Undo2 size={13} aria-hidden="true" />{copy("Undo conversion", "撤销换算", "換算を取り消す")}</button>
+      {draft.amount !== opened.amount || draft.currency !== opened.currency ? copy(" Saving another amount drops this original.", " 保存其他金额后，不再保留这个原始金额。", " 別の金額を保存すると、この元の金額は残りません。") : null}</p> : null}
+    {problem ? <NumberProblem id={`${id}-problem`} problem={problem} unit={draftUnit(draft, choices.home)} copy={copy} locale={locale} choose={text => {
+      setDraft(current => changeDraft(current, { [problem.field]: text }, choices.home)); setProblem(null);
+      form.current?.querySelector<HTMLElement>(`[id="${id}-${problem.field}"]`)?.focus();
+    }} /> : null}
     {failed ? <p role="alert" className={styles.problem}>{failed}</p> : null}
     <div className={styles.actions}>
       <button type="submit" className="om-button om-button-primary" disabled={busy}>{copy("Save", "保存", "保存")}</button>

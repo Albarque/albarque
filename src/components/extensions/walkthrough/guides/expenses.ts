@@ -31,9 +31,9 @@ export const expensesGuide: WalkthroughGuide | null = {
       id: "coming", view: "month", anchor: '[data-tour="expense-coming"]',
       title: { en: "Know what's still to pay", "zh-CN": "了解还要付什么", ja: "これからの支払いを知る" },
       body: {
-        en: "Add rent or a subscription under Recurring bills, and it appears here in the month it's due. Choose Paid when it goes out, or Skip when you don't have to pay this time.",
-        "zh-CN": "在「固定账单」中添加房租或订阅后，到期的那个月会显示在这里。付款后选择「已付」，这次不用付就选择「跳过」。",
-        ja: "家賃やサブスクを「定期支払い」に追加すると、期日の月にここに表示されます。支払ったら「支払い済み」、今回払わないときは「見送る」を選びます。",
+        en: "Add rent or a subscription under Recurring bills, and it appears here in the month it's due. In the week before, you can choose Paid once it goes out, or Skip if you don't have to pay this time. To record one earlier, open the bill in Recurring bills, which shows the due date it counts for.",
+        "zh-CN": "在「固定账单」中添加房租或订阅后，到期的那个月会显示在这里。到期前一周起，付款后可以选择「已付」，这次不用付就选择「跳过」。想更早记录，请在「固定账单」中打开该账单，那里会显示计入哪一期。",
+        ja: "家賃やサブスクを「定期支払い」に追加すると、期日の月にここに表示されます。期日の1週間前から、支払ったら「支払い済み」、今回払わないときは「見送る」を選べます。それより早く記録するときは、「定期支払い」でその支払いを開くと、どの期日の分になるかを確認できます。",
       },
     },
     {

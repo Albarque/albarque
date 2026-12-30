@@ -22,8 +22,8 @@ function encode(text: string, encoding: Encoding) {
 }
 function read(text: string, order?: "dmy" | "mdy") {
   const table = parseTable(text), columns = detectColumns(table)!;
-  const reading = detectReading(table, columns, today);
-  return { columns, reading, ...readStatement(table, columns, order ? { ...reading, order } : reading) };
+  const { reading } = detectReading(table, columns, today, order ? { order } : {});
+  return { columns, reading, ...readStatement(table, columns, reading) };
 }
 
 describe("which encoding", () => {
@@ -99,8 +99,11 @@ describe("one cell", () => {
     expect(detectDateOrder(["12/01/2026", "12/13/2026"], today)).toEqual({ order: "mdy", sure: true });
     expect(detectDateOrder(["26/11/28", "26/12/01"], today)).toEqual({ order: "ymd", sure: true });
     expect(detectDateOrder(["05/06/2026"], today).sure).toBe(false);
-    // Read as day and month these cover one week. The other way round they spread over the year.
-    expect(detectDateOrder(["01/12/2026", "02/12/2026", "03/12/2026", "08/12/2026"], today)).toMatchObject({ order: "dmy", sure: true });
+    // Read as day and month these cover a month. The other way round they spread over the year.
+    expect(detectDateOrder(["08/11/2026", "02/12/2026", "05/12/2026"], today)).toMatchObject({ order: "dmy", sure: true });
+    // Rent on the 1st of every month and five days of January are written the same way.
+    expect(detectDateOrder(["01/08/2026", "01/09/2026", "01/10/2026", "01/11/2026", "01/12/2026"], today).sure).toBe(false);
+    expect(detectDateOrder(["01/12/2026", "02/12/2026", "03/12/2026", "08/12/2026"], today)).toMatchObject({ order: "dmy", sure: false });
   });
 });
 
@@ -115,8 +118,8 @@ describe("whole statements", () => {
     expect(rows.map(r => [r.date, r.merchant, r.amount, r.kind])).toEqual([
       ["2026-12-01", "Hausverwaltung", 1450, "spend"], ["2026-12-03", "Bäckerei Müller", 3.5, "spend"], ["2026-12-15", "Arbeitgeber GmbH", 2900, "income"], ["2026-12-16", "Schuhladen", 59.9, "income"],
     ]);
-    // The total has no date, so it isn't a payment. It is still named, as a real line without a date would be.
-    expect(skipped).toEqual([{ line: 8, reason: "date", text: "Summe · 1.506,40" }]);
+    // The total has no date, so it isn't a payment. It is still named, by its place in the file with the empty line counted.
+    expect(skipped).toEqual([{ line: 9, reason: "date", text: "Summe · 1.506,40" }]);
   });
   it("reads a credit card, where a purchase is plus, a return is minus and the payment is a transfer", () => {
     const { rows, reading } = read("Transaction Date,Post Date,Description,Amount\n12/01/2026,12/02/2026,Blue Bottle,4.50\n12/14/2026,12/15/2026,Shoe Store,-60.00\n12/20/2026,12/20/2026,PAYMENT THANK YOU,-500.00\n12/21/2026,12/22/2026,Market,32.10\n12/22/2026,12/22/2026,Kiosk,3.00");

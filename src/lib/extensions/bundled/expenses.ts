@@ -114,6 +114,7 @@ export const expensesExtension: ExtensionManifest = {
         { name: "owed", type: "number", min: 0, max: MAX_AMOUNT, label: { en: "Owed to you", "zh-CN": "别人欠你", ja: "立て替え分" }, description: "Only for a shared cost: what the others still owe the user." },
         { name: "settled", type: "boolean", label: { en: "Paid back", "zh-CN": "已还", ja: "精算済み" }, description: "Only for a shared cost: true once the others have paid the user back." },
         { name: "bill_id", type: "string", maxLength: 50, label: { en: "Linked bill", "zh-CN": "关联账单", ja: "関連する定期支払い" } },
+        { name: "bill_due", type: "date", label: { en: "Paid for", "zh-CN": "对应到期日", ja: "対象の期日" }, description: "Only with bill_id: the scheduled date this payment settled." },
         { name: "source", type: "enum", options: ["email", "statement", "order", "import", "receipt", "chat", "manual"], label: { en: "From", "zh-CN": "来源", ja: "記録元" },
           optionLabels: {
             email: { en: "Email", "zh-CN": "邮件", ja: "メール" }, statement: { en: "Statement", "zh-CN": "账单", ja: "明細" }, order: { en: "Order email", "zh-CN": "订单邮件", ja: "注文メール" },
@@ -171,7 +172,7 @@ export const expensesExtension: ExtensionManifest = {
     into: "expenses",
     fields: ["date", "amount", "merchant", "item", "category", "tag", "kind", "income_source", "currency", "card", "note", "source"],
     instructions: "Manual entry only.",
-    dedupe: { amount: "amount", text: "merchant", days: 3, kind: "source", merge: ["item", "tag", "card", "note", "bill_id"], detail: { field: "item", take: ["category", "tag"] } },
+    dedupe: { amount: "amount", text: "merchant", days: 3, kind: "source", merge: ["item", "tag", "card", "note", "bill_id", "bill_due"], detail: { field: "item", take: ["category", "tag"] } },
   },
   learn: { collection: "expenses", key: "merchant", field: "category", rules: "category_rules", also: ["kind", "tag", "income_source"] },
   split: { collection: "expenses", amount: "amount", paid: "paid", owed: "owed", settled: "settled" },

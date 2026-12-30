@@ -1,7 +1,7 @@
-import { nearestBillDate } from "./bills";
+import { keptBillDate, nearestBillDate, paidBillDate, settledDate } from "./bills";
 import { describe, expect, it } from "vitest";
 import {
-  billDates, breakdown, findRepeats, forecastMonth, matchesSearch, parseAmount, restOfMonths, roundMoney, shopsOf, splitEvenly, sumMoney, summarise,
+  billDates, breakdown, findRepeats, forecastMonth, matchesSearch, parseAmount, parseRate, rateText, restOfMonths, roundMoney, shopsOf, splitEvenly, sumMoney, summarise,
   type EntryRow,
 } from "./expense-book";
 import type { RecordData } from "./records";
@@ -73,14 +73,49 @@ describe("typing an amount", () => {
     ["12.50", 2, 12.5], ["12,50", 2, 12.5], ["1,250", 2, 1250], ["1,250.75", 2, 1250.75], ["1.250,75", 2, 1250.75], ["1,234,567", 0, 1234567],
     ["１２００円", 0, 1200], ["¥1,200", 0, 1200], ["$ 9.99", 2, 9.99], ["EUR 9,90", 2, 9.9], ["9.90 EUR", 2, 9.9], ["-5", 2, -5], ["−5.5", 2, -5.5],
     ["1.250", 0, 1250], ["3万", 0, 30000], ["1.5万", 0, 15000], ["0.5", 2, 0.5], [".5", 2, 0.5], ["1'200.50", 2, 1200.5], ["3000000", 0, 3000000], ["1.234", 3, 1.234],
+    ["1,250万", 0, 12500000], ["1,500만원", 0, 15000000], ["1.25万", 0, 12500], ["1 250,50 €", 2, 1250.5], ["1 380 000", 0, 1380000], ["-€12", 2, -12], ["€ -12", 2, -12], ["12 €", 2, 12], ["3 万", 0, 30000],
   ])("reads %s with %i decimals as %d", (text, digits, value) => {
     expect(parseAmount(text, digits)).toEqual({ ok: true, value });
   });
   it.each([
     ["", 2, "empty"], ["  ", 2, "empty"], ["abc", 2, "number"], ["12 34 x", 2, "number"], ["1,2,3", 2, "number"], ["12.345", 2, "decimals"], ["1.005", 2, "decimals"],
-    ["1.250", 2, "decimals"], ["12.5", 0, "decimals"], ["200000000000", 0, "large"], ["1,234", 3, "decimals"],
+    ["1250.123", 2, "decimals"], ["12.5", 0, "decimals"], ["200000000000", 0, "large"], ["12.3456", 3, "decimals"],
+    ["12€50", 2, "number"], ["5€90", 2, "number"], ["12元5", 2, "number"], ["12 50", 2, "number"], ["12'50", 2, "number"],
   ])("refuses %j with %i decimals: %s", (text, digits, problem) => {
     expect(parseAmount(text, digits)).toEqual({ ok: false, problem });
+  });
+});
+
+describe("a currency typed with an amount", () => {
+  it.each([
+    ["€40", 2, "EUR", 40], ["40 eur", 2, "EUR", 40], ["$12.50", 2, "CAD", 12.5], ["CA$12.50", 2, "CAD", 12.5], ["US$12", 2, "USD", 12], ["¥1,200", 0, "JPY", 1200], ["CN¥20", 2, "CNY", 20],
+    ["元20", 2, "CNY", 20], ["12000원", 0, "KRW", 12000], ["NT$300", 2, "TWD", 300], ["Rs.500", 2, "INR", 500], ["1,50,000", 2, "INR", 150000], ["12,34,567.50", 2, "INR", 1234567.5], ["£5", 2, null, 5],
+  ] as const)("reads %s with %i decimals in %s", (text, digits, unit, value) => expect(parseAmount(text, digits, unit)).toEqual({ ok: true, value }));
+  it.each([["€40", 2, "USD"], ["40 EUR", 2, "USD"], ["$12", 0, "JPY"], ["12000원", 2, "USD"], ["CA$12", 2, "USD"], ["US$12", 2, "CAD"], ["£5", 2, "EUR"]] as const)("asks about %s with %i decimals in %s", (text, digits, unit) =>
+    expect(parseAmount(text, digits, unit)).toEqual({ ok: false, problem: "unit" }));
+  it("doesn't take a word for a currency", () => expect(parseAmount("12 oz", 2, "USD")).toEqual({ ok: false, problem: "number" }));
+});
+
+describe("a number that can be read two ways", () => {
+  it.each([["1.250", 2, 1250, 1.25], ["-1.250", 2, -1250, -1.25], ["€ 12.500", 2, 12500, 12.5], ["1,234", 3, 1234, 1.234], ["1.250万", 0, 12500000, 12500]] as const)("asks about the amount %s with %i decimals", (text, digits, ...readings) => {
+    expect(parseAmount(text, digits)).toEqual({ ok: false, problem: "unclear", readings });
+  });
+  it.each([["1,380", 1380, 1.38], ["1.380", 1380, 1.38], ["16,250", 16250, 16.25], ["26,300", 26300, 26.3], ["151.234", 151234, 151.234], ["１，３８０", 1380, 1.38]])("asks about the rate %s", (text, ...readings) => {
+    expect(parseRate(text)).toEqual({ ok: false, problem: "unclear", readings });
+  });
+  it.each([
+    ["1380", 1380], ["1.38", 1.38], ["1,38", 1.38], ["1,3805", 1.3805], ["0,725", 0.725], ["0.0067", 0.0067], ["0,0067", 0.0067], ["1,380.5", 1380.5], ["1.380,5", 1380.5], ["1,380,000", 1380000],
+    ["1 380", 1380], ["1'380", 1380], ["1380 KRW", 1380], ["149.3", 149.3],
+  ])("reads the rate %s as %d", (text, value) => expect(parseRate(text)).toEqual({ ok: true, value }));
+  it.each([["", "empty"], ["0", "number"], ["-1.2", "number"], ["-1,380", "number"], ["1,38.5", "number"], ["about 3", "number"], ["20000000", "large"]])("refuses the rate %j: %s", (text, problem) => {
+    expect(parseRate(text)).toEqual({ ok: false, problem });
+  });
+  it("reads back either answer as the number that was meant", () => {
+    for (const text of ["1,380", "16.250", "151.234"]) {
+      const asked = parseRate(text);
+      if (asked.ok || asked.problem !== "unclear") throw new Error(text);
+      for (const value of asked.readings) expect(parseRate(rateText(value))).toEqual({ ok: true, value });
+    }
   });
 });
 
@@ -147,18 +182,51 @@ describe("telling a repeat from a new purchase", () => {
     const found = findRepeats([{ date: "2026-12-10", amount: 9, merchant: "Kiosk" }, { date: "2026-12-10", amount: 9, merchant: "Cinema" }], existing, "USD");
     expect(found.map(Boolean)).toEqual([false, true]);
   });
+  it("matches equal purchases on the day each was made, whichever way the statement is sorted", () => {
+    const existing = [row("2026-12-01", 4.5, "Cafe"), row("2026-12-03", 4.5, "Cafe")];
+    const lines = ["2026-12-04", "2026-12-03", "2026-12-02", "2026-12-01"].map(date => ({ date, amount: 4.5, merchant: "CAFE 12" }));
+    expect(findRepeats(lines, existing, "USD").map(r => r?.date)).toEqual([undefined, "2026-12-03", undefined, "2026-12-01"]);
+    expect(findRepeats([...lines].reverse(), existing, "USD").map(r => r?.date)).toEqual(["2026-12-01", undefined, "2026-12-03", undefined]);
+  });
+  it("finds a daily purchase the bank posts a day or two later, whichever way the statement is sorted", () => {
+    const coffees = (...days: number[]) => days.map(d => row(`2026-12-${String(d).padStart(2, "0")}`, 4.5, "Cafe"));
+    const posted = (...days: number[]) => days.map(d => ({ date: `2026-12-${String(d).padStart(2, "0")}`, amount: 4.5, merchant: "CAFE 12" }));
+    for (const [made, booked] of [[[7, 8, 9, 10, 11], [12, 11, 10, 9, 8]], [[7, 8, 9, 10, 11], [13, 12, 11, 10, 9]], [[1, 3], [3, 6]]]) for (const lines of [posted(...booked), posted(...booked).reverse()]) {
+      const found = findRepeats(lines, coffees(...made), "USD");
+      expect(found.every(r => r?.sure)).toBe(true);
+      expect(new Set(found.map(r => r?.id)).size).toBe(made.length);
+    }
+    // One more on the statement than there are entries is still one new purchase.
+    expect(findRepeats(posted(8, 9, 10, 11, 12), coffees(7, 8, 9, 10), "USD").filter(r => !r)).toHaveLength(1);
+  });
   it("compares a shared cost by what was paid, and a converted one by what it was before", () => {
     const shared = row("2026-12-10", 20, "Trattoria", { paid: 60, owed: 40 });
     const converted = row("2026-12-11", 110, "Hotel", { currency: "USD", original_amount: 100, original_currency: "EUR" });
     expect(findRepeats([{ date: "2026-12-10", amount: 60, merchant: "Trattoria" }, { date: "2026-12-11", amount: 100, merchant: "Hotel", currency: "EUR" },
       { date: "2026-12-11", amount: 100, merchant: "Hotel" }], [shared, converted], "USD").map(r => r?.id)).toEqual([shared.id, converted.id, undefined]);
+    const old = row("2026-12-10", 30, "Trattoria", { owed: 60 });
+    expect(findRepeats([{ date: "2026-12-10", amount: 90, merchant: "Trattoria" }, { date: "2026-12-10", amount: 30, merchant: "Trattoria" }], [old], "USD").map(r => r?.id)).toEqual([old.id, undefined]);
+  });
+
+  it("never takes money that came in for a purchase", () => {
+    const spent = row("2026-12-10", 50, "Ana"), moved = row("2026-12-12", 80, "Savings", { kind: "transfer" });
+    expect(findRepeats([{ date: "2026-12-10", amount: 50, merchant: "Ana", kind: "income" }, { date: "2026-12-12", amount: 80, merchant: "Savings", kind: "spend" }], [spent, moved], "USD").map(r => r?.id)).toEqual([undefined, moved.id]);
+  });
+
+  it("compares a long file of equal amounts in good time", () => {
+    const day = (i: number) => `2026-${String(1 + Math.floor(i / 28) % 12).padStart(2, "0")}-${String(1 + i % 28).padStart(2, "0")}`;
+    const rows = Array.from({ length: 6000 }, (_, i) => row(day(i % 300), 2.5, "Metro"));
+    const lines = Array.from({ length: 6300 }, (_, i) => ({ date: day(i % 300), amount: 2.5, merchant: "Metro" }));
+    const start = performance.now();
+    expect(findRepeats(lines, rows, "USD").filter(Boolean)).toHaveLength(6000);
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 });
 
 describe("finding an entry", () => {
   const data = { merchant: "Café Müller", item: "Birthday dinner", tag: "cake", amount: -1250.5, card: "Visa ··4821" };
-  it.each(["cafe", "MÜLLER birthday", "4821", "1250.50", "1,250.5", "cake visa", ""])("finds it with %j", query => expect(matchesSearch(data, query)).toBe(true));
-  it.each(["tea", "cafe tea", "125"])("doesn't find it with %j", query => expect(matchesSearch(data, query)).toBe(false));
+  it.each(["cafe", "MÜLLER birthday", "4821", "1250.50", "1,250.5", "cake visa", "", "$1,250.50", "−1250.50", "-€1,250.50", "1250.50 EUR"])("finds it with %j", query => expect(matchesSearch(data, query)).toBe(true));
+  it.each(["tea", "cafe tea", "125", "$125", "EUR"])("doesn't find it with %j", query => expect(matchesSearch(data, query)).toBe(false));
   it("also searches the category's name", () => expect(matchesSearch({ merchant: "X", amount: 1 }, "外食", ["外食"])).toBe(true));
 });
 
@@ -171,5 +239,33 @@ describe("the date a payment counts for", () => {
   it.each([
     ["monthly", "2026-01-31", "2026-12-14", "2026-11-30"], ["monthly", "2026-01-05", "2026-12-14", "2026-12-05"], ["monthly", "2026-01-05", "2026-12-30", "2027-01-05"],
     ["weekly", "2026-12-02", "2026-12-05", "2026-12-02"], ["weekly", "2026-12-02", "2026-12-07", "2026-12-09"], ["yearly", "2026-03-01", "2026-02-20", "2026-03-01"],
+    // Before the first scheduled payment there is still a nearest one, or it was for an earlier time.
+    ["monthly", "2027-01-05", "2026-12-05", null], ["monthly", "2027-01-05", "2026-12-22", "2027-01-05"], ["monthly", "2027-03-31", "2027-03-02", null], ["weekly", "2026-12-16", "2026-12-12", null],
+    ["weekly", "2026-12-16", "2026-12-13", "2026-12-16"], ["quarterly", "2027-01-10", "2026-12-20", "2027-01-10"], ["yearly", "2027-01-10", "2026-05-01", null],
   ])("%s from %s, paid %s", (cycle, anchor, day, due) => { expect(nearestBillDate({ cycle, anchor }, day)).toBe(due); });
+  it("takes a payment made since a bill was added for its first date", () => {
+    const rent = { cycle: "monthly", anchor: "2026-12-28" };
+    expect(paidBillDate(rent, "2026-12-01", "2026-11-30")).toBe("2026-12-28");
+    expect(paidBillDate(rent, "2026-12-01")).toBeNull();
+    expect(paidBillDate(rent, "2026-12-05", "2026-12-29")).toBeNull();
+    expect(paidBillDate(rent, "2026-11-28", "2026-11-01")).toBeNull();
+    expect(paidBillDate(rent, "2026-12-30", "2026-11-30")).toBe("2026-12-28");
+    // Further away than any payment that is read for the month.
+    expect(paidBillDate({ cycle: "yearly", anchor: "2026-12-28" }, "2026-03-01", "2026-02-01")).toBeNull();
+  });
+  it("takes a late payment for the date that is still open, and an early one for the next", () => {
+    const rent = { cycle: "monthly", anchor: "2026-01-05" }, dates = (open: string[], paid: string[] = []) => ({ open, paid, earlier: [] });
+    expect(settledDate(rent, "2026-12-24", dates(["2026-12-05"]))).toBe("2026-12-05");
+    expect(settledDate(rent, "2026-12-24", dates([], ["2026-12-05"]))).toBe("2027-01-05");
+    expect(settledDate(rent, "2027-01-03", dates(["2026-12-05"]))).toBe("2027-01-05");
+    // Already paid, so what is still open is the only one left for it.
+    expect(settledDate(rent, "2027-01-03", dates(["2026-12-05"], ["2027-01-05"]))).toBe("2026-12-05");
+    // An old entry belongs to its own month, whatever is overdue now.
+    expect(settledDate(rent, "2026-11-05", dates(["2026-12-05"]))).toBe("2026-11-05");
+  });
+  it("keeps a date written down with a payment while the schedule moves by a few days", () => {
+    expect(keptBillDate({ cycle: "monthly", anchor: "2026-12-10" }, "2026-12-05")).toBe("2026-12-10");
+    expect(keptBillDate({ cycle: "monthly", anchor: "2026-12-20" }, "2026-12-05")).toBeNull();
+    expect(keptBillDate({ cycle: "weekly", anchor: "2026-12-04" }, "2026-12-11")).toBe("2026-12-11");
+  });
 });

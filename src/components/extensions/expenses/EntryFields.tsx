@@ -1,6 +1,6 @@
 "use client";
 import { useId, type ReactNode, type Ref } from "react";
-import { categoryOf, parseAmount, type Option } from "@/lib/extensions/expense-book";
+import { categoryOf, parseAmount, type Option, type Readings } from "@/lib/extensions/expense-book";
 import type { Copy } from "../copy";
 import { CurrencyInput } from "../MoneyBlocks";
 import { draftUnit, type Draft, type DraftField, type DraftProblem } from "./draft";
@@ -26,11 +26,23 @@ export function problemText({ field, problem }: DraftProblem, unit: { currency: 
     case "zero": return copy("The amount can't be zero.", "金额不能为零。", "金額を0にはできません。");
     case "large": return copy("That amount is too large to record.", "金额过大，无法记录。", "金額が大きすぎて記録できません。");
     case "over": return copy("Your share can't be more than what was paid.", "你的份额不能超过实付金额。", "自分の負担分は支払額を超えられません。");
+    case "unclear": return copy("This number can be read two ways. Which did you mean?", "这个数字有两种读法，你指的是哪一个？", "この数字は2通りに読めます。どちらですか？");
+    case "unit": return copy(`This names another currency. Write it in ${unit.currency}, or change the entry's currency.`, `这里写了其他货币。请改用 ${unit.currency} 金额，或更改该记录的货币。`, `別の通貨が書かれています。${unit.currency} で入力するか、記録の通貨を変えてください。`);
     case "decimals": return unit.digits
       ? copy(`${name} amounts have ${unit.digits} decimals. Write 1250 or 12.50.`, `${name} 金额最多 ${unit.digits} 位小数，例如 1250 或 12.50。`, `${name} の小数は${unit.digits}桁までです。1250 や 12.50 のように入力してください。`)
       : copy(`${name} amounts have no decimals.`, `${name} 金额没有小数。`, `${name} には小数がありません。`);
     default: return copy("Write the amount as a number, such as 12.50.", "请输入数字金额，例如 12.50。", "金額は 12.50 のような数字で入力してください。");
   }
+}
+
+/** What is wrong with a number, and for one that can be read two ways a button for each. Choosing one writes it without a mark for thousands. */
+export function NumberProblem({ id, problem, unit, choose, copy, locale, show = value => money(value, unit.currency, locale) }: {
+  id?: string; problem: DraftProblem; unit: { currency: string | null; digits: number }; choose: (text: string) => void; copy: Copy; locale: string; show?: (value: number) => string;
+}) {
+  return <p id={id} role="alert" className={styles.problem}>{problemText(problem, unit, copy)}{problem.problem === "unclear" ? <Reading readings={problem.readings} show={show} choose={value => choose(String(value))} /> : null}</p>;
+}
+export function Reading({ readings, show, choose }: { readings: Readings; show: (value: number) => string; choose: (value: number) => void }) {
+  return <span className={styles.readings}>{readings.map(value => <button key={value} type="button" className="om-button om-button-secondary" onClick={() => choose(value)}>{show(value)}</button>)}</span>;
 }
 
 /** Type, amount, where, category and date. `suggested` is the category used unless another is chosen. */
@@ -88,7 +100,7 @@ export function MainFields({ id, draft, set, choices, problem, copy, suggested =
 export function MoreFields({ id, draft, set, choices, problem, copy, locale }: Props) {
   const unit = draftUnit(draft, choices.home);
   const spends = draft.kind === "spend" || draft.kind === "refund";
-  const total = parseAmount(draft.amount, unit.digits), own = parseAmount(draft.share, unit.digits);
+  const total = parseAmount(draft.amount, unit.digits, unit.currency), own = parseAmount(draft.share, unit.digits, unit.currency);
   const hint = useId();
   return <>
     <Field id={`${id}-item`} wide label={copy("What for", "内容", "内容")}><input id={`${id}-item`} maxLength={120} autoComplete="off" value={draft.item} onChange={e => set({ item: e.target.value })} /></Field>

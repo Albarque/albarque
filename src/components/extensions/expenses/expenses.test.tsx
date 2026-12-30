@@ -1,5 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { NextIntlClientProvider } from "next-intl";
+import messages from "../../../../messages/en.json";
+import { ToastProvider } from "@/components/primitives/Toast";
 import { expensesExtension } from "@/lib/extensions/bundled/expenses";
 import type { EntryRow } from "@/lib/extensions/expense-book";
 import type { ImportData } from "@/lib/server/extensions/expense-book";
@@ -35,6 +38,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const quick = () => render(<QuickAdd ctx={ctx} choices={choices} shops={[{ name: "Corner Cafe", category: "dining" }] as never} today="2026-12-16" month="2026-12-01" />);
+const withToasts = (month = "2026-12-01") => render(<NextIntlClientProvider locale="en" messages={messages}><ToastProvider><QuickAdd ctx={ctx} choices={choices} shops={[]} today="2026-12-16" month={month} /></ToastProvider></NextIntlClientProvider>);
 const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const save = () => act(async () => { fireEvent.submit(screen.getByRole("form", { name: "Add an entry" })); });
 
@@ -52,6 +56,21 @@ it("moves from the amount to the shop on a space, so a purchase can be typed in 
   expect(document.activeElement).toBe(screen.getByLabelText("Where"));
 });
 
+it("keeps an amount whole that is typed with a space inside", async () => {
+  quick(); const amount = screen.getByLabelText("Amount"), where = screen.getByLabelText("Where"); amount.focus(); fill("Amount", "1");
+  fireEvent.keyDown(amount, { key: " " });
+  fill("Where", "250,50"); fill("Where", "250,50 ");
+  expect([amount, where].map(field => (field as HTMLInputElement).value)).toEqual(["1 250,50", ""]);
+  fill("Where", "Lunch"); await save();
+  expect(sent[0].data).toMatchObject({ amount: 1250.5, merchant: "Lunch" });
+});
+
+it("asks before saving an amount that names another currency", async () => {
+  quick(); fill("Amount", "€40"); fill("Where", "Museum"); await save();
+  expect(sent).toHaveLength(0);
+  expect(screen.getByRole("alert").textContent).toContain("This names another currency. Write it in USD");
+});
+
 it("sends the same purchase under the same id after a lost reply", async () => {
   answers = ["lost"]; quick(); fill("Amount", "3"); fill("Where", "Cafe"); await save();
   expect(screen.getByRole("alert").textContent).toMatch(/won't be added twice/);
@@ -62,10 +81,50 @@ it("sends the same purchase under the same id after a lost reply", async () => {
   expect(sent[2].batch).not.toBe(sent[0].batch);
 });
 
-it("never replaces a purchase whose reply was lost with a different one", async () => {
+it.each([["another shop", { Where: "Market" }], ["another shop and amount", { Amount: "20", Where: "Market" }], ["another day", { Amount: "6.50", Date: "2026-12-17" }]] as [string, Record<string, string>][])(
+  "never replaces a purchase whose reply was lost with one for %s", async (_, change) => {
+    answers = ["lost"]; quick(); fill("Amount", "3"); fill("Where", "Cafe"); await save();
+    for (const [label, value] of Object.entries(change)) fill(label, value);
+    await save();
+    expect(sent[1].batch).not.toBe(sent[0].batch);
+  });
+
+it("says what a corrected amount took the place of", async () => {
+  answers = ["lost"]; withToasts(); fill("Amount", "3"); fill("Where", "Cafe"); await save();
+  fill("Amount", "3.50"); await save();
+  expect(screen.getByText("Cafe, $3.50, saved in place of $3.00.")).toBeTruthy();
+  // Undoing it would take the purchase away altogether.
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+it("stops promising that a purchase is saved once when it becomes another one", async () => {
   answers = ["lost"]; quick(); fill("Amount", "3"); fill("Where", "Cafe"); await save();
-  fill("Amount", "20"); fill("Where", "Market"); await save();
-  expect(sent[1].batch).not.toBe(sent[0].batch);
+  expect(screen.getByRole("alert").textContent).toMatch(/won't be added twice/);
+  fill("Where", "Cafe Nero");
+  expect(screen.getByRole("alert").textContent).toMatch(/may have been saved\. Check the list/);
+  fill("Where", "Cafe");
+  expect(screen.getByRole("alert").textContent).toMatch(/won't be added twice/);
+});
+
+it("leaves a date alone while it is being typed", async () => {
+  quick(); const date = screen.getByLabelText("Date");
+  expect(date).toHaveProperty("value", "2026-12-16");
+  // A date field reports nothing while the date in it is unfinished, as after the 0 of 05.
+  fill("Date", ""); expect(date).toHaveProperty("value", "");
+  fill("Amount", "5"); fill("Where", "Cafe"); await save();
+  expect(sent).toEqual([]);
+  expect(date.getAttribute("aria-invalid")).toBe("true");
+  fill("Date", "2026-11-05"); await save();
+  expect(sent[0].data).toMatchObject({ date: "2026-11-05", amount: 5 });
+  // The next receipt from the same day.
+  expect(date).toHaveProperty("value", "2026-11-05");
+});
+
+it("says which day an entry went to unless that is today", async () => {
+  withToasts("2026-05-01"); fill("Amount", "4.50"); fill("Where", "Coffee"); await save();
+  expect(screen.getByText("Coffee, $4.50, saved under May 1, 2026.")).toBeTruthy();
+  cleanup(); withToasts(); fill("Amount", "4.50"); fill("Where", "Coffee"); await save();
+  expect(screen.getByText("Coffee, $4.50, saved.")).toBeTruthy();
 });
 
 it("keeps what was typed and points at the field that is wrong", async () => {

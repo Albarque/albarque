@@ -50,23 +50,57 @@ export function nextBillDate(anchor: unknown, cycle: unknown, from: string): str
     const days = (Date.parse(from) - Date.parse(anchor)) / 86_400_000;
     return addDays(anchor, Math.ceil(days / 7) * 7);
   }
-  const [y, m, d] = anchor.split("-").map(Number);
+  const [y, m] = anchor.split("-").map(Number);
   const [fy, fm] = from.split("-").map(Number);
-  const step = cycle === "monthly" ? 1 : cycle === "quarterly" ? 3 : 12;
+  const step = monthsApart(cycle);
   const months = Math.floor(((fy - y) * 12 + fm - m) / step) * step;
-  const occurrence = (offset: number) => {
-    const last = new Date(Date.UTC(y, m + offset, 0));
-    last.setUTCDate(Math.min(d, last.getUTCDate()));
-    return last.toISOString().slice(0, 10);
-  };
-  const candidate = occurrence(months);
-  return candidate >= from ? candidate : occurrence(months + step);
+  const candidate = monthsFrom(anchor, months);
+  return candidate >= from ? candidate : monthsFrom(anchor, months + step);
 }
-/** The scheduled date a payment belongs to when the user says which bill it paid: the nearest one. */
+const monthsApart = (cycle: unknown) => cycle === "monthly" ? 1 : cycle === "quarterly" ? 3 : 12;
+/** The same day some months away, or the last day of a month too short for it. */
+function monthsFrom(anchor: string, offset: number) {
+  const [y, m, d] = anchor.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m + offset, 0));
+  last.setUTCDate(Math.min(d, last.getUTCDate()));
+  return last.toISOString().slice(0, 10);
+}
+/** How far from its date a payment can be and still count for it: half a year, for a yearly bill. */
+export const BILL_REACH = 184;
+/**
+ * The scheduled date a payment counts for when the user says which bill it paid: the nearest one.
+ * Null for one made so long before the first date that it was for an earlier time. `added` is the
+ * day the bill was added, given only while it has no earlier payment: one made since then is for the first date.
+ */
+export function paidBillDate(data: RecordData, day: string, added?: string): string | null {
+  const nearest = nearestBillDate(data, day);
+  if (nearest || !added || typeof data.anchor !== "string" || day < added || day < addDays(data.anchor, -BILL_REACH)) return nearest;
+  return day > dateBefore(data.anchor, data.cycle) ? data.anchor : null;
+}
+/**
+ * The date a payment settles when the user records or links it: the nearest one, or the date before
+ * it when that is still open and the payment is more likely a late one than an early one.
+ */
+export function settledDate(data: RecordData, day: string, dates?: BillDates): string | null {
+  const nearest = paidBillDate(data, day, dates?.added);
+  if (!nearest || !dates || nearest <= day) return nearest;
+  const before = [...dates.earlier, ...dates.open, dates.asked ?? "9999"].filter(due => due <= day).sort().at(-1);
+  const days = (a: string, b: string) => Date.parse(a) - Date.parse(b);
+  return before && (dates.paid.includes(nearest) || days(day, before) <= days(nearest, day) * 3) ? before : nearest;
+}
+/** The scheduled date that one written down with a payment stands for now. A schedule moved by a few days keeps it, and any other change leaves it behind. */
+export function keptBillDate(data: RecordData, due: string): string | null {
+  const reach = data.cycle === "weekly" ? 3 : 6, date = nextBillDate(data.anchor, data.cycle, addDays(due, -reach));
+  return date && date <= addDays(due, reach) ? date : null;
+}
+const dateBefore = (due: string, cycle: unknown) => cycle === "weekly" ? addDays(due, -7) : monthsFrom(due, -monthsApart(cycle));
 export function nearestBillDate(data: RecordData, day: string): string | null {
   const next = nextBillDate(data.anchor, data.cycle, day);
-  if (!next || next === day || typeof data.anchor !== "string" || next <= data.anchor) return next;
+  if (!next || next === day || typeof data.anchor !== "string") return next;
   const days = (a: string, b: string) => Date.parse(a) - Date.parse(b);
+  if (next === data.anchor) {
+    return days(day, dateBefore(next, data.cycle)) <= days(next, day) ? null : next;
+  }
   let before = data.anchor;
   for (let back = 1; back <= 366; back++) {
     const due = nextBillDate(data.anchor, data.cycle, addDays(day, -back));
@@ -96,6 +130,20 @@ export type BillOverview = {
   today: string; currency: string; rows: BillRow[];
   preferences: { mail: boolean; online: boolean; desktop: boolean };
   charges: { id: string; title: string; amount: number; date: string; billId: string | null }[];
+  /** By bill, for those being tracked. */
+  dates: Record<string, BillDates>;
+};
+/** What became of a bill's scheduled payments. */
+export type BillDates = {
+  /** Still open this month, including any whose date has passed. Earliest first. */
+  open: string[];
+  /** Still open from last month, since the bill was added. */
+  earlier: string[];
+  /** The first open date that one of the entries may have paid, until the user says so. */
+  asked?: string;
+  paid: string[];
+  /** The day the bill was added, while no payment made since is linked to it. See `paidBillDate`. */
+  added?: string;
 };
 /** Record rules the store applies to Expense book writes, on top of field checks. */
 export function billProblems(collection: string, data: RecordData): string[] {

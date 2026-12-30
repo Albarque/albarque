@@ -1,10 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { groupKey, kindOf, summarise, type EntryKind } from "@/lib/extensions/expense-book";
 import { monthEnd, monthStart } from "@/lib/extensions/records";
 import type { MonthData } from "@/lib/server/extensions/expense-book";
-import { useScreen, type Ctx } from "./client";
+import { useReveal, useScreen, type Ctx } from "./client";
 import { Coming } from "./Coming";
 import { EntryList } from "./EntryList";
 import { Found } from "./Found";
@@ -40,9 +40,14 @@ export function MonthScreen({ initial, ctx }: { initial: MonthData; ctx: Ctx }) 
   const [kind, setKind] = useState<EntryKind | "">("");
   const { month, today, home, digits, categories, incomes, cards, tags, shops } = data;
   const current = monthStart(today);
-  const go = (to: string) => { setPart(null); setKind(""); void load(to === current ? undefined : to); };
+  const asked = useRef(month);
+  useEffect(() => { if (!loading) asked.current = month; }, [loading, month]);
+  const go = (to: string) => { asked.current = to; setPart(null); setKind(""); void load(to === current ? null : to); };
   // One month past the last entry, so bills due next month can be looked up.
   const latest = [data.last, monthStart(current, 1)].sort()[1];
+  /** Steps from the month last asked for, so pressing an arrow three times goes three months. */
+  const step = (by: number) => { const to = monthStart(asked.current, by); if (to >= data.first && to <= latest) go(to); };
+  const entries = useReveal(part ? `${part.group}:${part.key}` : undefined);
   const choices = { categories, incomes, cards, tags, home };
   const known = new Set(categories.map(o => o.key));
   const rows = data.rows.filter(({ data: entry }) => (!kind || kindOf(entry) === kind) && (!part || (kindOf(entry) === "spend" && groupKey(entry, part.group, known) === part.key)));
@@ -57,7 +62,7 @@ export function MonthScreen({ initial, ctx }: { initial: MonthData; ctx: Ctx }) 
     <div className={styles.toolbar}>
       <Stepper label={sentence(monthName(month, locale))} busy={loading} previous={month > data.first} next={month < latest}
         names={[copy("Previous month", "上个月", "前の月"), copy("Next month", "下个月", "次の月")]}
-        onPrevious={() => go(monthStart(month, -1))} onNext={() => go(monthStart(month, 1))}
+        onPrevious={() => step(-1)} onNext={() => step(1)}
         back={month === current ? undefined : { label: copy("Back to this month", "回到本月", "今月に戻る"), onClick: () => go(current) }} />
       <label className={styles.search}><Search size={15} aria-hidden="true" />
         <input type="search" value={search} placeholder={copy("Search every entry", "搜索所有记录", "すべての記録を検索")} aria-label={copy("Search every entry", "搜索所有记录", "すべての記録を検索")}
@@ -76,7 +81,7 @@ export function MonthScreen({ initial, ctx }: { initial: MonthData; ctx: Ctx }) 
           </div>
           <div className={styles.column}>
             <Coming data={data} ctx={ctx} />
-            <section className={styles.panel} data-tour="expense-entries">
+            <section ref={entries} className={styles.panel} data-tour="expense-entries">
               <header><h2>{part ? part.label : copy("Entries", "记录", "記録")}</h2>
                 {part ? <button type="button" className={styles.link} onClick={() => setPart(null)}>{copy("Show all entries", "显示全部记录", "すべての記録を表示")}</button>
                   : kinds.size > 1 ? <select aria-label={copy("Show", "显示", "表示")} value={kind} onChange={e => setKind(e.target.value as EntryKind | "")}>
@@ -85,7 +90,7 @@ export function MonthScreen({ initial, ctx }: { initial: MonthData; ctx: Ctx }) 
                     {kinds.has("income") || kind === "income" ? <option value="income">{copy("Income", "收入", "収入")}</option> : null}
                     {kinds.has("transfer") || kind === "transfer" ? <option value="transfer">{copy("Transfers", "转账", "振替")}</option> : null}
                   </select> : null}</header>
-              {rows.length ? <p className={styles.sumLine}>{[
+              {rows.length ? <p className={styles.sumLine} role="status">{[
                 copy(rows.length === 1 ? "1 entry" : `${rows.length} entries`, `${rows.length} 条记录`, `${rows.length} 件`),
                 shown.spent && kind !== "income" && kind !== "transfer" ? copy(`${money(shown.spent, home, locale)} spent`, `支出 ${money(shown.spent, home, locale)}`, `支出 ${money(shown.spent, home, locale)}`) : null,
                 shown.income ? copy(`${money(shown.income, home, locale)} income`, `收入 ${money(shown.income, home, locale)}`, `収入 ${money(shown.income, home, locale)}`) : null,

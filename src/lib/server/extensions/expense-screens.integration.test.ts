@@ -193,6 +193,32 @@ describe("statements", () => {
   });
 });
 
+describe("answers given in the review", () => {
+  it("leaves a line without a category when that was chosen, although its shop is remembered", async () => {
+    await book.records.insert("category_rules", { match: "amazon", value: "shopping" }, { key: "rule:amazon" });
+    expect((await checkStatement(book, [line(2, { merchant: "Amazon" })]))[0].category).toBe("shopping");
+    await saveStatement(book, batch("import-none1", [line(2, { merchant: "Amazon" }), line(3, { merchant: "Amazon", amount: 11, category: "shopping" })]));
+    expect((await all()).map(r => [r.amount, r.category ?? null]).sort()).toEqual([[10, null], [11, "shopping"]]);
+    // It is still remembered for the next statement.
+    expect((await checkStatement(await open(), [line(2, { merchant: "Amazon" })]))[0].category).toBe("shopping");
+  });
+
+  it("saves a refund from a shop whose payments are remembered as income", async () => {
+    await book.records.insert("category_rules", { match: "marketplace", value: "income", field: "kind" }, { key: "rule:kind:marketplace" });
+    const rows = [line(2, { merchant: "Marketplace", amount: -10 }), line(3, { merchant: "Cafe" })];
+    expect((await checkStatement(book, rows)).map(r => r.kind)).toEqual(["spend", "spend"]);
+    await saveStatement(book, batch("import-back1", rows));
+    expect((await all()).map(r => [r.merchant, r.amount, r.kind]).sort()).toEqual([["Cafe", 10, "spend"], ["Marketplace", -10, "spend"]]);
+  });
+
+  it("counts only entries changed after they were saved as edited, however long the review took", async () => {
+    await saveStatement(book, batch("import-slow1", [line(2, {}), line(3, { amount: 11 })]));
+    expect((await expenseScreen(book, "import", undefined, "en") as ImportData).imports).toMatchObject([{ count: 2, edited: 0 }]);
+    await database.pg.query("update public.extension_records set updated_at = created_at + interval '1 hour' where data->>'amount' = '11'");
+    expect((await expenseScreen(book, "import", undefined, "en") as ImportData).imports).toMatchObject([{ count: 2, edited: 1 }]);
+  });
+});
+
 describe("currencies", () => {
   it("converts at one rate, keeps a shared cost whole, and undoes it exactly", async () => {
     await settings({ currency: "JPY" });
@@ -243,8 +269,8 @@ describe("currencies", () => {
     const data = await month();
     expect(data).toMatchObject({ home: "JPY", budget: 150000, limits: { dining: 30000 }, summary: { spent: 1500 + 3000 + 1400 + 1500, unconverted: 1 } });
     const yen = (await all()).find(r => r.merchant === "Was yen")!;
-    expect(yen).toMatchObject({ amount: 1400, currency: "JPY" });
-    expect(yen.original_amount).toBeUndefined();
+    // What it had been converted to stays on record, for a move back.
+    expect(yen).toMatchObject({ amount: 1400, currency: "JPY", original_amount: 9.2, original_currency: "USD" });
     expect((await all()).find(r => r.merchant === "Named")).toMatchObject({ amount: 3000, original_amount: 20, original_currency: "USD" });
     // The landlord still charges dollars.
     expect((await book.records.list("bills"))[0].data).toMatchObject({ amount: 500, currency: "USD" });
@@ -256,13 +282,163 @@ describe("currencies", () => {
     const data = await month();
     expect(data).toMatchObject({ home: "JPY", budget: 1000, limits: { dining: 200 }, summary: { unconverted: 1 } });
     expect((await all()).map(r => [r.merchant, r.amount, r.currency ?? null])).toEqual(expect.arrayContaining([["Blank", 10, null], ["Named", 20, "JPY"], ["Was yen", 1400, "JPY"], ["Still yen", 1500, "JPY"], ["Euros", 7, "EUR"]]));
+  });
+
+  it("puts everything back when a wrong unit is changed back, also what was waiting in that unit", async () => {
+    await settings({ currency: "USD" });
+    await add({ date: "2026-12-10", amount: 1, merchant: "Dollars" }); await add({ date: "2026-12-10", amount: 100, merchant: "Euros", currency: "EUR" });
+    const note = await add({ date: "2026-12-10", amount: 50, merchant: "Old euros", note: "EUR" });
+    expect((await month()).summary).toMatchObject({ spent: 1, unconverted: 2 });
+    await changeHome(book, "EUR", { mode: "relabel" });
+    expect((await month(await open())).summary).toMatchObject({ spent: 151, unconverted: 0 });
+    await changeHome(await open(), "USD", { mode: "relabel" });
+    const back = await open();
+    expect((await month(back)).summary).toMatchObject({ spent: 1, unconverted: 2 });
+    expect(await all(back)).toEqual(expect.arrayContaining([expect.objectContaining({ merchant: "Euros", amount: 100, currency: "EUR" }), expect.objectContaining({ merchant: "Old euros", amount: 50, currency: "EUR" })]));
+    expect((await all(back)).some(r => r.original_currency)).toBe(false);
+    // An amount corrected while it counted is what gets converted and kept as the original.
+    await changeHome(back, "EUR", { mode: "relabel" });
+    const euros = await open();
+    await euros.records.update("expenses", note, { amount: 60 });
+    await changeHome(euros, "USD", { mode: "convert", rate: 2 });
+    expect((await all(await open())).find(r => r.merchant === "Old euros")).toMatchObject({ amount: 120, currency: "USD", original_amount: 60, original_currency: "EUR" });
+  });
+
+  it("keeps an entry's own currency through a wrong unit and back, also when it had been converted or was edited", async () => {
+    const id = await add({ date: "2026-12-10", amount: 100, merchant: "Hotel", currency: "EUR" });
+    await convertEntries(book, "EUR", 1.1);
+    const euros = await add({ date: "2026-12-11", amount: 40, merchant: "Museum", currency: "EUR" });
+    await changeHome(book, "EUR", { mode: "relabel" });
+    // What the editor saves when the amount is corrected while euros are the home currency.
+    await (await open()).records.update("expenses", euros, { amount: 50, paid: null, owed: null, currency: null });
+    expect((await month(await open())).summary).toMatchObject({ spent: 150, unconverted: 0 });
+    await changeHome(await open(), "USD", { mode: "relabel" });
+    const back = await open();
+    expect((await month(back)).summary).toMatchObject({ spent: 0, unconverted: 2 });
+    expect((await back.records.get("expenses", id))!.data).toMatchObject({ amount: 100, currency: "EUR" });
+    expect((await back.records.get("expenses", euros))!.data).toMatchObject({ amount: 50, currency: "EUR" });
+    // An older version left the currency empty and the original as it was.
+    await changeHome(back, "EUR", { mode: "relabel" });
+    const older = await open(), record = (await older.records.get("expenses", euros))!;
+    await older.records.rewrite([{ record, data: { ...record.data, amount: 60, currency: null } }]);
+    await changeHome(await open(), "USD", { mode: "relabel" });
+    expect((await (await open()).records.get("expenses", euros))!.data).toMatchObject({ amount: 60, currency: "EUR" });
+  });
+
+  it("doesn't call an entry edited because the home currency changed", async () => {
+    await saveStatement(book, { import: "5f1c7c1e-0000-4000-8000-000000000001", file: "bank.csv", at: "2026-12-10T09:00:00.000Z", rows: [{ line: 2, date: "2026-12-01", amount: 10, merchant: "A" }, { line: 3, date: "2026-12-02", amount: 20, merchant: "B" }] } as never);
+    await database.pg.query("update public.extension_records set created_at = created_at - interval '2 days', updated_at = updated_at - interval '2 days' where collection = 'expenses'");
+    const edited = async () => (await expenseScreen(await open(), "import" as never, undefined, "en") as { imports: { count: number; edited: number }[] }).imports.map(i => [i.count, i.edited]);
+    expect(await edited()).toEqual([[2, 0]]);
+    await changeHome(book, "EUR", { mode: "convert", rate: 0.9 });
+    expect(await edited()).toEqual([[2, 0]]);
+    const c = await open(), [first] = await c.records.list("expenses");
+    await c.records.update("expenses", first.id, { note: "Mine" });
+    expect(await edited()).toEqual([[2, 1]]);
+  });
+
+  it("writes a change of unit in one go, so a change cut short doesn't mark what it had done as foreign", async () => {
+    await add({ date: "2026-12-10", amount: 20, merchant: "A", currency: "USD" }); await add({ date: "2026-12-10", amount: 5, merchant: "B" });
+    const c = await open(), rewrite = c.records.rewrite.bind(c.records);
+    let calls = 0;
+    c.records.rewrite = async changes => { calls++; expect(changes.some(x => x.record.collection === "settings")).toBe(true); await rewrite(changes); };
+    await changeHome(c, "EUR", { mode: "relabel" });
+    expect(calls).toBe(1);
+    await changeHome(await open(), "USD", { mode: "relabel" });
+    expect((await month(await open())).summary).toMatchObject({ spent: 25, unconverted: 0 });
+  });
+
+  it("undoes a conversion after the cost was shared or split anew, with shares that add up", async () => {
+    const id = await add({ date: "2026-12-10", amount: 100, merchant: "Dinner", currency: "EUR" });
+    const shares = async () => { const { amount, paid, owed, currency } = (await book.records.get("expenses", id))!.data; return [amount, paid ?? null, owed ?? null, currency]; };
+    await convertEntries(book, "EUR", 1.1);
+    await book.records.update("expenses", id, { amount: 55, paid: 110, owed: 55, currency: null });
+    await undoConversion(book, [id]);
+    expect(await shares()).toEqual([50, 100, 50, "EUR"]);
+    await convertEntries(book, "EUR", 1.1);
+    await book.records.update("expenses", id, { amount: 110, paid: null, owed: null });
+    await undoConversion(book, [id]);
+    expect(await shares()).toEqual([100, null, null, "EUR"]);
+    // An older version didn't bring the original in line with the split.
+    await convertEntries(book, "EUR", 1.1);
+    const record = (await book.records.get("expenses", id))!;
+    await book.records.rewrite([{ record, data: { ...record.data, amount: 55, paid: 110, owed: 55 } }]);
+    await undoConversion(book, [id]);
+    expect(await shares()).toEqual([100, null, null, "EUR"]);
+  });
+
+  it("keeps a correction made after a conversion when the currency changes back", async () => {
+    const id = await add({ date: "2026-12-10", amount: 10, merchant: "Shop" });
+    await changeHome(book, "JPY", { mode: "convert", rate: 150 });
+    const yen = await open();
+    expect((await yen.records.get("expenses", id))!.data).toMatchObject({ amount: 1500, original_amount: 10 });
+    await yen.records.update("expenses", id, { note: "Lamp" });
+    expect((await yen.records.get("expenses", id))!.data).toMatchObject({ amount: 1500, original_amount: 10 });
+    await yen.records.update("expenses", id, { amount: 3000, paid: null, owed: null, currency: null });
+    await changeHome(yen, "USD", { mode: "convert", rate: 0.0067 });
+    expect((await (await open()).records.get("expenses", id))!.data).toMatchObject({ amount: 20.1, currency: "USD", original_amount: 3000, original_currency: "JPY" });
+  });
+
+  it("keeps what is owed when an old entry that only says so is converted and put back", async () => {
+    const id = await add({ date: "2026-12-10", amount: 30, owed: 60, merchant: "Dinner", currency: "EUR" });
+    await convertEntries(book, "EUR", 2);
+    await undoConversion(book, [id]);
+    expect((await book.records.get("expenses", id))!.data).toMatchObject({ amount: 30, paid: 90, owed: 60, currency: "EUR" });
+    await book.records.update("expenses", id, { amount: 60, currency: "USD", original_amount: 30, original_currency: "EUR" });
+    expect((await book.records.get("expenses", id))!.data).toMatchObject({ amount: 60, paid: 180, owed: 120, original_paid: 90 });
+  });
+
+  it("keeps what has been paid back when a shared cost is converted and put back", async () => {
+    const id = await add({ date: "2026-12-10", amount: 25, paid: 100, owed: 30, merchant: "Dinner", currency: "EUR" });
+    const shares = async () => { const { amount, paid, owed } = (await book.records.get("expenses", id))!.data; return [amount, paid, owed]; };
+    await convertEntries(book, "EUR", 1.1);
+    expect(await shares()).toEqual([27.5, 110, 33]);
+    await undoConversion(book, [id]);
+    expect(await shares()).toEqual([25, 100, 30]);
+    await convertEntries(book, "EUR", 1.1);
+    await book.records.update("expenses", id, { owed: 0 });
+    await undoConversion(book, [id]);
+    expect(await shares()).toEqual([25, 100, 0]);
+    // Written down one by one from the card statement, as the total.
+    await book.records.update("expenses", id, { amount: 28, paid: 112, currency: "USD", original_amount: 25, original_currency: "EUR" });
+    expect(await shares()).toEqual([28, 112, 0]);
+  });
+
+  it("keeps what a card charged when the home currency becomes the one of the purchase, and back", async () => {
+    const id = await add({ date: "2026-12-10", amount: 100, merchant: "Hotel", currency: "EUR" });
+    await convertEntries(book, "EUR", 1.137);
+    await changeHome(book, "EUR", { mode: "convert", rate: 0.9 });
+    const euros = await open();
+    expect((await euros.records.get("expenses", id))!.data).toMatchObject({ amount: 100, currency: "EUR", original_amount: 113.7, original_currency: "USD" });
+    await changeHome(euros, "USD", { mode: "convert", rate: 1.2 });
+    expect((await (await open()).records.get("expenses", id))!.data).toMatchObject({ amount: 113.7, currency: "USD" });
+  });
+
+  it("finds an old entry's currency in its note however it is written", async () => {
+    const id = await add({ date: "2026-12-10", amount: 9, merchant: "Cafe", note: "Eur" });
+    expect((await month()).unconverted).toMatchObject([{ id }]);
+  });
+
+  it("names the bills a change of unit would change", async () => {
+    await book.records.insert("bills", { service: "Rent", amount: 500, cycle: "monthly", anchor: "2026-01-01", status: "active" });
+    await book.records.insert("bills", { service: "Hosting", amount: 15, currency: "EUR", cycle: "monthly", anchor: "2026-01-01", status: "active" });
+    expect((await expenseScreen(book, "budgets", undefined, "en") as BudgetsData).bills).toEqual(["Rent"]);
+  });
+
+  it("refuses a currency or a rate that isn't one", async () => {
+    await settings({ currency: "JPY" });
     await expect(changeHome(book, "yen", { mode: "relabel" })).rejects.toThrow();
     await expect(changeHome(book, "USD", { mode: "convert", rate: -1 })).rejects.toThrow();
   });
 });
 
 describe("bills in the month", () => {
-  const bill = async (data: RecordData) => (await book.records.insert("bills", { service: "Internet", amount: 60, cycle: "monthly", anchor: "2026-01-05", status: "active", ...data })).id;
+  /** `added` is the day the bill was added. */
+  const bill = async (data: RecordData, added = "2026-01-01") => {
+    const { id } = await book.records.insert("bills", { service: "Internet", amount: 60, cycle: "monthly", anchor: "2026-01-05", status: "active", ...data });
+    await database.pg.query("update public.extension_records set created_at = $1 where id = $2", [`${added}T03:00:00Z`, id]);
+    return id;
+  };
   const states = async (at?: string) => (await month(book, at)).coming.map(b => [b.due, b.state]);
 
   it("counts a late payment the user linked for the date it paid", async () => {
@@ -285,12 +461,160 @@ describe("bills in the month", () => {
     expect(forecast?.known).toBe(0);
   });
 
+  it("keeps the date a payment was recorded for, also after the bill's day is corrected", async () => {
+    const id = await bill({ anchor: "2026-12-05" });
+    const entry = await add({ date: "2026-12-05", amount: 60, merchant: "Internet", bill_id: id, bill_due: "2026-12-05" });
+    await book.records.update("bills", id, { anchor: "2026-12-10" });
+    expect(await states()).toEqual([["2026-12-10", "paid"]]);
+    // Late for November and nearer to December: it is what the user said it was.
+    await book.records.update("bills", id, { anchor: "2026-11-05" });
+    await book.records.update("expenses", entry, { date: "2026-12-02", bill_due: "2026-11-05" });
+    expect(await states()).toEqual([["2026-12-05", "open"]]);
+    expect(await states("2026-11-01")).toEqual([["2026-11-05", "paid"]]);
+    // Without its bill the date means nothing.
+    await book.records.update("expenses", entry, { bill_id: null });
+    expect(await add({ date: "2026-12-02", amount: 1, merchant: "X", bill_due: "2026-12-05" })).toBeTruthy();
+    expect((await all()).every(data => data.bill_due == null)).toBe(true);
+  });
+
+  it("asks about an entry under the bill's name when the price went up, before one that only costs the same", async () => {
+    await bill({ service: "Gym", anchor: "2026-12-05" });
+    await bill({ service: "Netflix", anchor: "2026-12-05" });
+    const netflix = await add({ date: "2026-12-05", amount: 60, merchant: "Netflix" }), gym = await add({ date: "2026-12-06", amount: 95, merchant: "Gym" });
+    const { coming } = await month();
+    expect(Object.fromEntries(coming.map(b => [b.name, b.maybe?.id ?? b.entry]))).toEqual({ Gym: gym, Netflix: netflix });
+  });
+
+  it("says when one of the entries may have paid last month's open payment", async () => {
+    await bill({ service: "Northwind Internet", anchor: "2026-11-28" });
+    await add({ date: "2026-12-01", amount: 61, merchant: "NORTHWIND" });
+    expect((await month()).coming).toMatchObject([{ due: "2026-12-28", earlier: "2026-11-28", earlierAsked: true }]);
+  });
+
+  it("doesn't let a payment from before a bill was added hide an early one made since", async () => {
+    const rent = await bill({ service: "Rent", amount: 900, anchor: "2026-12-28" }, "2026-12-01");
+    await add({ date: "2026-11-01", amount: 900, merchant: "Rent", bill_id: rent });
+    await add({ date: "2026-12-02", amount: 900, merchant: "Rent", bill_id: rent });
+    expect(await states()).toEqual([["2026-12-28", "paid"]]);
+  });
+
   it("skips one date and leaves the next one due", async () => {
     const id = await bill({});
     await book.records.update("bills", id, { skipped: "2026-12-05" });
     expect(await states()).toEqual([["2026-12-05", "skipped"]]);
     expect(await states("2027-01-01")).toEqual([["2027-01-05", "open"]]);
     expect((await billOverview(book)).rows[0].due).toBe("2027-01-05");
+  });
+
+  /** What This month and Recurring bills each say about the same bills on a day. */
+  const both = async (day: string, at?: string) => {
+    const c = await open(ANA, `${day}T03:00:00Z`), screen = await month(c, at), overview = await billOverview(c);
+    return { month: screen.coming.map(b => [b.due, b.state]), known: screen.forecast?.known, next: overview.rows.map(r => r.due), open: Object.values(overview.dates).flatMap(d => d.open) };
+  };
+
+  it("counts a payment made weeks ahead for the date it paid, on both tabs", async () => {
+    const insurance = await bill({ service: "Insurance", amount: 600, cycle: "yearly", anchor: "2027-01-10" });
+    const rent = await bill({ service: "Rent", amount: 100, anchor: "2026-12-05", skipped: "2026-12-05" });
+    await add({ date: "2026-12-20", amount: 600, merchant: "Bank transfer 1", bill_id: insurance });
+    await add({ date: "2026-12-22", amount: 100, merchant: "Bank transfer 2", bill_id: rent });
+    expect(await both("2027-01-08")).toEqual({ month: [["2027-01-05", "paid"], ["2027-01-10", "paid"]], known: 0, next: ["2027-02-05", "2028-01-10"], open: [] });
+    // Half a year ahead or behind is still nearest to its own date.
+    await database.pg.query("delete from public.extension_records where collection = 'expenses'");
+    await add({ date: "2026-07-20", amount: 600, merchant: "Bank transfer 3", bill_id: insurance });
+    expect((await both("2027-01-08")).month).toEqual([["2027-01-05", "open"], ["2027-01-10", "paid"]]);
+  });
+
+  it("leaves the first payment of a new bill open when a payment from before it was added is linked", async () => {
+    const rent = await bill({ service: "Rent", amount: 900, anchor: "2027-01-05" }, "2026-12-30");
+    await add({ date: "2026-12-05", amount: 900, merchant: "Bank transfer 1", bill_id: rent });
+    expect((await both("2026-12-30")).next).toEqual(["2027-01-05"]);
+    expect(await both("2027-01-03")).toMatchObject({ month: [["2027-01-05", "open"]], known: 900, next: ["2027-01-05"], open: ["2027-01-05"] });
+  });
+
+  it("counts a payment made right after adding a bill for its first date, however early", async () => {
+    const rent = await bill({ service: "Rent", amount: 1450, anchor: "2026-12-28" }, "2026-12-01");
+    await add({ date: "2026-12-01", amount: 1450, merchant: "Rent", bill_id: rent });
+    expect(await both("2026-12-01")).toEqual({ month: [["2026-12-28", "paid"]], known: 0, next: ["2027-01-28"], open: [] });
+    // Moving the first date of a bill that has been paid before doesn't turn its last payment into the next one.
+    await book.records.update("bills", rent, { anchor: "2027-01-20" });
+    await add({ date: "2026-11-28", amount: 1450, merchant: "Rent", bill_id: rent });
+    expect((await both("2027-01-10")).month).toEqual([["2027-01-20", "open"]]);
+  });
+
+  it("settles a bill with a payment that still waits to be converted, without counting its amount", async () => {
+    const id = await bill({ service: "Netflix", amount: 1490, currency: "JPY" });
+    const entry = await add({ date: "2026-12-05", amount: 1490, currency: "JPY", merchant: "Bank transfer" });
+    expect((await month()).coming).toMatchObject([{ state: "open", maybe: { id: entry } }]);
+    await book.records.update("expenses", entry, { bill_id: id });
+    expect((await month()).coming).toMatchObject([{ state: "paid", entry }]);
+    const overview = await billOverview(book);
+    expect(overview).toMatchObject({ rows: [{ due: "2027-01-05" }], charges: [], dates: { [id]: { open: [], paid: ["2026-12-05"] } } });
+    expect(overview.rows[0].lastPayment).toBeUndefined();
+  });
+
+  it("asks about an entry with the bill's name when its cost in the bill's currency isn't known", async () => {
+    await bill({ service: "Netflix", amount: 1490, currency: "JPY" });
+    const entry = await add({ date: "2026-12-05", amount: 9.6, merchant: "Netflix" });
+    expect((await month()).coming).toMatchObject([{ state: "open", maybe: { id: entry } }]);
+  });
+
+  it("asks about the entry of the same week for a weekly bill, and only one that would settle that date", async () => {
+    await bill({ service: "Lessons", amount: 20, cycle: "weekly", anchor: "2026-12-04" });
+    const first = await add({ date: "2026-12-04", amount: 20, merchant: "Hall" }), second = await add({ date: "2026-12-11", amount: 20, merchant: "Hall" });
+    const { coming, forecast } = await month();
+    expect(coming.map(b => [b.due, b.maybe?.id])).toEqual([["2026-12-04", first], ["2026-12-11", second], ["2026-12-18", undefined], ["2026-12-25", undefined]]);
+    expect(forecast).toMatchObject({ known: 40 });
+  });
+
+  it("keeps last month's open payment in view, and doesn't let it be skipped with a later one", async () => {
+    const id = await bill({ anchor: "2026-01-28" }, "2026-12-01");
+    const c = await open(ANA, "2027-01-02T03:00:00Z");
+    // November was before the bill was added.
+    expect((await billOverview(await open(ANA, "2026-12-29T03:00:00Z"))).dates[id]).toMatchObject({ earlier: [], open: ["2026-12-28"] });
+    expect((await billOverview(c)).dates[id]).toMatchObject({ earlier: ["2026-12-28"], open: ["2027-01-28"] });
+    expect((await month(c)).coming).toMatchObject([{ due: "2027-01-28", earlier: "2026-12-28" }]);
+    await add({ date: "2026-12-28", amount: 60, merchant: "Internet" });
+    expect((await month(c)).coming).toMatchObject([{ due: "2027-01-28", earlier: null }]);
+  });
+
+  it("sees a payment entered well ahead of its date, and one made well after it", async () => {
+    const rent = await bill({ anchor: "2026-01-20" }), insurance = await bill({ service: "Insurance", cycle: "quarterly", anchor: "2026-08-31" });
+    await add({ date: "2027-01-20", amount: 60, merchant: "Bank transfer 1", bill_id: rent });
+    await add({ date: "2026-12-20", amount: 60, merchant: "Bank transfer 2", bill_id: rent });
+    await add({ date: "2026-12-22", amount: 60, merchant: "Bank transfer 3", bill_id: insurance });
+    expect((await billOverview(await open(ANA, "2026-12-22T03:00:00Z"))).rows.map(r => r.due)).toEqual(["2027-02-20", "2027-02-28"]);
+    expect((await month(await open(ANA, "2026-12-22T03:00:00Z"), "2026-11-01")).coming.filter(b => b.name === "Insurance")).toMatchObject([{ due: "2026-11-30", state: "paid" }]);
+  });
+
+  it("lists a payment whose date has passed as open on both tabs until it is recorded", async () => {
+    const id = await bill({ anchor: "2026-01-28" });
+    expect(await both("2026-12-30")).toEqual({ month: [["2026-12-28", "open"]], known: 60, next: ["2027-01-28"], open: ["2026-12-28"] });
+    await add({ date: "2026-12-30", amount: 60, merchant: "Bank transfer 1", bill_id: id });
+    expect(await both("2026-12-30")).toEqual({ month: [["2026-12-28", "paid"]], known: 0, next: ["2027-01-28"], open: [] });
+  });
+
+  it("agrees on both tabs about a payment entered for a later day, a likely one and a weekly bill", async () => {
+    const water = await bill({ service: "Water", amount: 30, anchor: "2026-12-29" });
+    await bill({ service: "Northwind Internet", anchor: "2026-12-05" });
+    await bill({ service: "Lessons", amount: 20, cycle: "weekly", anchor: "2026-12-04" });
+    await add({ date: "2026-12-29", amount: 30, merchant: "Bank transfer", bill_id: water });
+    await add({ date: "2026-12-07", amount: 61.5, merchant: "NORTHWIND" });
+    await add({ date: "2026-12-11", amount: 20, merchant: "Lessons" });
+    const { month: dates, open: waiting, next, known } = await both("2026-12-16");
+    expect(dates).toEqual([["2026-12-04", "open"], ["2026-12-05", "open"], ["2026-12-11", "paid"], ["2026-12-18", "open"], ["2026-12-25", "open"], ["2026-12-29", "paid"]]);
+    expect(waiting).toEqual(["2026-12-04", "2026-12-18", "2026-12-25"]);
+    expect(known).toBe(20 * 3 + 30);
+    expect(next).toEqual(["2026-12-18", "2027-01-05", "2027-01-29"]);
+  });
+
+  it("keeps a paid bill paid after its home currency is converted", async () => {
+    await bill({ service: "Rent", amount: 1450 });
+    await add({ date: "2026-12-05", amount: 1450, merchant: "Rent" });
+    expect(await states()).toEqual([["2026-12-05", "paid"]]);
+    await changeHome(book, "EUR", { mode: "convert", rate: 0.9 });
+    const moved = await open();
+    expect((await month(moved)).coming).toMatchObject([{ due: "2026-12-05", state: "paid", currency: "USD" }]);
+    expect(Object.values((await billOverview(moved)).dates)).toMatchObject([{ open: [], paid: ["2026-12-05"] }]);
   });
 
   it("shows every date of a weekly bill and no next payment for an ended one", async () => {

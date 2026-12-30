@@ -53,8 +53,9 @@ export function useScreen<T extends ScreenData>(ctx: Ctx, initial: T, atOf: (dat
   const shown = useRef({ ctx, at: atOf(initial), atOf });
   useEffect(() => { shown.current.ctx = ctx; shown.current.atOf = atOf; });
 
-  /** Loads another month or year, or this one again. What is on screen stays until the answer is there. */
-  const load = useCallback(async (at = shown.current.at) => {
+  /** Loads another month or year, `null` for the current one, or what is shown again. What is on screen stays until the answer is there. */
+  const load = useCallback(async (to?: string | null) => {
+    const at = to === undefined ? shown.current.at : to ?? undefined;
     const request = ++latest.current;
     const { ctx: current } = shown.current;
     shown.current.at = at;
@@ -79,6 +80,19 @@ export function useScreen<T extends ScreenData>(ctx: Ctx, initial: T, atOf: (dat
     return () => { stop(); window.removeEventListener("focus", refresh); };
   }, [load]);
   return { data, loading, failed, load };
+}
+
+/**
+ * Brings a panel into view when what it shows was chosen elsewhere on the page. In a narrow
+ * window the panel is below or above, and choosing would seem to do nothing.
+ */
+export function useReveal(chosen: string | undefined) {
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const top = chosen && panel.current?.getBoundingClientRect().top;
+    if (top && (top < 0 || top > window.innerHeight * 0.75)) panel.current!.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [chosen]);
+  return panel;
 }
 
 /**

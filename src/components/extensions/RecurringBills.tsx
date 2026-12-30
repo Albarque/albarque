@@ -2,9 +2,9 @@
 import { useBrowserState } from "@/lib/use-render-inputs";
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Bell, ChevronRight, ExternalLink, Mail, Plus } from "lucide-react";
-import { billCollection, cycleLabels, cycles, EXPENSE_BOOK, nextBillDate, type BillOverview, type BillRow } from "@/lib/extensions/bills";
+import { billCollection, cycleLabels, cycles, EXPENSE_BOOK, type BillOverview, type BillRow } from "@/lib/extensions/bills";
 import { addDays, type RecordData } from "@/lib/extensions/records";
-import { enteredByHand } from "@/lib/extensions/expense-book";
+import { digitsOf, enteredByHand, sumMoney } from "@/lib/extensions/expense-book";
 import type { ExtensionManifest } from "@/lib/extensions/manifest";
 import { extensionsApi } from "./extensions-client";
 import { text, type Copy } from "./copy";
@@ -24,11 +24,10 @@ function monthTotals(view: BillOverview, locale: string) {
   let estimated = false;
   for (const bill of view.rows) {
     if (bill.data.status !== "active" || typeof bill.data.amount !== "number") continue;
-    const currency = String(bill.data.currency || view.currency);
-    for (let due = bill.due; due && due.slice(0, 7) === view.today.slice(0, 7); due = nextBillDate(bill.data.anchor, bill.data.cycle, addDays(due, 1))) {
-      estimated ||= bill.data.estimated === true;
-      totals.set(currency, (totals.get(currency) ?? 0) + bill.data.amount);
-    }
+    const currency = String(bill.data.currency || view.currency), open = view.dates[bill.id]?.open.length ?? 0;
+    if (!open) continue;
+    estimated ||= bill.data.estimated === true;
+    totals.set(currency, sumMoney([totals.get(currency) ?? 0, bill.data.amount * open], digitsOf(currency)));
   }
   return [...totals].map(([unit, total]) => `${estimated ? "≈ " : ""}${formatAmount(total, unit, locale)}`).join(" + ");
 }
@@ -127,15 +126,25 @@ export function RecurringBills(props: Props) {
     }
   }, () => { setEstimate(null); setTab("review"); });
   const detail = screen.kind === "detail" ? view.rows.find(r => r.id === screen.id) : undefined;
+  /** The payment that is waiting: one whose date has passed without a payment, else the next. */
+  const waiting = (bill: BillRow) => { const dates = view.dates[bill.id]; return dates?.earlier[0] ?? dates?.open[0] ?? bill.due; };
+  /** A date up to the waiting one that an entry may have paid. Until the user says so, skipping would settle it too. */
+  const asked = (bill: BillRow) => { const date = view.dates[bill.id]?.asked; return bill.data.status === "active" && date && date <= (waiting(bill) ?? date) ? date : null; };
+  const overdue = (bill: BillRow) => { const due = waiting(bill); return bill.data.status === "active" && due && due < view.today ? due : null; };
   const updateStatus = (bill: BillRow, status: Tab | "dismissed") => {
     if (status === "active" && (!bill.data.anchor || !bill.data.cycle)) { go({ kind: "edit", bill, accept: true }); return; }
-    void run(() => extensionsApi.updateRecord(EXPENSE_BOOK, "bills", bill.id, { status }), () => { setTab(status === "dismissed" ? "review" : status); back(); });
+    // Nothing was owed while it had ended, so tracking starts again from today.
+    const yesterday = addDays(view.today, -1);
+    const resumed = status === "active" && bill.data.status === "ended" && !(typeof bill.data.skipped === "string" && bill.data.skipped > yesterday) ? { skipped: yesterday } : {};
+    void run(() => extensionsApi.updateRecord(EXPENSE_BOOK, "bills", bill.id, { status, ...resumed }), () => { setTab(status === "dismissed" ? "review" : status); back(); });
   };
   const skip = (bill: BillRow) => void saved(async () => {
     const before = bill.data.skipped ?? null;
-    await extensionsApi.updateRecord(EXPENSE_BOOK, "bills", bill.id, { skipped: bill.due });
+    await extensionsApi.updateRecord(EXPENSE_BOOK, "bills", bill.id, { skipped: waiting(bill) });
     return () => extensionsApi.updateRecord(EXPENSE_BOOK, "bills", bill.id, { skipped: before });
-  }, t(`${bill.data.service} skipped for ${date(bill.due)}.`, `已跳过 ${bill.data.service}（${date(bill.due)}）。`, `${bill.data.service}（${date(bill.due)}）を見送りました。`));
+  }, t(`${bill.data.service} skipped for ${date(waiting(bill))}.`, `已跳过 ${bill.data.service}（${date(waiting(bill))}）。`, `${bill.data.service}（${date(waiting(bill))}）を見送りました。`));
+  const maybePaid = (due: string | null) => due && due.slice(0, 7) < view.today.slice(0, 7) ? t(`${date(due)}: one of your entries may be this payment. Say so under This month, one month back.`, `${date(due)}：有一条记录可能是这笔付款，请在「本月」中返回上个月确认。`, `${date(due)}：この支払いと思われる記録があります。「今月」で前の月に戻って確認してください。`) : t(`${date(due)}: one of your entries may be this payment. Say so under This month.`, `${date(due)}：有一条记录可能是这笔付款，请在「本月」中确认。`, `${date(due)}：この支払いと思われる記録があります。「今月」で確認してください。`);
+  const notRecorded = (due: string | null) => t(`${date(due)}: not recorded yet`, `${date(due)}：尚未记录`, `${date(due)}：未記録`);
   const reviews = view.rows.filter(r => r.data.status === "review");
   const urgent = reviews.filter(r => typeof r.data.cancel_by === "string" && r.data.cancel_by >= view.today).sort((a,b) => String(a.data.cancel_by).localeCompare(String(b.data.cancel_by)))[0];
   const rows = view.rows.filter(r => r.data.status === tab);
@@ -149,6 +158,8 @@ export function RecurringBills(props: Props) {
       <div><button className="om-button om-button-quiet" onClick={back}><ArrowLeft size={15} aria-hidden="true" /> {t("Back to recurring bills", "返回固定账单", "定期支払いに戻る")}</button></div>
       <article className={styles.panel}>
         <div className={styles.billHead}><div><h2 className={styles.pageTitle}>{String(detail.data.service)}</h2><p className={styles.muted}>{t("Billed by", "收款方", "請求元")}: {String(detail.data.biller || t("Unknown", "未知", "不明"))}</p></div><strong>{formatAmount(detail.data.amount, detail.data.currency || view.currency, locale)} · {text(cycleLabels[String(detail.data.cycle)], locale) || "—"}</strong></div>
+        {overdue(detail) && <p>{notRecorded(overdue(detail))}</p>}
+        {asked(detail) && <p>{maybePaid(asked(detail))}</p>}
         {detail.data.status !== "ended" && <p>{t("Next payment", "下次付款", "次回の支払い")}: {date(detail.due)}{detail.data.estimated ? ` · ${t("Estimate", "估算", "概算")}` : ""}</p>}
         {detail.data.status === "ended" && <p>{t("No longer tracked.", "已停止跟踪。", "追跡を終了しています。")}</p>}
         {detail.data.trial_end && <p>{t("Trial ends", "试用结束", "試用終了")}: {date(detail.data.trial_end)}</p>}
@@ -157,8 +168,8 @@ export function RecurringBills(props: Props) {
         {detail.evidence && <aside className={styles.note}><strong>{t("Why Alba suggested this", "识别依据", "提案の根拠")}</strong><p>{detail.evidence}</p>{detail.messageId && <a href={`/${locale}/inbox?message=${encodeURIComponent(detail.messageId)}`}>{t("View source email", "查看原邮件", "元メールを表示")}</a>}</aside>}
         {assisted && <p className={styles.muted}><Bell size={14} /> {detail.data.remind_days != null ? t(`${detail.data.remind_days} day(s) before deadline`, `截止前 ${detail.data.remind_days} 天`, `期限の ${detail.data.remind_days} 日前`) : t("Reminders off", "提醒已关闭", "通知オフ")}</p>}
         {detail.data.status === "active" && <>
-          <BillPayment key={`${detail.id}:${detail.due}`} bill={detail} today={view.today} home={view.currency || null} ctx={props} />
-          <LinkPayment key={detail.id} bill={detail} charges={view.charges} home={view.currency || null} ctx={props} />
+          <BillPayment key={`${detail.id}:${waiting(detail)}`} bill={detail} dates={view.dates[detail.id]} waiting={waiting(detail)} today={view.today} home={view.currency || null} ctx={props} />
+          <LinkPayment key={detail.id} bill={detail} dates={view.dates[detail.id]} charges={view.charges} home={view.currency || null} ctx={props} />
         </>}
         {(detail.cancellation || assisted) && <section className={styles.billHelp}><h3>{t("How to cancel", "如何取消", "解約方法")}</h3>
           {detail.cancellation ? <>
@@ -174,7 +185,7 @@ export function RecurringBills(props: Props) {
           {detail.data.status === "review" && <button className="om-button om-button-primary" disabled={busy} onClick={() => updateStatus(detail, "active")}>{t("Track bill", "开始跟踪", "追跡を開始")}</button>}
           <button className="om-button om-button-secondary" onClick={() => go({ kind: "edit", bill: detail })}>{t("Edit bill", "编辑账单", "編集")}</button>
           {detail.data.status === "review" && <button disabled={busy} className="om-button om-button-secondary" onClick={() => updateStatus(detail, "dismissed")}>{t("Dismiss", "忽略", "却下")}</button>}
-          {detail.data.status === "active" && detail.due && <button disabled={busy} className="om-button om-button-secondary" onClick={() => skip(detail)}>{t(`Skip ${date(detail.due)}`, `跳过 ${date(detail.due)}`, `${date(detail.due)} を見送る`)}</button>}
+          {detail.data.status === "active" && waiting(detail) && !asked(detail) && <button disabled={busy} className="om-button om-button-secondary" onClick={() => skip(detail)}>{t(`Skip ${date(waiting(detail))}`, `跳过 ${date(waiting(detail))}`, `${date(waiting(detail))} を見送る`)}</button>}
           {detail.data.status === "active" && <button disabled={busy} className="om-button om-button-secondary" onClick={() => setConfirmEnd(true)}>{t("End tracking", "停止跟踪", "追跡を終了")}</button>}
           {detail.data.status === "ended" && <button disabled={busy} className="om-button om-button-primary" onClick={() => updateStatus(detail, "active")}>{t("Track again", "重新跟踪", "追跡を再開")}</button>}
         </div>
@@ -185,7 +196,7 @@ export function RecurringBills(props: Props) {
       {tab === "active" && urgent && <aside className={styles.banner}><p><Mail size={15} /> <b>{String(urgent.data.service)}</b> · {t("Cancel by", "取消截止", "解約期限")} {date(urgent.data.cancel_by)}</p><button className="om-button om-button-secondary" onClick={() => go({ kind: "detail", id: urgent.id })}>{t("Review bill", "审核账单", "確認する")}</button></aside>}
       <nav className={styles.periodSwitch} aria-label={t("Bill lists", "账单列表", "支払い一覧")}>{(Object.keys(tabs) as Tab[]).map(key => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]} · {view.rows.filter(b => b.data.status === key).length}</button>)}</nav>
       <div className={styles.panel}><div className={styles.billHead}><h3 className={styles.panelTitle}>{tabs[tab]}</h3>{tab === "active" && totals && <span className={styles.muted}>{t("Still to pay this month", "本月待付", "今月の残り")}: {totals}</span>}</div>
-        {rows.map(b => <button className={styles.billRow} key={b.id} onClick={() => go({ kind: "detail", id: b.id })}><span><b>{String(b.data.service)}</b><small>{[b.data.status === "ended" ? null : date(b.due), text(cycleLabels[String(b.data.cycle)], locale) || "—", b.lastPayment ? t(`last paid ${date(b.lastPayment.date)}`, `上次付款 ${date(b.lastPayment.date)}`, `前回の支払い ${date(b.lastPayment.date)}`) : null].filter(Boolean).join(" · ")}</small>{b.missed && <small>{t("Deadline passed", "已过截止日期", "期限経過")}: {date(b.missed)}</small>}</span><span>{formatAmount(b.data.amount, b.data.currency || view.currency, locale)}{b.data.estimated && <small>{t("Estimate", "估算", "概算")}</small>}</span><ChevronRight size={16} /></button>)}
+        {rows.map(b => <button className={styles.billRow} key={b.id} onClick={() => go({ kind: "detail", id: b.id })}><span><b>{String(b.data.service)}</b><small>{[b.data.status === "ended" ? null : date(b.due), text(cycleLabels[String(b.data.cycle)], locale) || "—", b.lastPayment ? t(`last paid ${date(b.lastPayment.date)}`, `上次付款 ${date(b.lastPayment.date)}`, `前回の支払い ${date(b.lastPayment.date)}`) : null].filter(Boolean).join(" · ")}</small>{overdue(b) && <small>{notRecorded(overdue(b))}</small>}{b.missed && b.missed !== overdue(b) && <small>{t("Deadline passed", "已过截止日期", "期限経過")}: {date(b.missed)}</small>}</span><span>{formatAmount(b.data.amount, b.data.currency || view.currency, locale)}{b.data.estimated && <small>{t("Estimate", "估算", "概算")}</small>}</span><ChevronRight size={16} /></button>)}
         {!rows.length && <p className={styles.muted}>{tab === "active" ? t("No bills yet. Add rent, subscriptions and other payments that repeat, and This month shows what is still to come.", "还没有账单。添加房租、订阅等定期付款后，「本月」会显示还需支付的金额。", "まだ登録がありません。家賃やサブスクなど繰り返す支払いを追加すると、「今月」にこれからの支払いが表示されます。")
           : tab === "review" ? t("Nothing to review. Albarque can look through your entries for charges that repeat every month.", "没有待审核的账单。Albarque 可以在记录中查找每月重复的扣费。", "確認するものはありません。毎月繰り返す支払いを記録の中から探せます。") : t("No ended bills.", "没有已结束的账单。", "終了した支払いはありません。")}</p>}
         {tab === "review" && <button className="om-button om-button-secondary" disabled={busy} onClick={() => void run(() => extensionsApi.bills(EXPENSE_BOOK, { action: "find" }))}>{t("Find repeating charges", "查找重复扣费", "繰り返しの請求を探す")}</button>}
