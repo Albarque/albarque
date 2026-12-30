@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link2 } from "lucide-react";
-import { accessKey, canAsk, chatRead, linked, NUTRITION, WORKOUT, type SetupChoice } from "@/lib/extensions/access";
+import { accessKey, canLink, chatRead, linked, NUTRITION, WORKOUT, type SetupChoice } from "@/lib/extensions/access";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
 import { hasAssistant } from "@/lib/extensions/edition";
 import { companionSettings } from "@/lib/extensions/companion";
@@ -15,14 +15,16 @@ export function useSetup(listing: ExtensionListing, partner: ExtensionListing | 
   const diary = !!manifest.companion;
   const separate = !diary && (money || !!manifest.context);
   const old = install?.settings?.companion;
+  // Without an assistant the switches aren't shown: a new install stores them off, an existing one keeps its choices.
+  const off = fresh && !hasAssistant(manifest);
   const [senders, setSenders] = useState(false);
   const [choice, set] = useState<SetupChoice>(() => ({
     expected: install ? accessKey(install) : null,
     version: manifest.version,
-    read: diary ? !!old?.learning : install?.settings?.access?.read ?? !(fresh && separate),
-    ...(separate && { chat: chatRead(install?.settings?.access) }),
+    read: diary ? !!old?.learning : install?.settings?.access?.read ?? !(off || (fresh && separate)),
+    ...(separate && { chat: !off && chatRead(install?.settings?.access) }),
     log: install?.settings?.access?.log ?? !fresh,
-    ...(partner?.install && install && linked(install, partner.install) ? { partner: accessKey(partner.install) } : {}),
+    ...(partner?.install && install && linked(install, partner.install, hasAssistant(manifest)) ? { partner: accessKey(partner.install) } : {}),
     ...(diary ? { companion: companionSettings(old ? { ...old, learning: old.learning ?? false } : { learning: false, defaultPrivate: true,
       prompts: false, recaps: false, albaEntries: false }) } : {}),
     ...(fresh && money ? { initial: { currency: guessCurrency(locale), limit_alerts: false } as SetupChoice["initial"] } : {}),
@@ -34,7 +36,7 @@ export function PartnerBadge({ partner, listing, copy: c, locale }: {
   partner: ExtensionListing; listing: ExtensionListing; copy: Copy; locale: string;
 }) {
   const a = listing.install, b = partner.install;
-  const active = a && b && linked(a, b) && partner.state === "ready" && listing.state === "ready";
+  const active = a && b && linked(a, b, hasAssistant(listing.manifest)) && partner.state === "ready" && listing.state === "ready";
   const paused = a && b && (a.settings.access?.partner === accessKey(b) || b.settings.access?.partner === accessKey(a));
   return <span className={styles.compat}><Link2 size={14} aria-hidden />{active ? c("Connected to", "已连接", "連携中") :
     paused ? c("Paused", "已暂停", "一時停止中") : c("Works with", "可联动", "連携可能")} {text(partner.manifest.name, locale)}</span>;
@@ -47,27 +49,28 @@ export function SetupChoices({ listing, partner, setup, copy: c, locale }: {
   const nutrition = m.id === NUTRITION;
   const config = m.collections.find(f => f.id === (nutrition ? "profile" : "settings"));
   // Without an assistant there is nobody to switch on.
-  const d = hasAssistant(m) ? x.companion : undefined;
+  const assistant = hasAssistant(m);
+  const d = assistant ? x.companion : undefined;
   const chat = x.chat ?? x.read;
   const toggle = (label: string, on: boolean | undefined, update: (v: boolean) => void, hint?: string) =>
     <label className={styles.choice}><span>{label}{hint && <small>{hint}</small>}</span>
       <input role="switch" type="checkbox" checked={!!on} onChange={e => update(e.target.checked)} /></label>;
-  const ready = partner?.install?.settings.access && partner.state === "ready" && canAsk(partner.install) &&
+  const ready = partner?.install?.settings.access && partner.state === "ready" && canLink(partner.install, assistant) &&
     partner.install.version === partner.manifest.version && !listing.install?.settings?.lockSummary;
   const patch = (value: Partial<typeof d>) => set({ ...x, companion: { ...d, ...value } });
   return <div className={styles.choices}>
-    {m.permissions.includes("ai") && !diary && toggle(
+    {assistant && m.permissions.includes("ai") && !diary && toggle(
       c("Let Alba read my records in chat", "允许 Alba 在聊天时读取记录", "チャットで Alba が記録を読む"), chat,
       enabled => set({ ...x, ...(x.chat === undefined ? { read: enabled } : { chat: enabled }), log: false, partner: undefined }),
       c("Relevant information can go to your AI provider.", "相关信息可能发送给你的 AI 服务。", "関連する情報が AI プロバイダーに送信されることがあります。"))}
-    {x.chat !== undefined && toggle(money
+    {assistant && x.chat !== undefined && toggle(money
       ? c("Allow mail capture, imports and AI sorting", "允许邮件记账、导入和 AI 分类", "メールからの記録、取り込み、AI による分類を許可")
       : c("Use shared records in Today and background reviews", "允许今日和后台审阅使用共享记录", "今日とバックグラウンドの確認で共有記録を使う"),
       x.read, read => { set({ ...x, read }); if (!read) setSenders(false); })}
-    {money && !fresh && <small className={styles.muted}>{x.read
+    {assistant && money && !fresh && <small className={styles.muted}>{x.read
       ? c("Previously approved mail senders can resume automatic capture.", "之前批准的邮件发件人可恢复自动记账。", "以前に承認した送信元の自動記録が再開できます。")
       : c("Mail capture and AI sorting will pause. Your sender list is kept.", "邮件记账和 AI 分类将暂停，保留发件人列表。", "メールからの記録と AI による分類を一時停止し、送信元一覧は保持します。")}</small>}
-    {chat && !diary && m.tools.some(t => t.kind === "insert") && toggle(
+    {assistant && chat && !diary && m.tools.some(t => t.kind === "insert") && toggle(
       c("Save entries I ask Alba to log", "直接保存我要求 Alba 记录的条目", "依頼した記録を Alba が保存"), x.log, log => set({ ...x, log }),
       c("Otherwise Alba suggests entries for you to add.", "关闭后，Alba 只建议你手动添加。", "オフの場合は提案のみで、保存は手動です。"))}
     {d && <>
@@ -110,13 +113,16 @@ export function SetupChoices({ listing, partner, setup, copy: c, locale }: {
         </label>;
       })}
     </div>}
-    {money && x.read && toggle(c("Choose mail senders next", "接着选择邮件发件人", "続けて送信元を選ぶ"), senders, setSenders)}
+    {assistant && money && x.read && toggle(c("Choose mail senders next", "接着选择邮件发件人", "続けて送信元を選ぶ"), senders, setSenders)}
     {partner && <div className={styles.connection}>
       <PartnerBadge {...{ partner, listing, locale, copy: c }} />
-      {chat && ready ? toggle(c("Connect for combined advice", "连接并提供综合建议", "連携してアドバイスを受ける"), !!x.partner,
+      {(chat || !assistant) && ready ? toggle(assistant ? c("Connect for combined advice", "连接并提供综合建议", "連携してアドバイスを受ける")
+        : c("Show training and meals together", "将训练与饮食放在一起查看", "運動と食事をまとめて表示"), !!x.partner,
         yes => set({ ...x, partner: yes ? accessKey(partner.install!) : undefined }),
-        c("Alba can use session patterns, meal times and totals together. Changes to goals require approval.", "Alba 可结合训练规律、用餐时间和营养总量。调整目标须经确认。", "運動傾向と食事時刻、合計を組み合わせます。目標の変更には承認が必要です。"))
-        : <small>{c("Both extensions need Alba reading enabled. A PIN lock pauses the connection.", "两项扩展均需开启 Alba 阅读。PIN 锁会暂停连接。", "両方で Alba の読み取りが必要です。PIN ロック中は連携が止まります。")}</small>}
+        !assistant ? c("Both pages show your sessions, meal times and totals. Nothing is sent anywhere.", "两个页面都会显示训练记录、用餐时间和营养总量。不会发送到任何地方。", "両方のページに運動の記録、食事時刻、合計を表示します。どこかに送られることはありません。")
+        : c("Alba can use session patterns, meal times and totals together. Changes to goals require approval.", "Alba 可结合训练规律、用餐时间和营养总量。调整目标须经确认。", "運動傾向と食事時刻、合計を組み合わせます。目標の変更には承認が必要です。"))
+        : <small>{!assistant ? c("Both extensions need to be installed and turned on. A PIN lock pauses the connection.", "两项扩展均需安装并开启。PIN 锁会暂停连接。", "両方をインストールしてオンにする必要があります。PIN ロック中は連携が止まります。")
+          : c("Both extensions need Alba reading enabled. A PIN lock pauses the connection.", "两项扩展均需开启 Alba 阅读。PIN 锁会暂停连接。", "両方で Alba の読み取りが必要です。PIN ロック中は連携が止まります。")}</small>}
     </div>}
   </div>;
 }

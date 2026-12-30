@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdmin } from "@/lib/server/supabase-admin";
-import { accessKey, canAsk, NUTRITION, partnerId, WORKOUT, type SetupChoice } from "@/lib/extensions/access";
+import { accessKey, canLink, NUTRITION, partnerId, WORKOUT, type SetupChoice } from "@/lib/extensions/access";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
 import { companionPatch, companionSettings } from "@/lib/extensions/companion";
+import { hasAssistant } from "@/lib/extensions/edition";
 import { checkRecord } from "@/lib/extensions/records";
 import type { ExtensionManifest } from "@/lib/extensions/manifest";
 import { catalogExtension } from "./catalog";
@@ -62,8 +63,9 @@ export async function configureExtension(request: Pick<NextRequest, "cookies">, 
       settings.access = { read, ...(separate && { chat }), log: chat && choice.log, revision: randomUUID() };
       if (choice.partner) {
         const other = catalogExtension(partnerId(id) ?? "");
+        const assistant = hasAssistant(manifest);
         const partner = other && await getInstall(userId, other.id, db);
-        if (!chat || !other || !partner?.settings.access || !canAsk(partner) || accessKey(partner) !== choice.partner ||
+        if ((assistant && !chat) || !other || !partner?.settings.access || !canLink(partner, assistant) || accessKey(partner) !== choice.partner ||
           extensionState(other, partner) !== "ready" || partner.version !== other.version || prior?.settings.lock)
           throw new ExtensionError("needs_consent");
         settings.access.partner = choice.partner;

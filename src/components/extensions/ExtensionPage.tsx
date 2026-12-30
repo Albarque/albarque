@@ -7,6 +7,7 @@ import type { ResolvedBlock, ViewMissingInputs } from "@/lib/server/extensions/r
 import { TrainingReview } from "./TrainingReview";
 import type { TrainingOverview } from "@/lib/server/extensions/training";
 import { chatRead, NUTRITION, partnerId } from "@/lib/extensions/access";
+import { hasAssistant } from "@/lib/extensions/edition";
 import { Blocks } from "./ExtensionView";
 import { askAlbaHref, extensionsApi, onExtensionsChanged, replaceQuery, useGo, type ExtensionListing } from "./extensions-client";
 import { copyFor, text, tierCopy } from "./copy";
@@ -123,9 +124,11 @@ export function ExtensionPage({ slug }: { slug: string }) {
     );
   }
   const { state } = listing;
-  const manual = !chatRead(listing.install.settings?.access);
+  const assistant = hasAssistant(listing.manifest);
+  // The owner turned chat off. Without an assistant there was nothing to turn off.
+  const manual = assistant && !chatRead(listing.install.settings?.access);
   const processing = listing.install.settings?.access?.read !== false;
-  const visible = (blocks: ResolvedBlock[]) => blocks.filter(b => b.type === "prompts" ? !manual :
+  const visible = (blocks: ResolvedBlock[]) => blocks.filter(b => b.type === "prompts" ? assistant && !manual :
     processing || !["import", "mail", "suggestSenders", "optionTips"].includes(b.type));
   // The user's own category names and hidden ones come with each view.
   const manifest = applyFieldOverrides(listing.manifest, view?.fields);
@@ -143,7 +146,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
     replaceQuery(`/extensions/${slug}?view=today${date ? `&date=${date}` : ""}`);
   };
   const shown = view?.view === viewId ? view : null;
-  const training = shown?.connected && !manual ? <TrainingReview key={shown.connected.review?.revision} data={shown.connected} nutrition={id === NUTRITION} copy={copy} reload={() => load()} /> : null;
+  const training = shown?.connected && !manual ? <TrainingReview key={shown.connected.review?.revision} data={shown.connected} nutrition={id === NUTRITION} assistant={assistant} copy={copy} reload={() => load()} /> : null;
   const formView = (collection: string) => manifest.views.find((v) => v.blocks.some((b) => b.type === "form" && b.collection === collection));
 
   return (
@@ -156,7 +159,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
           ))}
         </nav> : undefined}
         actions={<>
-          {!manual && manifest.permissions.includes("ai") && manifest.tools.length ? <a className="om-button om-button-secondary" href={askAlbaHref("")} onClick={(e) => { e.preventDefault(); go(askAlbaHref(copy(`Open ${manifest.name.en}. `, `打开${text(manifest.name, locale)}。`, `${text(manifest.name, locale)}を開いて。`))); }}>
+          {assistant && !manual && manifest.permissions.includes("ai") && manifest.tools.length ? <a className="om-button om-button-secondary" href={askAlbaHref("")} onClick={(e) => { e.preventDefault(); go(askAlbaHref(copy(`Open ${manifest.name.en}. `, `打开${text(manifest.name, locale)}。`, `${text(manifest.name, locale)}を開いて。`))); }}>
             <MessageCircle size={14} aria-hidden="true" />{copy("Ask Alba", "问 Alba", "Alba に聞く")}
           </a> : null}
           {state === "ready" && !locked ? <WalkthroughButton tour={tour} locale={locale} /> : null}
