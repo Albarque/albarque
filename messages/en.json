@@ -3603,7 +3603,7 @@
       },
       "diary-writing": {
         "title": "Write in the diary",
-        "body": "Open Diary and type on today's page, or tap a mood. It saves as you write, and the line under the page says when something isn't saved yet. The arrows next to the date open earlier days. At the start of a line, type \"- \" for a list, \"[] \" for a checklist, \"# \" for a heading or \"> \" for a quote. Page style changes the paper and can add questions to answer. After you delete an entry, Undo brings it back for 10 seconds."
+        "body": "Open Diary and type on today's page, or tap a mood. It saves as you write, and the line under the page says when something isn't saved yet. The arrows next to the date open earlier days. At the start of a line, type \"- \" for a list, \"[] \" for a checklist, \"# \" for a heading or \"> \" for a quote. Tick a checklist item with its box, or press Ctrl+Enter (⌘+Enter on a Mac) while you write in it. Page style changes the paper and can add questions to answer. After you delete an entry, Undo brings it back for 10 seconds."
       },
       "diary-entries": {
         "title": "Read and search diary entries",

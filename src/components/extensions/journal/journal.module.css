@@ -29,6 +29,7 @@
 .chip[aria-pressed="true"] { border-color: var(--green); background: var(--green-soft); }
 .notes { display: grid; gap: var(--space-2); }
 /* Deleting far down the list, the way back stays in sight. */
+.stream:focus { outline: none; }
 .stream > .notes { position: sticky; inset-block-start: var(--space-2); z-index: 5; }
 .stream > .notes .note { box-shadow: var(--shadow-md); }
 .note { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-3); margin: 0; padding: 6px var(--space-3); border-radius: var(--radius-md); background: var(--panel-soft); color: var(--ink); font-size: var(--text-sm); }
@@ -99,11 +100,15 @@
 .words li, .words p[data-t="li"], .words p[data-t="todo"] { position: relative; padding-inline-start: 1.6em; min-block-size: 1lh; }
 .words li::before, .words p[data-t="li"]::before { content: "•"; position: absolute; inset-inline-start: 0.5em; color: var(--accent); font-weight: 700; }
 .words blockquote, .words p[data-t="quote"] { padding-inline-start: 0.9em; border-inline-start: 3px solid var(--accent); font-style: italic; }
-.words .checks li::before, .words p[data-t="todo"]::before { content: ""; position: absolute; inset-inline-start: 0.1em; inset-block-start: 0.4em; box-sizing: border-box; inline-size: 1em; block-size: 1em; border: 1.5px solid var(--accent); border-radius: 4px; font-size: 0.95em; }
-.words .checks li[data-done="true"]::before, .words p[data-t="todo"][data-done="true"]::before { content: "✓"; display: grid; place-items: center; background: var(--accent); color: var(--paper); font-size: 0.95em; line-height: 1; }
+.words .checks li::before, .box::before { content: ""; position: absolute; inset-inline-start: 0.1em; inset-block-start: 0.4em; box-sizing: border-box; inline-size: 1em; block-size: 1em; border: 1.5px solid var(--accent); border-radius: 4px; font-size: 0.95em; }
+.words .checks li[data-done="true"]::before, .box:checked::before { content: "✓"; display: grid; place-items: center; background: var(--accent); color: var(--paper); font-size: 0.95em; line-height: 1; }
 .words .checks li[data-done="true"], .words p[data-t="todo"][data-done="true"] { color: color-mix(in srgb, var(--paper-ink) 70%, transparent); text-decoration: line-through; }
 .words mark, .result mark { border-radius: 2px; background: #ffe08a; color: #2b2a27; }
 .gap { block-size: 0.8em; }
+/* The page, with the boxes of its checklist lines laid over their margin. */
+.sheetOfPaper { position: relative; min-inline-size: 0; }
+.box { appearance: none; position: absolute; inset-inline-start: 0; inline-size: 1.6em; block-size: 1lh; margin: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; line-height: inherit; cursor: pointer; }
+.box:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -1px; }
 .page { position: relative; min-block-size: clamp(12rem, 38vh, 26rem); outline: 0; cursor: text; }
 .paper:has(.photos) .page { min-block-size: 7rem; }
 .page p { scroll-margin-block: 24px 84px; }
@@ -147,7 +152,7 @@
 .mood[aria-pressed="true"] { border-color: var(--green); background: var(--green-soft); color: var(--ink); font-weight: 600; }
 .energy { display: inline-flex; align-items: center; }
 .energy .muted { margin-inline-end: 6px; }
-.energy button { display: grid; place-items: center; inline-size: 28px; block-size: 32px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--muted) 55%, transparent); cursor: pointer; }
+.energy button { display: grid; place-items: center; inline-size: 28px; block-size: 32px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: color-mix(in srgb, var(--muted) 85%, transparent); cursor: pointer; }
 .energy button:hover { background: var(--panel-soft); }
 .energy button[data-on] { color: var(--amber); }
 .energy button[data-on] svg { fill: currentColor; }
@@ -160,6 +165,8 @@
 .tool[aria-pressed="true"], .tool[aria-expanded="true"] { border-color: var(--line-strong); background: var(--panel-soft); }
 .rule { inline-size: 1px; block-size: 20px; margin-inline: 5px; background: var(--line); }
 .status { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--text-sm); }
+.keyHint { color: var(--muted); font-size: var(--text-sm); }
+.barNote { flex: 1 1 100%; margin: 0; color: var(--red); font-size: var(--text-sm); }
 .status[data-tone="bad"] { color: var(--red); font-weight: 600; }
 .popoverHost { display: inline-flex; }
 .popover { position: fixed; inset: auto; z-index: var(--z-modal); inline-size: max-content; max-inline-size: calc(100vw - 16px); max-block-size: calc(100dvh - 16px); margin: 0; padding: 5px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); color: var(--ink); box-shadow: var(--shadow-lg); }
@@ -272,6 +279,7 @@
 
 .calendar { display: grid; gap: var(--space-2); }
 .calendarHead { display: flex; align-items: center; }
+.calendarFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-block-size: 28px; }
 .calendarHead h2 { flex: 1; margin: 0; font-size: var(--text-md); font-weight: 650; color: var(--ink); text-align: center; }
 .calendarHead .step { inline-size: 30px; block-size: 32px; }
 .grid { display: grid; gap: 3px; }

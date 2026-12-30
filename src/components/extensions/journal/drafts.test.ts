@@ -32,7 +32,31 @@ describe("saving diary entries", () => {
     draft.write({ mood: "good" });
     await vi.advanceTimersByTimeAsync(0);
     expect(update.mock.calls.map((c) => c.slice(2, 4))).toEqual([["rec_1", { mood: "good" }]]);
-    expect(draft.getState()).toEqual({ status: "saved", id: "rec_1" });
+    expect(draft.getState()).toMatchObject({ status: "saved", id: "rec_1", data: { author: "you", body: body("Hello"), mood: "good" } });
+  });
+  it("leaves a photo another window added alone when more is written during a save", async () => {
+    const answers: ((record: ReturnType<typeof stored>) => void)[] = [];
+    const update = vi.spyOn(journalApi, "update").mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const photos = (n: number) => `m_${String(n).padStart(24, "0")}.png`;
+    const draft = new EntryDraft(target(), stored("rec_1", { body: body("One"), photos: photos(1), mood: null }));
+    draft.write({ body: body("One two") });
+    await vi.advanceTimersByTimeAsync(0);
+    draft.write({ body: body("One two three") });
+    // Meanwhile the other window had added a photo and chosen a mood.
+    answers[0](stored("rec_1", { body: body("One two"), photos: `${photos(1)},${photos(2)}`, mood: "good" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(update.mock.calls.map((c) => c[3])).toEqual([{ body: body("One two") }, { body: body("One two three") }]);
+    expect(draft.data).toMatchObject({ body: body("One two three"), photos: `${photos(1)},${photos(2)}`, mood: "good" });
+    answers[1](stored("rec_1", { body: body("One two three"), photos: `${photos(1)},${photos(2)}`, mood: "good" }));
+    await vi.advanceTimersByTimeAsync(0);
+    // Words another window wrote come onto the page when something else is saved here.
+    const { turn } = draft.getState().words;
+    draft.write({ mood: "great" });
+    await vi.advanceTimersByTimeAsync(0);
+    answers[2](stored("rec_1", { body: body("Theirs"), mood: "great" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.getState().words).toEqual({ turn: turn + 1, by: null });
+    expect(draft.getState().data.body).toBe(body("Theirs"));
   });
   it("doesn't make an entry of a page nobody wrote on", async () => {
     const add = vi.spyOn(journalApi, "add");
@@ -99,6 +123,78 @@ describe("saving diary entries", () => {
     expect(draft.getState().status).toBe("refused");
     expect(update).toHaveBeenCalledOnce();
   });
+  it("stops saying that it saves once a new page is empty again", async () => {
+    const add = vi.spyOn(journalApi, "add").mockRejectedValue(failure(500));
+    const draft = new EntryDraft(target(), null);
+    draft.write({ body: body("H") }, "soon");
+    expect(draft.getState().status).toBe("waiting");
+    draft.write({ body: null }, "soon");
+    expect(draft.getState().status).toBe("clean");
+    // The same after a save that failed.
+    draft.write({ body: body("H") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.getState().status).toBe("failed");
+    draft.write({ body: null });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(draft.getState().status).toBe("clean");
+    expect(add).toHaveBeenCalledOnce();
+  });
+  it("doesn't say an empty new page is still being tried when a save fails after it was emptied", async () => {
+    let fail = (_: Error) => {};
+    vi.spyOn(journalApi, "add").mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
+    const draft = new EntryDraft(target(), null);
+    draft.write({ body: body("H") });
+    await vi.advanceTimersByTimeAsync(0);
+    draft.write({ body: null });
+    fail(failure(500));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(draft.getState().status).toBe("clean");
+    expect(journalApi.add).toHaveBeenCalledOnce();
+  });
+  it("saves a photo that Undo brought back to a page that couldn't be saved", async () => {
+    const photo = `m_${"1".padStart(24, "0")}.png`;
+    const add = vi.spyOn(journalApi, "add").mockRejectedValueOnce(failure(500)).mockImplementation(async (_e, _c, data) => stored("rec_1", data));
+    const draft = new EntryDraft(target(), null);
+    draft.addPhotos([photo]);
+    await vi.advanceTimersByTimeAsync(0);
+    draft.removePhoto(photo);
+    // A mood chosen and taken back leaves the page empty.
+    draft.write({ mood: "good" }, "soon");
+    draft.write({ mood: null }, "soon");
+    expect(draft.getState().status).toBe("clean");
+    draft.returnPhoto();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.getState()).toMatchObject({ status: "saved", id: "rec_1" });
+    expect(add.mock.lastCall![2]).toMatchObject({ photos: photo });
+  });
+  it("follows an entry another window moved to another day", async () => {
+    // The answer to a save here already has the other window's day, and the lists after it are of that same version.
+    vi.spyOn(journalApi, "update").mockImplementation(async (_e, _c, recordId, data) => stored(recordId, { ...data, date: "2026-12-31" }, "2026-12-30T10:05:00Z"));
+    const draft = draftFor(target(), stored("rec_1", { body: body("Moved"), date: "2026-12-30" }));
+    draft.write({ mood: "good" });
+    await vi.advanceTimersByTimeAsync(0);
+    const listed = draftFor(target("2026-12-31"), stored("rec_1", { body: body("Moved"), mood: "good", date: "2026-12-31" }, "2026-12-30T10:05:00Z"));
+    expect(listed).toBe(draft);
+    expect(draft.target.date).toBe("2026-12-31");
+    // A list read before that save says nothing about it.
+    draftFor(target(), stored("rec_1", { body: body("Moved"), date: "2026-12-30" }, "2026-12-30T10:04:00Z"));
+    expect(draft.target.date).toBe("2026-12-31");
+  });
+  it("makes a page the person's own once they start it again", async () => {
+    vi.spyOn(journalApi, "update").mockImplementation(async (_e, _c, recordId, data) => stored(recordId, data));
+    vi.spyOn(journalApi, "remove").mockResolvedValue({ ok: true });
+    const add = vi.spyOn(journalApi, "add").mockImplementation(async (_e, _c, data) => stored("rec_2", data));
+    const draft = new EntryDraft(target(), stored("rec_1", { body: body("Written by Alba"), author: "alba", status: "draft" }));
+    const release = draft.hold();
+    draft.write({ body: null });
+    await vi.advanceTimersByTimeAsync(1000);
+    release();
+    await vi.advanceTimersByTimeAsync(100);
+    draft.write({ body: body("Mine") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(add.mock.calls[0][2]).toMatchObject({ body: body("Mine"), author: "you" });
+    expect(add.mock.calls[0][2].status ?? null).toBeNull();
+  });
   it("keeps the words as a new entry when the old one was deleted elsewhere", async () => {
     vi.spyOn(journalApi, "update").mockRejectedValue(failure(404, "not_found"));
     const add = vi.spyOn(journalApi, "add").mockImplementation(async (_e, _c, data) => stored("rec_2", data));
@@ -151,6 +247,14 @@ describe("saving diary entries", () => {
     draft.write({ body: body("Closing") }, "soon");
     window.dispatchEvent(new Event("pagehide"));
     expect(add.mock.calls[0][3]).toMatchObject({ keepalive: true });
+    draft.forget();
+  });
+  it("sends only what changed as the page closes, so another window's photos stay", async () => {
+    const update = vi.spyOn(journalApi, "update").mockImplementation(async (_e, _c, recordId, data) => stored(recordId, data));
+    const draft = new EntryDraft(target(), stored("rec_1", { author: "you", body: body("One"), mood: "good", photos: "m_000000000000000000000001.png" }));
+    draft.write({ body: body("One two") }, "soon");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(update.mock.calls.filter((c) => c[0] === id).map((c) => c.slice(2))).toEqual([["rec_1", { body: body("One two") }, { keepalive: true }]]);
     draft.forget();
   });
 });

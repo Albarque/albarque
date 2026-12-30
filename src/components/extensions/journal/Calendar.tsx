@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import type { JournalDay } from "@/lib/server/extensions/runtime";
 import type { JournalCtx } from "./context";
+import { focusNext } from "./Day";
 import { formatDay, journalApi, localToday, markOptions, shiftDate, shiftMonth, type JournalConfig } from "./journal-client";
 import styles from "./journal.module.css";
 
@@ -37,14 +38,15 @@ export function useDayGrid({ across, down, first, last, onLeave }: { across: (da
   };
   return { root, current, setCurrent, onKeyDown };
 }
-/** One month with each day's mood or photo. Choosing a day goes to it. */
-export function Calendar({ ctx, config, month, days, selected, onMonth, onDay }: { ctx: JournalCtx; config: JournalConfig; month: string; days: JournalDay[]; selected: string | null; onMonth: (month: string) => void; onDay: (date: string) => void }) {
+/** One month with each day's mood or photo. Choosing a day goes to it. `days` is missing while they aren't known. */
+export function Calendar({ ctx, config, month, days, failed, selected, onMonth, onDay, onRetry }: { ctx: JournalCtx; config: JournalConfig; month: string; days?: JournalDay[]; failed: boolean; selected: string | null; onMonth: (month: string) => void; onDay: (date: string) => void; onRetry: () => void }) {
   const { copy, locale } = ctx;
   const marks = markOptions(config, locale);
-  const byDate = new Map(days.map((d) => [d.date, d]));
+  const byDate = new Map(days?.map((d) => [d.date, d]));
   const first = `${month}-01`;
   const last = shiftDate(shiftMonth(first, 1), -1);
   const today = localToday();
+  const heading = useRef<HTMLHeadingElement>(null);
   const title = formatDay(first, locale, { year: "numeric", month: "long" });
   const { root, current, setCurrent, onKeyDown } = useDayGrid({ across: shiftDate, down: (date, by) => shiftDate(date, by * 7), first, last, onLeave: (date) => onMonth(date.slice(0, 7)) });
   const inMonth = (date: string | null) => (date && date.slice(0, 7) === month ? date : null);
@@ -57,14 +59,14 @@ export function Calendar({ ctx, config, month, days, selected, onMonth, onDay }:
   const weekday = (i: number, weekday: "narrow" | "long") => new Intl.DateTimeFormat(locale, { weekday, timeZone: "UTC" }).format(new Date(Date.UTC(2026, 1, 1 + i)));
   const step = (months: number, label: string, icon: React.ReactNode) => {
     const to = shiftMonth(first, months).slice(0, 7);
-    return <button type="button" className={styles.step} aria-label={label} title={label} disabled={to > today.slice(0, 7)} onClick={() => onMonth(to)}>{icon}</button>;
+    return <button type="button" className={styles.step} aria-label={label} title={label} disabled={to > today.slice(0, 7)} onClick={() => { onMonth(to); focusNext(() => heading.current); }}>{icon}</button>;
   };
   return (
     <div className={styles.calendar}>
       <div className={styles.calendarHead}>
         {step(-12, copy("Previous year", "上一年", "前の年"), <ChevronsLeft size={16} aria-hidden="true" />)}
         {step(-1, copy("Previous month", "上个月", "前の月"), <ChevronLeft size={16} aria-hidden="true" />)}
-        <h2 aria-live="polite">{title}</h2>
+        <h2 ref={heading} tabIndex={-1} aria-live="polite">{title}</h2>
         {step(1, copy("Next month", "下个月", "次の月"), <ChevronRight size={16} aria-hidden="true" />)}
         {step(12, copy("Next year", "下一年", "次の年"), <ChevronsRight size={16} aria-hidden="true" />)}
       </div>
@@ -76,7 +78,7 @@ export function Calendar({ ctx, config, month, days, selected, onMonth, onDay }:
               if (!date) return <span key={`blank-${i}`} role="gridcell" />;
               const day = byDate.get(date);
               const mark = marks.find((m) => m.key === day?.mark);
-              const label = `${formatDay(date, locale)}, ${mark ? mark.label : day ? copy("written", "有日记", "日記あり") : copy("no entry", "没有日记", "日記なし")}`;
+              const label = [formatDay(date, locale), mark ? mark.label : day ? copy("written", "有日记", "日記あり") : days ? copy("no entry", "没有日记", "日記なし") : ""].filter(Boolean).join(", ");
               return (
                 <span key={date} role="gridcell">
                   <button type="button" className={styles.cell} data-date={date} data-has={day ? "true" : undefined} data-today={date === today ? "true" : undefined} aria-pressed={selected === date} aria-label={label} title={mark?.label}
@@ -91,7 +93,14 @@ export function Calendar({ ctx, config, month, days, selected, onMonth, onDay }:
           </div>
         ))}
       </div>
-      <p className={styles.muted}>{copy(`${days.length} ${days.length === 1 ? "day" : "days"} written`, `写了 ${days.length} 天`, `${days.length}日分`)}</p>
+      {days ? null : failed ? (
+        <p className={styles.note} role="alert" data-tone="bad">{copy("This month couldn't be loaded.", "无法加载这个月。", "この月を読み込めませんでした。")}
+          <button type="button" className={styles.link} onClick={() => { onRetry(); focusNext(() => heading.current); }}>{copy("Try again", "重试", "もう一度試す")}</button></p>
+      ) : <p className={styles.muted}>{copy("Loading…", "加载中…", "読み込み中…")}</p>}
+      <div className={styles.calendarFoot}>
+        {days ? <span className={styles.muted}>{copy(`${days.length} ${days.length === 1 ? "day" : "days"} written`, `写了 ${days.length} 天`, `${days.length}日分`)}</span> : null}
+        {month !== today.slice(0, 7) ? <button type="button" className={styles.link} onClick={() => { onMonth(today.slice(0, 7)); focusNext(() => heading.current); }}>{copy("This month", "本月", "今月")}</button> : null}
+      </div>
     </div>
   );
 }

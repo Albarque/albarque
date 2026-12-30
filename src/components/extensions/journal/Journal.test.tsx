@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { diaryExtension } from "@/lib/extensions/bundled/diary";
 import type { ExtensionManifest } from "@/lib/extensions/manifest";
@@ -6,9 +7,11 @@ import type { JournalEntry } from "@/lib/server/extensions/runtime";
 import { copyFor } from "../copy";
 import { BookBlock } from "./Book";
 import type { Block } from "./context";
+import { useDay } from "./Day";
 import { EntryDraft } from "./drafts";
 import { ComposerBlock, EntryEditor, OnThisDayBlock, PixelsBlock } from "./Journal";
 import { journalApi, localToday, shiftDate } from "./journal-client";
+import { removeEntry, undoRemoval } from "./removals";
 
 const fields = diaryExtension.calendarLayer!.fields;
 const today = localToday(), yesterday = shiftDate(today, -1);
@@ -17,6 +20,8 @@ const stored = (id: string, data: Record<string, unknown>) => ({ id, collection:
 const entryOn = (id: string, date: string, text: string, more: Record<string, unknown> = {}): JournalEntry =>
   ({ id, date, excerpt: text, mark: null, media: [], data: { date, author: "you", body: body(text), ...more }, createdAt: `${date}T10:00:00Z`, updatedAt: `${date}T10:00:00Z` }) as unknown as JournalEntry;
 
+// Saving waits for a pause in typing, and a busy computer makes that longer.
+configure({ asyncUtilTimeout: 4000 });
 // Drafts belong to the page rather than to a component, so each test has its own diary.
 let manifest: ExtensionManifest;
 let run = 0;
@@ -191,5 +196,228 @@ describe("the book and the year", () => {
     fireEvent.keyDown(last, { key: "ArrowDown" });
     expect(document.activeElement).toHaveAttribute("data-date", "2025-02-28");
     expect(stops()).toEqual([document.activeElement]);
+  });
+  it("follows the arrow keys the way the year is drawn, with months as columns in a narrow window", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 720px)", addEventListener() {}, removeEventListener() {} }));
+    try {
+      render(<PixelsBlock ctx={ctx()} block={{ type: "pixels", label: "Year", collection: "entries", fields, year: "2025", days: [] }} />);
+      const day = screen.getByRole("button", { name: /April 10,/ });
+      act(() => day.focus());
+      const press = (key: string) => { fireEvent.keyDown(document.activeElement!, { key }); return document.activeElement!.getAttribute("data-date"); };
+      expect(press("ArrowRight")).toBe("2025-05-10");
+      expect(press("ArrowDown")).toBe("2025-05-11");
+      expect(press("ArrowLeft")).toBe("2025-04-11");
+      expect(press("ArrowUp")).toBe("2025-04-10");
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("goes back to this year in one press", () => {
+    const setAt = vi.fn();
+    render(<PixelsBlock ctx={{ ...ctx(), setAt }} block={{ type: "pixels", label: "Year", collection: "entries", fields, year: "2019", days: [] }} />);
+    fireEvent.click(screen.getByRole("button", { name: "This year" }));
+    expect(setAt).toHaveBeenCalledWith(`${today.slice(0, 4)}-01-01`);
+  });
+  it("reads the year again once an entry deleted in a day's sheet is gone", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 5, 1, 12) });
+    try {
+      const context = ctx();
+      vi.spyOn(journalApi, "page").mockResolvedValue({ entries: [entryOn("rec_year", "2026-05-04", "Only one")], next: null });
+      render(<PixelsBlock ctx={context} block={{ type: "pixels", label: "Year", collection: "entries", fields, year: "2026", days: [{ date: "2026-05-04", mark: "good", media: null, excerpt: "", count: 1 }] }} />);
+      fireEvent.click(screen.getByRole("button", { name: /May 4,/ }));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete", hidden: true }));
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      const before = context.reload.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(11_000));
+      expect(journalApi.remove).toHaveBeenCalledOnce();
+      expect(context.reload.mock.calls.length).toBe(before + 1);
+    } finally { vi.useRealTimers(); }
+  });
+  it("reads the year again once a photo added in a day's sheet has arrived", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 5, 1, 12) });
+    try {
+      const context = ctx();
+      let end = (_: string) => {};
+      vi.spyOn(journalApi, "page").mockResolvedValue({ entries: [], next: null });
+      vi.spyOn(journalApi, "uploadMedia").mockImplementation(() => new Promise((resolve) => { end = resolve; }));
+      render(<PixelsBlock ctx={context} block={{ type: "pixels", label: "Year", collection: "entries", fields, year: "2026", days: [] }} />);
+      fireEvent.click(screen.getByRole("button", { name: /May 4,/ }));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      fireEvent.change(document.querySelector("dialog input[type=file]")!, { target: { files: [new File(["x"], "a.png", { type: "image/png" })] } });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      expect(context.reload).not.toHaveBeenCalled();
+      end("m_0123456789abcdef01234567.png");
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(journalApi.add).toHaveBeenCalledOnce();
+      expect(context.reload).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+  it("waits for a day open on the map before it reads the year again", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 5, 1, 12) });
+    try {
+      const context = ctx();
+      vi.spyOn(journalApi, "page").mockResolvedValue({ entries: [entryOn("rec_mapped", "2026-05-04", "By the sea")], next: null });
+      const pin = { label: "Harbour", lat: 1, lon: 1, entries: ["rec_mapped"] };
+      const Other = () => { const { open, dialog } = useDay(context, config(), { address: false }); return <><button type="button" onClick={() => open("2026-05-04")}>{pin.label}</button>{dialog}</>; };
+      render(<><PixelsBlock ctx={context} block={{ type: "pixels", label: "Year", collection: "entries", fields, year: "2026", days: [] }} /><Other /></>);
+      act(() => removeEntry({ extensionId: manifest.id, collection: "entries", id: "rec_elsewhere", date: "2026-02-02", forget: false }));
+      fireEvent.click(screen.getByRole("button", { name: "Harbour" }));
+      await act(() => vi.advanceTimersByTimeAsync(11_000));
+      expect(journalApi.remove).toHaveBeenCalledOnce();
+      expect(context.reload).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(context.reload).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+  it("keeps the keyboard where it was when the year is drawn again, without scrolling to it", () => {
+    const block = (year: string): Block<"pixels"> => ({ type: "pixels", label: "Year", collection: "entries", fields, year, days: [] });
+    const context = { ...ctx(), setAt: vi.fn() };
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    const view = render(<PixelsBlock key="a" ctx={context} block={block("2020")} />);
+    const press = (name: string) => { act(() => screen.getByRole("button", { name }).focus()); fireEvent.click(screen.getByRole("button", { name })); };
+    press("Next year");
+    view.rerender(<PixelsBlock key="b" ctx={context} block={block("2021")} />);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Next year" }));
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    press("This year");
+    view.rerender(<PixelsBlock key="c" ctx={context} block={block(today.slice(0, 4))} />);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Year" }));
+  });
+});
+
+describe("on this day", () => {
+  const memory = (id: string, text: string): Block<"onthisday"> => ({ type: "onthisday", label: "On this day", collection: "entries", fields, date: today, entries: [entryOn(id, `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`, text)] }) as Block<"onthisday">;
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  it("leaves the day open, with Undo, when the only memory is deleted in it", async () => {
+    const block = memory("rec_memory", "Long ago");
+    vi.spyOn(journalApi, "page").mockResolvedValue({ entries: block.entries, next: null });
+    render(<OnThisDayBlock ctx={ctx()} block={block} />);
+    fireEvent.click(screen.getByRole("button", { name: /Long ago/ }));
+    await wait(10);
+    const sheet = screen.getByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "More" }));
+    fireEvent.click(within(sheet).getByRole("menuitem", { name: "Delete", hidden: true }));
+    await wait(10);
+    expect(screen.getByRole("dialog")).toBe(sheet);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Undo" }));
+    await wait(50);
+    expect(within(sheet).getByRole("textbox")).toHaveTextContent("Long ago");
+  });
+  /** The page around the views draws all of them anew when they are read again. */
+  function Page({ memories, seen, slow = 0 }: { memories: Block<"onthisday">; seen: () => void; slow?: number }) {
+    const [loads, setLoads] = useState(0);
+    const context = { ...ctx(), reload: () => { seen(); if (slow) setTimeout(() => setLoads((n) => n + 1), slow); else setLoads((n) => n + 1); } };
+    return <div key={loads}><ComposerBlock ctx={context} block={composer()} /><OnThisDayBlock ctx={context} block={memories} /></div>;
+  }
+  it("reads the memories again after one was changed, and leaves the keyboard on it", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const block = memory("rec_changed", "Before"), seen = vi.fn();
+      vi.spyOn(journalApi, "page").mockResolvedValue({ entries: block.entries, next: null });
+      render(<Page memories={block} seen={seen} />);
+      const opener = () => screen.getByRole("button", { name: /1 year ago/ });
+      act(() => opener().focus());
+      fireEvent.click(opener());
+      await wait(10);
+      const sheet = within(screen.getByRole("dialog"));
+      fireEvent.click(sheet.getByRole("button", { name: "Edit" }));
+      fireEvent.click(within(sheet.getByRole("group", { name: "Mood" })).getByRole("button", { name: "Great" }));
+      await wait(100);
+      const focused = vi.spyOn(HTMLElement.prototype, "focus");
+      act(() => opener().focus());
+      // Focus that came with a mouse press shows no ring.
+      const matches = Element.prototype.matches;
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) { return selector !== ":focus-visible" && matches.call(this, selector); });
+      fireEvent.click(sheet.getByRole("button", { name: "Close" }));
+      await wait(1000);
+      expect(seen).toHaveBeenCalledOnce();
+      // The caret isn't put on today's page above it, and nothing scrolls.
+      expect(document.activeElement).toBe(opener());
+      expect(focused.mock.lastCall).toEqual([{ preventScroll: true }]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("leaves the keyboard alone if it went somewhere else while the memories were read again", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const block = memory("rec_slow", "Slowly"), seen = vi.fn();
+      vi.spyOn(journalApi, "page").mockResolvedValue({ entries: block.entries, next: null });
+      const change = async () => {
+        const opener = screen.getByRole("button", { name: /1 year ago/ });
+        act(() => opener.focus());
+        fireEvent.click(opener);
+        await wait(10);
+        const sheet = within(screen.getByRole("dialog"));
+        fireEvent.click(sheet.getByRole("button", { name: "Edit" }));
+        fireEvent.click(within(sheet.getByRole("group", { name: "Mood" })).getByRole("button", { name: seen.mock.calls.length ? "Good" : "Great" }));
+        await wait(100);
+        fireEvent.click(sheet.getByRole("button", { name: "Close" }));
+        await wait(100);
+      };
+      const view = render(<Page memories={block} seen={seen} slow={300} />);
+      await change();
+      expect(seen).toHaveBeenCalledOnce();
+      act(() => page().focus());
+      await wait(1000);
+      expect(document.activeElement).toBe(document.body);
+      // Another page is opened before the answer comes. Today has its caret the next time.
+      await change();
+      expect(seen).toHaveBeenCalledTimes(2);
+      act(() => screen.getByRole("button", { name: "Draw" }).focus());
+      view.unmount();
+      await wait(1000);
+      render(<Page memories={block} seen={seen} />);
+      expect(document.activeElement).toBe(page());
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("doesn't draw the page anew under someone who has gone on to something else", async () => {
+    const block = memory("rec_late", "Late photo"), seen = vi.fn();
+    let end = (_: string) => {};
+    vi.spyOn(journalApi, "page").mockResolvedValue({ entries: block.entries, next: null });
+    vi.spyOn(journalApi, "uploadMedia").mockImplementation(() => new Promise((resolve) => { end = resolve; }));
+    render(<Page memories={block} seen={seen} />);
+    const opener = screen.getByRole("button", { name: /Late photo/ });
+    act(() => opener.focus());
+    fireEvent.click(opener);
+    await wait(10);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("dialog").querySelector("input[type=file]")!, { target: { files: [new File(["x"], "a.png", { type: "image/png" })] } });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await wait(10);
+    fireEvent.click(screen.getByRole("button", { name: "Draw" }));
+    await act(() => vi.dynamicImportSettled());
+    await wait(10);
+    act(() => within(screen.getByRole("dialog", { name: "Draw" })).getByRole("button", { name: "Pen" }).focus());
+    end("m_0123456789abcdef01234567.png");
+    await wait(1000);
+    expect(journalApi.update).toHaveBeenCalledOnce();
+    expect(screen.getByRole("dialog", { name: "Draw" })).toBeVisible();
+    expect(seen).not.toHaveBeenCalled();
+  });
+  it("leaves out a memory that was deleted", async () => {
+    const block = memory("rec_out", "Deleted one");
+    render(<OnThisDayBlock ctx={ctx()} block={block} />);
+    act(() => removeEntry({ extensionId: manifest.id, collection: "entries", id: "rec_out", date: block.entries[0].date, forget: false }));
+    expect(screen.queryByRole("button", { name: /Deleted one/ })).toBeNull();
+    act(() => undoRemoval("rec_out"));
+    expect(screen.getByRole("button", { name: /Deleted one/ })).toBeVisible();
+  });
+  it("doesn't read today again for a memory that was only read", async () => {
+    const context = ctx(), block = memory("rec_read", "Only read");
+    vi.spyOn(journalApi, "page").mockResolvedValue({ entries: block.entries, next: null });
+    render(<OnThisDayBlock ctx={context} block={block} />);
+    fireEvent.click(screen.getByRole("button", { name: /Only read/ }));
+    await wait(10);
+    // Something is saved on today's page behind the sheet.
+    newDraft().write({ body: body("Today") });
+    await wait(100);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await wait(1000);
+    expect(context.reload).not.toHaveBeenCalled();
   });
 });

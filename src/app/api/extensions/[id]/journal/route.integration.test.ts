@@ -93,6 +93,16 @@ describe("reading a diary", () => {
     expect(book.type === "book" && book.years.reduce((n, y) => n + y.entries, 0)).toBe(2501);
   });
 
+  it("opens Today on 29 February, with only the years that had one", async () => {
+    for (const date of ["2024-02-29", "2027-02-28", "2027-03-01", "2028-01-29"]) await add({ date, body: words(`Written on ${date}`) });
+    const diary = await openExtension(LOCAL_USER_ID, DIARY, { now: new Date("2028-02-29T12:00:00Z") } as never);
+    for (const [today, expected] of [["2028-02-28", ["2027-02-28"]], ["2028-02-29", ["2028-01-29", "2024-02-29"]], ["2028-03-01", ["2027-03-01"]]] as const) {
+      const view = await resolveView({ ...diary, today }, "today", "en");
+      const memories = view.blocks.find((b) => b.type === "onthisday");
+      expect(memories?.type === "onthisday" && memories.entries.map((e) => e.date)).toEqual(expected);
+    }
+  });
+
   it("shows nobody else's entries", async () => {
     await add({ date: "2026-12-01", body: words("Mine") });
     principal = OTHER;

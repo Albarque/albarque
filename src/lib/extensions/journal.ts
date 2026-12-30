@@ -69,11 +69,11 @@ export function richTextPlain(value: unknown, maxLength = Infinity): string {
 }
 /**
  * Whether an entry holds nothing: no words, mood, energy or photos. A page style, a layout or the
- * private mark is not something written.
+ * private mark is not something written. Text that can't be read, such as one that grew too long, is.
  */
 export function isBlankEntry(fields: JournalFields, data: Record<string, unknown>) {
   const doc = parseRichText(data[fields.text]);
-  return !doc?.blocks.some((b) => b.text.trim())
+  return doc !== null && !doc.blocks.some((b) => b.text.trim())
     && !(fields.mark && data[fields.mark]) && !(fields.energy && typeof data[fields.energy] === "number")
     && !(fields.media && mediaIds(data[fields.media]).length);
 }

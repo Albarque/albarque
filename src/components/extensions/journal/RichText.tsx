@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref, type RefObject } from "react";
 import { matchRanges } from "@/lib/extensions/journal-search";
 import { parseRichText, richTextPlain, type RichBlock, type RichBlockType, type RichDoc } from "@/lib/extensions/journal";
-import { applyShortcut, blocksFromText, caret, deleteSelection, ends, fits, insertBlocks, insertText, isCaret, joinBackward, joinForward, selectedBlocks, setBlockType, splitBlock, splitLongBlocks, toggleDone, type Edit, type Point, type Selected } from "./rich-text-edits";
+import { appendText, applyShortcut, blocksFromText, caret, deleteSelection, ends, fits, insertBlocks, insertText, isCaret, joinBackward, joinForward, selectedBlocks, setBlockType, splitBlock, splitLongBlocks, toggleDone, type Edit, type Point, type Selected } from "./rich-text-edits";
 import styles from "./journal.module.css";
 /**
  * The page people write on: one editable area, so selecting, copying and
@@ -15,8 +15,10 @@ import styles from "./journal.module.css";
 export type RichTextHandle = {
   setType: (type: RichBlockType) => void;
   insert: (text: string) => void;
-  /** Put the caret at the end, or in the first empty line (a prompt's answer). */
-  focus: (where?: "end" | "answer") => void;
+  /** Add words after what is written by now, without moving the caret of someone still writing. */
+  append: (text: string) => void;
+  /** Put the caret at the end, in the first empty line (a prompt's answer), or back where it was. */
+  focus: (where?: "end" | "answer" | "back") => void;
 };
 /** Pasting between entries keeps lists, headings and checklists. */
 const CLIPBOARD = "application/x-albarque-page";
@@ -107,30 +109,68 @@ function place(root: HTMLElement, { block, offset }: Point): [Node, number] {
 function drawSelection(root: HTMLElement, { anchor, focus }: Selected) {
   root.ownerDocument.getSelection()?.setBaseAndExtent(...place(root, anchor), ...place(root, focus));
 }
-/** A change made by code doesn't scroll by itself, so follow the caret. */
-function followCaret(root: HTMLElement, at: Selected) {
-  const element = root.childNodes[at.focus.block];
-  if (element instanceof HTMLElement) element.scrollIntoView?.({ block: "nearest" });
+/** Where the line with the caret is on screen. */
+function caretLine(root: HTMLElement, { focus }: Selected): DOMRect | undefined {
+  const [node, offset] = place(root, focus);
+  const range = root.ownerDocument.createRange();
+  range.setStart(node, offset);
+  // Between two lines a caret belongs to both; the character after it says which one it is drawn on.
+  if (node.nodeType === Node.TEXT_NODE && offset < (node as Text).data.length) range.setEnd(node, offset + 1);
+  else if (node.nodeType === Node.TEXT_NODE && offset) range.setStart(node, offset - 1);
+  const lines = range.getClientRects?.() ?? [];
+  const element = (node instanceof HTMLElement ? node : node.parentElement)?.getBoundingClientRect();
+  const line = lines[lines.length - 1];
+  // After a line break the caret is one line further down, at the paragraph's end.
+  if (line && element && range.toString() === "\n" && range.endOffset === offset) return new DOMRect(line.x, element.bottom - line.height, line.width, line.height);
+  return line ?? element;
+}
+function scrollerOf(element: HTMLElement) {
+  for (let at = element.parentElement; at; at = at.parentElement) if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return at;
+  return element.ownerDocument.scrollingElement;
+}
+/** Space kept above and below the line being written. */
+const MARGIN = 20;
+/**
+ * Keep the line with the caret in sight. The browser doesn't scroll after a change made by code, and
+ * it doesn't know that `cover`, the toolbar at the bottom of the window, lies over the page.
+ */
+const followCaret = (root: HTMLElement, at: Selected, cover?: HTMLElement | null) => keepInView(root, caretLine(root, at), cover);
+function keepInView(root: HTMLElement, line: DOMRect | undefined, cover?: HTMLElement | null) {
+  const scroller = scrollerOf(root);
+  if (!line || !scroller) return;
+  const view = scroller === root.ownerDocument.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
+  const top = Math.max(0, view.top) + MARGIN;
+  const bottom = Math.min(window.innerHeight, view.bottom, cover?.getBoundingClientRect().top ?? Infinity) - MARGIN;
+  if (line.bottom > bottom) scroller.scrollTop += Math.min(line.bottom - bottom, line.top - top);
+  else if (line.top < top) scroller.scrollTop -= top - line.top;
 }
 
 /* ---------- Writing ---------- */
 
 type Step = Edit & { typing: boolean; time: number };
-export function RichTextEditor({ value, onChange, onType, onRefused, label, placeholder, autoFocus, ref }: {
+export function RichTextEditor({ value, onChange, onType, onRefused, label, placeholder, emptyItem, autoFocus, cover, ref }: {
   value: RichDoc; onChange: (doc: RichDoc) => void;
   /** The style of the paragraph the caret is in, or null when it isn't on the page. */
   onType?: (type: RichBlockType | null) => void;
   /** An edit would make the entry too long to keep, so it wasn't made. */
   onRefused?: () => void;
   label: string; placeholder: string; autoFocus?: boolean; ref?: Ref<RichTextHandle>;
+  /** Names the box of a checklist item with nothing written in it. */
+  emptyItem?: string;
+  /** What lies over the bottom of the page: the line being written is kept above it. */
+  cover?: RefObject<HTMLElement | null>;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const state = useRef<Edit>({ doc: value, at: caret(value.blocks.length - 1, value.blocks[value.blocks.length - 1].text.length) });
   const past = useRef<Step[]>([]);
   const future = useRef<Step[]>([]);
   const sent = useRef(value);
-  const composing = useRef(false);
+  /** While an input method composes: how the page was before, to go back to if the words don't fit. */
+  const composing = useRef<{ from: Edit; past: Step[] } | null>(null);
+  /** Words that arrived while an input method was at work, which a redrawn page would break off. */
+  const later = useRef<string[]>([]);
   const told = useRef<RichBlockType | null>(null);
+  const over = useRef(cover);
   const events = useRef({ onChange, onType, onRefused });
   useLayoutEffect(() => { events.current = { onChange, onType, onRefused }; });
 
@@ -158,19 +198,26 @@ export function RichTextEditor({ value, onChange, onType, onRefused, label, plac
   const take = (next: Edit, draw = true) => {
     const page = root.current;
     const split = splitLongBlocks(next);
+    const moved = JSON.stringify(split.at) !== JSON.stringify(state.current.at);
     state.current = split;
     if (page && (draw || split !== next)) {
       drawPage(page, split.doc);
-      if (page.ownerDocument.activeElement === page) { drawSelection(page, split.at); followCaret(page, split.at); }
+      if (page.ownerDocument.activeElement === page) {
+        drawSelection(page, split.at);
+        // Ticking an item elsewhere on the page leaves the view where it is.
+        if (moved) followCaret(page, split.at, cover?.current);
+      }
     }
     mark();
     tellType();
     if (split.doc !== sent.current) { sent.current = split.doc; events.current.onChange(split.doc); }
   };
+  /** Too long to keep. A page that already is can still be made shorter. */
+  const refuse = (next: RichDoc, from: RichDoc) => !fits(next) && (fits(from) || JSON.stringify(next).length >= JSON.stringify(from).length);
   const edit = (change: (from: Edit) => Edit, typing = false) => {
     const next = splitLongBlocks(change(state.current));
     if (next.doc === state.current.doc) { take(next); return; }
-    if (!fits(next.doc)) { events.current.onRefused?.(); take(state.current); return; }
+    if (refuse(next.doc, state.current.doc)) { events.current.onRefused?.(); take(state.current); return; }
     remember(typing);
     take(next);
   };
@@ -188,8 +235,15 @@ export function RichTextEditor({ value, onChange, onType, onRefused, label, plac
     const doc = readPage(page);
     const at = readSelection(page) ?? state.current.at;
     if (JSON.stringify(doc) === JSON.stringify(state.current.doc)) { state.current = { ...state.current, at }; if (!composing.current) take(state.current); return; }
-    if (composing.current) { remember(true); state.current = { doc, at }; mark(); sent.current = doc; events.current.onChange(doc); return; }
-    if (!fits(splitLongBlocks({ doc, at }).doc)) { events.current.onRefused?.(); take(state.current); return; }
+    if (composing.current) {
+      remember(true);
+      state.current = { doc, at };
+      mark();
+      if (page.ownerDocument.activeElement === page) followCaret(page, at, cover?.current);
+      if (fits(splitLongBlocks(state.current).doc)) { sent.current = doc; events.current.onChange(doc); }
+      return;
+    }
+    if (refuse(splitLongBlocks({ doc, at }).doc, state.current.doc)) { events.current.onRefused?.(); take(state.current); return; }
     remember(true);
     take({ doc, at });
     const shortcut = typed === " " || typed === "\u3000" ? applyShortcut(state.current) : null;
@@ -197,11 +251,39 @@ export function RichTextEditor({ value, onChange, onType, onRefused, label, plac
     if (shortcut) { remember(false); take(shortcut); }
   };
 
-  // A new document from outside (page style, speech) replaces what is here, as one step to undo.
+  const append = (text: string) => {
+    if (composing.current) { later.current.push(text); return; }
+    const page = root.current;
+    const here = page && readSelection(page);
+    if (here) state.current = { ...state.current, at: here };
+    edit(({ doc, at }) => {
+      const next = appendText(doc, text);
+      const last = next.blocks.length - 1;
+      // Someone writing stays where they are, unless that was the empty line at the end that the words went into.
+      const { t, text: written } = doc.blocks[doc.blocks.length - 1];
+      const stays = page && page.ownerDocument.activeElement === page && !(at.focus.block === doc.blocks.length - 1 && t === "p" && !written.trim());
+      return { doc: next, at: stays ? at : caret(last, next.blocks[last].text.length) };
+    });
+  };
+  /** The input method is done. What it wrote is kept if it fits, and otherwise the page is as it was. */
+  const composed = () => {
+    const start = composing.current, page = root.current;
+    composing.current = null;
+    if (!start || !page) return;
+    const at = readSelection(page) ?? state.current.at;
+    if (refuse(splitLongBlocks({ doc: readPage(page), at }).doc, start.from.doc)) {
+      past.current = start.past;
+      take(start.from);
+      // Last, because a change to the page puts the message away.
+      events.current.onRefused?.();
+    } else read(null);
+    for (const text of later.current.splice(0)) append(text);
+  };
+  // A new document from outside (page style, another view of the entry) replaces what is here, as one step to undo.
   useLayoutEffect(() => {
     const page = root.current;
     if (!page) return;
-    if (value !== sent.current) {
+    if (value !== sent.current && JSON.stringify(value) !== JSON.stringify(state.current.doc)) {
       remember(false);
       sent.current = value;
       const last = value.blocks.length - 1;
@@ -211,16 +293,49 @@ export function RichTextEditor({ value, onChange, onType, onRefused, label, plac
     mark();
   }, [value]);
 
-  const handlers = useRef({ edit, read, undo, redo, tellType, take });
-  useLayoutEffect(() => { handlers.current = { edit, read, undo, redo, tellType, take }; });
+  /* The boxes of checklist lines lie over the page's margin, because nothing but text can be on the page itself. */
+  const boxes = useRef<HTMLDivElement>(null);
+  const align = () => {
+    const page = root.current;
+    for (const box of boxes.current?.querySelectorAll<HTMLElement>("[data-block]") ?? []) {
+      const line = page?.children[Number(box.dataset.block)];
+      if (line instanceof HTMLElement) box.style.insetBlockStart = `${line.offsetTop}px`;
+    }
+  };
+  useLayoutEffect(align);
+  useEffect(() => {
+    if (!root.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(align);
+    observer.observe(root.current);
+    return () => observer.disconnect();
+  }, []);
+  // The toolbar can grow, to say something, over a line that was in sight.
+  useEffect(() => {
+    const page = root.current, bar = cover?.current;
+    if (!page || !bar || typeof ResizeObserver === "undefined") return;
+    let top = bar.getBoundingClientRect().top;
+    const observer = new ResizeObserver(() => {
+      const line = page.ownerDocument.activeElement === page ? caretLine(page, state.current.at) : undefined, before = top;
+      top = bar.getBoundingClientRect().top;
+      if (line && line.bottom <= before && line.bottom > top) keepInView(page, line, bar);
+    });
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [cover]);
+  const tick = (block: number) => edit((e) => ({ ...e, doc: toggleDone(e.doc, block) }));
+
+  const handlers = useRef({ edit, read, composed, append, undo, redo, tellType, tick });
+  useLayoutEffect(() => { handlers.current = { edit, read, composed, append, undo, redo, tellType, tick }; });
   useEffect(() => {
     const page = root.current;
     if (!page) return;
-    const document = page.ownerDocument;
+    const document = page.ownerDocument, late = later.current;
+    /** The caret was moved with a key, so it can be somewhere out of sight. */
+    let byKey = false;
     const here = () => { const at = readSelection(page); if (at) state.current = { ...state.current, at }; return state.current; };
     const onSelect = () => {
       if (composing.current) return;
-      if (document.activeElement === page) here();
+      if (document.activeElement === page) { here(); if (byKey) followCaret(page, state.current.at, over.current?.current); }
       handlers.current.tellType();
     };
     const onBeforeInput = (event: InputEvent) => {
@@ -253,8 +368,8 @@ export function RichTextEditor({ value, onChange, onType, onRefused, label, plac
       event.preventDefault();
     };
     const onInput = (event: Event) => handlers.current.read((event as InputEvent).inputType === "insertText" ? (event as InputEvent).data : null);
-    const onStart = () => { here(); composing.current = true; };
-    const onEnd = () => { composing.current = false; handlers.current.read(null); };
+    const onStart = () => { composing.current = { from: here(), past: past.current }; };
+    const onEnd = () => handlers.current.composed();
     const copy = (event: ClipboardEvent) => {
       const current = here();
       if (isCaret(current.at) || !event.clipboardData) return;
@@ -283,25 +398,20 @@ export function RichTextEditor({ value, onChange, onType, onRefused, label, plac
       put(event.dataTransfer);
     };
     const onKey = (event: KeyboardEvent) => {
+      // Selecting everything puts the caret at the end, and the page stays where it is.
+      byKey = !((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a");
       if (event.isComposing || event.keyCode === 229) return;
-      const { edit, undo, redo } = handlers.current;
+      const { tick, undo, redo } = handlers.current;
       const key = event.key.toLowerCase();
       if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
         event.preventDefault();
         if (key === "y" || event.shiftKey) redo(); else undo();
       } else if ((event.ctrlKey || event.metaKey) && key === "enter") {
         const { at, doc } = here();
-        if (doc.blocks[at.focus.block]?.t === "todo") { event.preventDefault(); edit((e) => ({ ...e, doc: toggleDone(e.doc, at.focus.block) })); }
+        if (doc.blocks[at.focus.block]?.t === "todo") { event.preventDefault(); tick(at.focus.block); }
       }
     };
-    // The box of a checklist line is drawn in its margin; a press there ticks it.
-    const onPress = (event: MouseEvent) => {
-      const line = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("p[data-t=todo]") : null;
-      if (!line || event.clientX > line.getBoundingClientRect().left + parseFloat(getComputedStyle(line).paddingInlineStart)) return;
-      event.preventDefault();
-      const block = [...page.children].indexOf(line);
-      handlers.current.edit((e) => ({ ...e, doc: toggleDone(e.doc, block) }));
-    };
+    const onPress = () => { byKey = false; };
     const noDrag = (event: Event) => event.preventDefault();
     document.addEventListener("selectionchange", onSelect);
     page.addEventListener("beforeinput", onBeforeInput);
@@ -330,30 +440,48 @@ export function RichTextEditor({ value, onChange, onType, onRefused, label, plac
       page.removeEventListener("mousedown", onPress);
       page.removeEventListener("dragstart", noDrag);
       page.removeEventListener("blur", onSelect);
+      // Taken off the page in the middle of a word: what was waiting for its end isn't lost.
+      const waiting = late.splice(0).join("\n\n");
+      const next = waiting ? appendText(state.current.doc, waiting) : null;
+      if (next && fits(next)) events.current.onChange(next);
     };
   }, []);
 
-  const focus = (where: "end" | "answer" = "end") => {
+  const focus = (where: "end" | "answer" | "back" = "end") => {
     const page = root.current;
     if (!page) return;
     const { blocks } = state.current.doc;
     const answer = where === "answer" ? blocks.findIndex((b) => !b.text && b.t !== "h") : -1;
     const block = answer >= 0 ? answer : blocks.length - 1;
-    state.current = { ...state.current, at: caret(block, blocks[block].text.length) };
+    if (where !== "back") state.current = { ...state.current, at: caret(block, blocks[block].text.length) };
+    const { at } = state.current;
     page.focus();
-    drawSelection(page, state.current.at);
-    followCaret(page, state.current.at);
+    state.current = { ...state.current, at };
+    drawSelection(page, at);
+    followCaret(page, at, cover?.current);
     tellType();
   };
   useImperativeHandle(ref, () => ({
     setType: (type) => { root.current?.focus(); handlers.current.edit((e) => setBlockType(e, type)); },
     insert: (text) => { root.current?.focus(); handlers.current.edit((e) => insertText(e, text)); },
+    append: (text) => handlers.current.append(text),
     focus,
   }));
   const first = useRef({ autoFocus, focus });
   useEffect(() => { if (first.current.autoFocus) first.current.focus(value.blocks.some((b) => b.t === "h" && b.text) ? "answer" : "end"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div ref={root} className={`${styles.words} ${styles.page}`} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label} aria-placeholder={placeholder} data-placeholder={placeholder} />;
+  return (
+    <div className={styles.sheetOfPaper}>
+      <div ref={root} className={`${styles.words} ${styles.page}`} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label} aria-placeholder={placeholder} data-placeholder={placeholder} />
+      <div ref={boxes} className={styles.words}>
+        {value.blocks.map((b, i) => b.t !== "todo" ? null : (
+          <input key={i} type="checkbox" className={styles.box} data-block={i} checked={Boolean(b.done)} aria-label={b.text.trim() || emptyItem}
+            // A press ticks the item and leaves the caret, and a phone's keyboard, where they are.
+            onMouseDown={(e) => e.preventDefault()} onFocus={(e) => { if (root.current) keepInView(root.current, e.currentTarget.getBoundingClientRect(), cover?.current); }} onChange={() => handlers.current.tick(i)} />
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /* ---------- Reading ---------- */

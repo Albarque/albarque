@@ -4,7 +4,7 @@ import { needsConversion, transactionCurrency, categoryColor, currencyDigits } f
 import { accessKey, canAsk, NUTRITION, WORKOUT } from "@/lib/extensions/access";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
 import { permissionsGranted, type Aggregate, type Binding, type DateRange, type ExtensionManifest, type ExtensionTool, type JournalFields, type RecordFilter, type ViewBlock } from "@/lib/extensions/manifest";
-import { isBlankEntry, lookBack, mediaIds, monthDay, monthsBefore, richTextPlain } from "@/lib/extensions/journal";
+import { isBlankEntry, lookBack, mediaIds, monthsBefore, richTextPlain } from "@/lib/extensions/journal";
 import { addDays, cleanSender, localDate, matchesWhere, senderFor, rangeEnd, rangeStart, type Period, type RecordData } from "@/lib/extensions/records";
 import { evaluateFormula, FormulaInputMissing } from "@/lib/extensions/formula";
 import { catalogExtension } from "./catalog";
@@ -828,7 +828,7 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
         const first = oldest ? Number(dayOf(context, block.collection, oldest).slice(0, 4)) : Infinity;
         const thisYear = Number(context.today.slice(0, 4));
         const days = [monthsBefore(context.today, 1), monthsBefore(context.today, 6)];
-        for (let year = thisYear - 1; year >= Math.max(first, thisYear - 120); year--) days.push(`${String(year).padStart(4, "0")}-${monthDay(context.today)}`);
+        for (let year = thisYear - 1; year >= Math.max(first, thisYear - 120); year--) days.push(monthsBefore(context.today, 12 * (thisYear - year)));
         const records = (await Promise.all(days.filter((day) => day !== undefined).map((day) => context.records.list(block.collection, { from: day, to: day })))).flat()
           .filter(shown(block.fields)).filter((r) => lookBack(context.today, dayOf(context, block.collection, r)) !== undefined);
         return { type: "onthisday", label: text(block.label), collection: block.collection, fields: block.fields, date: context.today,

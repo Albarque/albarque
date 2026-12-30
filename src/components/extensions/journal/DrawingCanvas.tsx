@@ -14,9 +14,9 @@ type Tool = "pen" | "highlighter" | "eraser";
 /**
  * A page to draw on with a pen, a highlighter and an eraser. Works with a
  * mouse, a pen or a finger. Saves a PNG the diary keeps like a photo. `onSave`
- * resolves to whether it was kept, and closing asks first when there are strokes.
+ * resolves to whether it was kept, or to why not, and closing asks first when there are strokes.
  */
-export function DrawingCanvas({ copy, onSave, onClose }: { copy: Copy; onSave: (png: Blob) => Promise<boolean>; onClose: () => void }) {
+export function DrawingCanvas({ copy, onSave, onClose }: { copy: Copy; onSave: (png: Blob) => Promise<boolean | string>; onClose: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const history = useRef<{ image: ImageData; drawn: boolean }[]>([]);
   const last = useRef<{ x: number; y: number } | null>(null);
@@ -26,7 +26,7 @@ export function DrawingCanvas({ copy, onSave, onClose }: { copy: Copy; onSave: (
   const [drawn, setDrawn] = useState(false);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     const context = canvasRef.current?.getContext("2d");
@@ -57,7 +57,9 @@ export function DrawingCanvas({ copy, onSave, onClose }: { copy: Copy; onSave: (
     context.stroke();
     context.globalAlpha = 1;
   };
+  // A drawing on its way to the entry stays as it was sent.
   const down = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (saving) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const context = canvasRef.current!.getContext("2d")!;
     remember(context);
@@ -74,12 +76,14 @@ export function DrawingCanvas({ copy, onSave, onClose }: { copy: Copy; onSave: (
   };
   const up = () => { last.current = null; };
   const undo = () => {
+    if (saving) return;
     const previous = history.current.pop();
     if (!previous) return;
     canvasRef.current!.getContext("2d")!.putImageData(previous.image, 0, 0);
     setDrawn(previous.drawn);
   };
   const clear = () => {
+    if (saving) return;
     const context = canvasRef.current!.getContext("2d")!;
     remember(context);
     context.fillStyle = "#ffffff";
@@ -88,11 +92,12 @@ export function DrawingCanvas({ copy, onSave, onClose }: { copy: Copy; onSave: (
   };
   const save = () => {
     setSaving(true);
-    setFailed(false);
+    setProblem(null);
+    const failed = copy("The drawing couldn't be added. Try again.", "无法添加这幅画，请重试。", "絵を追加できませんでした。もう一度お試しください。");
     canvasRef.current!.toBlob(async (blob) => {
       const kept = blob ? await onSave(blob).catch(() => false) : false;
       setSaving(false);
-      setFailed(!kept);
+      setProblem(kept === true ? null : kept || failed);
     }, "image/png");
   };
 
@@ -133,7 +138,7 @@ export function DrawingCanvas({ copy, onSave, onClose }: { copy: Copy; onSave: (
           </>
         ) : (
           <>
-            {failed ? <span className={styles.error} role="alert">{copy("The drawing couldn't be added. Try again.", "无法添加这幅画，请重试。", "絵を追加できませんでした。もう一度お試しください。")}</span> : null}
+            {problem ? <span className={styles.error} role="alert">{problem}</span> : null}
             <button type="button" className="om-button om-button-secondary" onClick={close}>{copy("Cancel", "取消", "キャンセル")}</button>
             <button type="button" className="om-button om-button-primary" disabled={!drawn || saving} onClick={save}>{saving ? copy("Adding…", "添加中…", "追加中…") : copy("Add to entry", "加入日记", "日記に追加")}</button>
           </>

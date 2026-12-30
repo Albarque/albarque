@@ -37,7 +37,7 @@ export function Photos({ extensionId, ids, layout, date, locale, onRemove, copy,
     <div className={styles.photos} data-layout={ids.length === 1 ? "single" : layout ?? "grid"}>
       {ids.map((id) => (
         <figure key={id} className={styles.photo}>
-          {still ? picture(id) : <button type="button" className={styles.photoButton} onClick={() => setOpen(id)} title={copy("See it larger", "放大查看", "大きく表示")}>{picture(id)}</button>}
+          {still ? picture(id) : <button type="button" className={styles.photoButton} data-photo={id} onClick={() => setOpen(id)} title={copy("See it larger", "放大查看", "大きく表示")}>{picture(id)}</button>}
           {onRemove ? <button type="button" className={styles.photoRemove} onClick={() => onRemove(id)} aria-label={`${copy("Remove", "移除", "外す")}: ${name(id)}`} title={copy("Remove", "移除", "外す")}><X size={14} aria-hidden="true" /></button> : null}
         </figure>
       ))}

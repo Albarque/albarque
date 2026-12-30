@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { currentUndoScope } from "../pending-writes";
-import { draftById, LOCK_WAIT } from "./drafts";
+import { draftById, LOCK_WAIT, UNDO_TIME } from "./drafts";
 import { journalApi } from "./journal-client";
 /**
  * Deleting an entry with a way back. It leaves the page at once and is deleted
@@ -8,17 +8,22 @@ import { journalApi } from "./journal-client";
  * If the window closes first, it is deleted then.
  */
 
-export const UNDO_TIME = 10_000;
+export { UNDO_TIME };
 export type Removal = { extensionId: string; collection: string; id: string; date: string; forget: boolean; failed: boolean };
 type Waiting = Removal & { owner: object | null; timer: ReturnType<typeof setTimeout> | undefined };
-export type Removals = { hidden: ReadonlySet<string>; waiting: readonly Removal[] };
-const NONE: Removals = { hidden: new Set(), waiting: [] };
+export type Removals = {
+  hidden: ReadonlySet<string>; waiting: readonly Removal[];
+  /** How many have been deleted for good. Lists that only count entries are read again then. */
+  finished: number;
+};
+const NONE: Removals = { hidden: new Set(), waiting: [], finished: 0 };
 let waiting: Waiting[] = [];
 const done = new Set<string>();
+let finished = 0;
 let snapshot: Removals = NONE;
 const listeners = new Set<() => void>();
 function changed() {
-  snapshot = { hidden: new Set([...done, ...waiting.filter((r) => !r.failed).map((r) => r.id)]), waiting: [...waiting] };
+  snapshot = { hidden: new Set([...done, ...waiting.filter((r) => !r.failed).map((r) => r.id)]), waiting: [...waiting], finished };
   for (const listener of listeners) listener();
 }
 const drop = (id: string) => { waiting = waiting.filter((r) => r.id !== id); };
@@ -34,15 +39,19 @@ async function commit(removal: Waiting, keepalive = false) {
   const draft = draftById(removal.extensionId, removal.id);
   try {
     await journalApi.remove(removal.extensionId, removal.collection, removal.id, removal.forget, { keepalive });
-    draft?.forget();
   } catch (error) {
-    if ((error as { status?: number }).status === 404) { draft?.forget(); return; }
-    // It is still there, so it comes back into view with a way to try again.
-    done.delete(removal.id);
-    waiting = [...waiting, { ...removal, failed: true, timer: undefined }];
-    draft?.resume();
-    changed();
+    if ((error as { status?: number }).status !== 404) {
+      // It is still there, so it comes back into view with a way to try again.
+      done.delete(removal.id);
+      waiting = [...waiting, { ...removal, failed: true, timer: undefined }];
+      draft?.resume();
+      changed();
+      return;
+    }
   }
+  draft?.forget();
+  finished++;
+  changed();
 }
 export function removeEntry(entry: Omit<Removal, "failed">) {
   draftById(entry.extensionId, entry.id)?.pause();

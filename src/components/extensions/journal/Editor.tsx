@@ -1,14 +1,14 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
 import { CalendarDays, Check, Heading2, ImagePlus, LayoutTemplate, List, ListChecks, Lock, LockOpen, Paintbrush, Quote, RotateCcw, Smile, Trash2, Undo2, Zap } from "lucide-react";
 import { hasAssistant } from "@/lib/extensions/edition";
 import { googlePhotosAvailable } from "@/lib/google-photos-availability";
-import { emptyDoc, joinMediaIds, MEDIA_LIMIT, mediaIds, parseRichText, serializeRichText, type RichBlockType, type RichDoc } from "@/lib/extensions/journal";
+import { emptyDoc, MEDIA_LIMIT, mediaIds, parseRichText, serializeRichText, type RichBlockType, type RichDoc } from "@/lib/extensions/journal";
 import { PHOTO_LAYOUTS } from "@/lib/extensions/manifest";
 import type { RecordData } from "@/lib/extensions/records";
 import type { JournalMention } from "@/lib/server/extensions/runtime";
-import { text } from "../copy";
+import { text, type Copy } from "../copy";
 import type { JournalCtx } from "./context";
 import type { EntryDraft } from "./drafts";
 import { Paper, Photos } from "./EntryPage";
@@ -16,7 +16,7 @@ import { GooglePhotosButton } from "./GooglePhotos";
 import { journalApi, markOptions, preparePhoto, templateOf, type JournalConfig } from "./journal-client";
 import { MentionChips } from "./Mentions";
 import { MoreMenu, Popover, useToolbar, type MenuItem } from "./Popover";
-import { UNDO_TIME } from "./removals";
+import { removeEntry } from "./removals";
 import { RichTextEditor, type RichTextHandle } from "./RichText";
 import { appendText, fits } from "./rich-text-edits";
 import { VoiceButton } from "./Voice";
@@ -29,6 +29,14 @@ export type EntryExtras = { mentions?: JournalMention[]; earlier?: boolean };
 export type Privacy = { learning: boolean | null; defaultPrivate: boolean };
 export const useDraft = (draft: EntryDraft) => useSyncExternalStore(draft.subscribe, draft.getState, draft.getState);
 
+export function Adding({ copy }: { copy: Copy }) {
+  return <p className={styles.muted} role="status">{copy("Adding photos…", "正在添加照片…", "写真を追加中…")}</p>;
+}
+/** How to tick a checklist item without leaving the words. */
+function keys(copy: Copy) {
+  const key = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘+Enter" : "Ctrl+Enter";
+  return copy(`${key} ticks this item`, `按 ${key} 勾选这一项`, `${key} でこの項目にチェック`);
+}
 /** A page style's questions, ready to answer. */
 function promptsOf(config: JournalConfig, template: string | null, locale: string): RichDoc {
   const look = config.manifest.templates?.find((t) => t.id === template);
@@ -48,99 +56,116 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
 }) {
   const { copy, locale } = ctx;
   const { fields, manifest } = config;
-  const { status, id } = useDraft(draft);
+  // The draft is the entry. Only the words are also kept here, because the caret is in them.
+  const { status, id, data, adding, aside, words, note: problem } = useDraft(draft);
+  const setProblem = (note: string | null) => draft.say(note);
   const assistant = hasAssistant(manifest);
   const { date } = draft.target;
-  const pick = (name: string | undefined) => (name && typeof draft.data[name] === "string" ? draft.data[name] as string : null);
-  const [mark, setMark] = useState(() => pick(fields.mark));
-  const [energy, setEnergy] = useState(() => (fields.energy && typeof draft.data[fields.energy] === "number" ? draft.data[fields.energy] as number : null));
-  const [template, setTemplate] = useState(() => pick(fields.template));
-  const [layout, setLayout] = useState(() => pick(fields.layout));
-  const [isPrivate, setPrivate] = useState(() => Boolean(fields.private && draft.data[fields.private]));
-  const [photos, setPhotos] = useState(() => (fields.media ? mediaIds(draft.data[fields.media]) : []));
-  const [doc, setDoc] = useState<RichDoc>(() => (draft.data[fields.text] ? parseRichText(draft.data[fields.text]) ?? emptyDoc() : promptsOf(config, pick(fields.template), locale)));
-  const [removed, setRemoved] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(0);
+  const pick = (name: string | undefined, from = data) => (name && typeof from[name] === "string" ? from[name] as string : null);
+  const mark = pick(fields.mark), template = pick(fields.template), layout = pick(fields.layout);
+  const energy = fields.energy && typeof data[fields.energy] === "number" ? data[fields.energy] as number : null;
+  const isPrivate = Boolean(fields.private && data[fields.private]);
+  const photos = fields.media ? mediaIds(data[fields.media]) : [];
+  const wordsOf = (from: RecordData): RichDoc => (from[fields.text] ? parseRichText(from[fields.text]) ?? emptyDoc() : promptsOf(config, pick(fields.template, from), locale));
+  const [me] = useState(() => ({}));
+  const [doc, setDoc] = useState(() => wordsOf(data));
+  const [turn, setTurn] = useState(words.turn);
+  if (words.turn !== turn) {
+    setTurn(words.turn);
+    // Written somewhere else: in another view of this entry, or by a transcript.
+    if (words.by !== me) setDoc(wordsOf(data));
+  }
   const [drawing, setDrawing] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
   const [type, setType] = useState<RichBlockType | null>(null);
   const editor = useRef<RichTextHandle>(null);
   const bar = useRef<HTMLDivElement>(null);
+  /** Stays in view at the bottom, over the end of a long page. */
+  const bottom = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const kept = useRef(photos);
+  const undo = useRef<HTMLButtonElement>(null);
+  const page = useRef<HTMLDivElement>(null);
   const toolbar = useToolbar(bar);
   const marks = markOptions(config, locale);
 
-  useEffect(() => draft.hold(), [draft]);
+  const { collection } = config;
+  useEffect(() => draft.hold(() => {
+    if (draft.entryId) removeEntry({ extensionId: manifest.id, collection, id: draft.entryId, date: draft.target.date, forget: false });
+  }), [draft, manifest.id, collection]);
   // Another window locked the diary: the page asks for the PIN, and the words wait here.
   const { reload } = ctx;
   useEffect(() => { if (status === "locked") reload(); }, [status, reload]);
 
-  const write = (patch: RecordData, when?: "now" | "soon") => draft.write(patch, when);
-  const writeDoc = (next: RichDoc, look = template, when: "now" | "soon" = "soon") => {
-    setDoc(next);
-    const words = serializeRichText(next);
-    // Questions nobody answered are part of the page, not something written.
-    write({ [fields.text]: words === serializeRichText(promptsOf(config, look, locale)) ? null : words }, when);
+  const write = (patch: RecordData, when?: "now" | "soon") => draft.write(patch, when, me);
+  /** Questions nobody answered are part of the page, not something written. Undo can bring back those of the style before. */
+  const textOf = (next: RichDoc) => {
+    const written = ({ blocks }: RichDoc) => JSON.stringify(blocks.filter((b) => b.text.trim()));
+    const asked = [null, ...(manifest.templates ?? []).map((t) => t.id)].map((look) => written(promptsOf(config, look, locale)));
+    return { [fields.text]: asked.includes(written(next)) ? null : serializeRichText(next) };
   };
-  const writePhotos = (next: string[], look = layout) => {
-    kept.current = next;
-    setPhotos(next);
-    if (fields.media) write({ [fields.media]: joinMediaIds(next), ...(fields.layout ? { [fields.layout]: next.length > 1 ? look ?? "grid" : null } : {}) });
-  };
+  const writeDoc = (next: RichDoc) => { setDoc(next); write(textOf(next), "soon"); };
 
-  /* A removed photo leaves the page at once and the diary a little later, so Undo can bring it back. */
-  const removal = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
-  const finish = useRef(() => {});
-  useLayoutEffect(() => {
-    finish.current = () => {
-      const waiting = removal.current;
-      if (!waiting) return;
-      clearTimeout(waiting.timer);
-      removal.current = null;
-      setRemoved(null);
-      writePhotos(kept.current.filter((p) => p !== waiting.id));
-    };
-  });
-  const removePhoto = (photo: string) => {
-    finish.current();
-    removal.current = { id: photo, timer: setTimeout(() => finish.current(), UNDO_TIME) };
-    setRemoved(photo);
-  };
-  const undoPhoto = () => {
-    clearTimeout(removal.current?.timer);
-    removal.current = null;
-    setRemoved(null);
-  };
-  useEffect(() => () => finish.current(), []);
-  const visible = photos.filter((p) => p !== removed);
+  /* ---------- Photos ---------- */
 
-  /** Add photos one after another. Resolves to how many were kept. */
-  const addPhotos = async (files: Blob[]) => {
+  const full = copy(`An entry holds up to ${MEDIA_LIMIT} photos.`, `一篇日记最多 ${MEDIA_LIMIT} 张照片。`, `1つの日記に写真は${MEDIA_LIMIT}枚までです。`);
+  const leftOut = (n: number) => copy(`An entry holds up to ${MEDIA_LIMIT} photos, so ${n} ${n === 1 ? "wasn't" : "weren't"} added.`, `一篇日记最多 ${MEDIA_LIMIT} 张照片，有 ${n} 张没有添加。`, `1つの日記に写真は${MEDIA_LIMIT}枚までなので、${n}枚は追加しませんでした。`);
+  // The button that was pressed is gone with its photo, so the keyboard carries on from Undo. Once that is gone too, it is the photo again, or what is next to where it was.
+  const before = useRef(aside);
+  useEffect(() => {
+    const returned = !aside && before.current;
+    before.current = aside;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const find = (wanted: string) => page.current?.querySelector<HTMLElement>(wanted);
+    if (aside) undo.current?.focus();
+    else if (returned) {
+      const photo = find(`[data-photo="${returned}"]`);
+      // Undo brings it back, perhaps out of sight. When the time to undo runs out, someone may be reading elsewhere.
+      if (photo) photo.focus(); else (find("[data-photo]") ?? find("[data-photos]"))?.focus({ preventScroll: true });
+    }
+  }, [aside]);
+  /** Like words, a photo is sent again after the connection failed, and once the diary is open if its lock refused it. */
+  const upload = async (photo: Blob, unwanted?: AbortSignal): Promise<string> => {
+    for (let attempt = 0; draft.usable && !unwanted?.aborted;) {
+      try {
+        return await journalApi.uploadMedia(manifest.id, photo);
+      } catch (error) {
+        const { status } = error as { status?: number };
+        if (status === 423) {
+          if (draft.open) reload();
+          await draft.opened();
+        } else if (status !== undefined || !await draft.again(attempt++)) throw error;
+      }
+    }
+    throw new Error("gone");
+  };
+  /** Add photos one after another, even after this page is left, unless they are `unwanted` by then. Resolves to what went wrong, if anything did. */
+  const addPhotos = async (files: Blob[], unwanted?: AbortSignal): Promise<string | null> => {
     setProblem(null);
-    const room = MEDIA_LIMIT - kept.current.length;
-    if (room <= 0) { setProblem(copy(`An entry holds up to ${MEDIA_LIMIT} photos.`, `一篇日记最多 ${MEDIA_LIMIT} 张照片。`, `1つの日記に写真は${MEDIA_LIMIT}枚までです。`)); return 0; }
+    const room = Math.max(0, draft.room);
+    if (!room) { setProblem(full); return full; }
     const chosen = files.slice(0, room);
     const problems = new Set<string>();
-    let added = 0;
-    if (files.length > room) problems.add(copy(`An entry holds up to ${MEDIA_LIMIT} photos, so ${files.length - room} weren't added.`, `一篇日记最多 ${MEDIA_LIMIT} 张照片，有 ${files.length - room} 张没有添加。`, `1つの日記に写真は${MEDIA_LIMIT}枚までなので、${files.length - room}枚は追加しませんでした。`));
-    setUploading((n) => n + chosen.length);
+    if (files.length > room) problems.add(leftOut(files.length - room));
+    const arrived = draft.expect(chosen.length);
+    unwanted?.addEventListener("abort", () => { for (const _ of chosen) arrived(); });
     for (const file of chosen) {
       let photo: Blob | null = null;
       try {
         photo = file.type === "image/png" && file.size < 4_000_000 ? file : await preparePhoto(file);
-        writePhotos([...kept.current, await journalApi.uploadMedia(manifest.id, photo)]);
-        added++;
+        const id = await upload(photo, unwanted);
+        if (unwanted?.aborted) return null;
+        if (!draft.addPhotos([id])) problems.add(full);
       } catch {
+        if (unwanted?.aborted) return null;
         const name = file instanceof File ? file.name : "";
         problems.add(photo ? copy("A photo couldn't be saved. Try adding it again.", "有照片无法保存，请重新添加。", "保存できない写真がありました。もう一度追加してください。")
           : copy(`${name || "A file"} isn't a photo this app can open. JPEG, PNG, WebP and GIF work.`, `无法打开${name ? `「${name}」` : "这个文件"}。支持 JPEG、PNG、WebP 和 GIF。`, `${name || "ファイル"} は開けません。JPEG、PNG、WebP、GIF に対応しています。`));
       } finally {
-        setUploading((n) => n - 1);
+        arrived();
       }
     }
-    if (problems.size) setProblem([...problems].join(" "));
-    return added;
+    const problem = [...problems].join(" ") || null;
+    if (problem) setProblem(problem);
+    return problem;
   };
   const onFiles = (event: ChangeEvent<HTMLInputElement>) => {
     const files = [...(event.target.files ?? [])];
@@ -175,16 +200,26 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
   };
 
   const chooseTemplate = (next: string) => {
-    const untouched = !serializeRichText(doc) || serializeRichText(doc) === serializeRichText(promptsOf(config, template, locale));
-    setTemplate(next);
-    if (fields.template) write({ [fields.template]: next });
-    if (untouched) writeDoc(promptsOf(config, next, locale), next, "now");
-    setTimeout(() => editor.current?.focus(untouched ? "answer" : "end"), 0);
+    const untouched = !textOf(doc)[fields.text];
+    if (untouched) setDoc(promptsOf(config, next, locale));
+    write({ [fields.template!]: next, ...(untouched ? { [fields.text]: null } : {}) });
+    setTimeout(() => editor.current?.focus(untouched ? "answer" : "back"), 0);
   };
   const tooLong = copy("This entry is full. Start another one for the rest.", "这篇日记已经写满了，请另写一篇。", "この日記はいっぱいです。続きは新しい日記に書いてください。");
+  /** A transcript can take a while, so it goes after what is written by then, on the page or in the draft of one that was left. */
   const addSpoken = (spoken: string) => {
-    const next = appendText(doc, spoken);
-    if (fits(next)) writeDoc(next, template, "now"); else setProblem(tooLong);
+    if (editor.current) { editor.current.append(spoken); return; }
+    const next = appendText(wordsOf(draft.data), spoken);
+    if (fits(next)) draft.write(textOf(next)); else setProblem(tooLong);
+  };
+  /** The drawing on its way to the entry. It can still be thrown away. */
+  const drawn = useRef<AbortController>(null);
+  const addDrawing = async (png: Blob) => {
+    const { signal } = drawn.current = new AbortController();
+    const kept = !await addPhotos([png], signal);
+    if (signal.aborted) return true;
+    if (kept) setDrawing(false);
+    return kept || (draft.room > 0 ? false : full);
   };
   const styleButton = (value: RichBlockType, label: string, Icon: typeof List) => (
     <button type="button" className={styles.tool} aria-pressed={type === value} title={label} aria-label={label} onMouseDown={(e) => e.preventDefault()} onClick={() => editor.current?.setType(value)}><Icon size={16} aria-hidden="true" /></button>
@@ -201,14 +236,14 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
     : id ? copy("Saved", "已保存", "保存しました") : copy("Saves as you write", "边写边保存", "書くと自動で保存されます");
 
   return (
-    <div className={styles.writer} data-dropping={dropping || undefined} onPaste={onPaste} onDragOver={onDragOver} onDrop={onDrop}
+    <div ref={page} className={styles.writer} data-dropping={dropping || undefined} onPaste={onPaste} onDragOver={onDragOver} onDrop={onDrop}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false); }}>
       {dropping ? <div className={styles.dropHint} aria-hidden="true"><ImagePlus size={28} />{copy("Drop photos to add them", "松开即可添加照片", "ドロップして写真を追加")}</div> : null}
       {fields.mark ? (
         <div className={styles.feel}>
           <div className={styles.moods} role="group" aria-label={copy("Mood", "心情", "気分")}>
             {marks.map((m) => (
-              <button key={m.key} type="button" className={styles.mood} aria-label={m.label} title={m.label} aria-pressed={mark === m.key} onClick={() => { const next = mark === m.key ? null : m.key; setMark(next); write({ [fields.mark!]: next }); }}>
+              <button key={m.key} type="button" className={styles.mood} aria-label={m.label} title={m.label} aria-pressed={mark === m.key} onClick={() => write({ [fields.mark!]: mark === m.key ? null : m.key })}>
                 <span aria-hidden="true">{m.icon}</span><span className={styles.moodLabel}>{m.label}</span>
               </button>
             ))}
@@ -218,41 +253,41 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
               <span className={styles.muted} aria-hidden="true">{copy("Energy", "精力", "元気")}</span>
               {[1, 2, 3, 4, 5].map((n) => (
                 <button key={n} type="button" data-on={energy !== null && n <= energy ? "true" : undefined} aria-pressed={energy === n} aria-label={copy(`Energy ${n} of 5`, `精力 ${n}/5`, `元気 ${n}/5`)}
-                  onClick={() => { const next = energy === n ? null : n; setEnergy(next); write({ [fields.energy!]: next }); }}><Zap size={15} aria-hidden="true" /></button>
+                  onClick={() => write({ [fields.energy!]: energy === n ? null : n })}><Zap size={15} aria-hidden="true" /></button>
               ))}
             </div>
           ) : null}
         </div>
       ) : null}
 
-      <Paper config={config} template={template} alba={draft.data[fields.author ?? "author"] === "alba"}>
-        <RichTextEditor ref={editor} value={doc} onChange={(next) => { setProblem((p) => (p === tooLong ? null : p)); writeDoc(next); }} onType={setType} onRefused={() => setProblem(tooLong)} autoFocus={autoFocus}
+      <Paper config={config} template={template} alba={data[fields.author ?? "author"] === "alba"}>
+        <RichTextEditor ref={editor} cover={bottom} emptyItem={copy("Empty item", "空白项", "空の項目")} value={doc} onChange={(next) => { if (draft.getState().note === tooLong) setProblem(null); writeDoc(next); }} onType={setType} onRefused={() => setProblem(tooLong)} autoFocus={autoFocus}
           label={copy("Your entry", "日记正文", "日記の本文")} placeholder={copy("Write about your day…", "写写今天…", "今日のことを書く…")} />
-        <Photos extensionId={manifest.id} ids={visible} layout={layout} date={date} locale={locale} copy={copy} onRemove={removePhoto} />
-        {fields.layout && visible.length > 1 ? (
+        <Photos extensionId={manifest.id} ids={photos} layout={layout} date={date} locale={locale} copy={copy} onRemove={(photo) => { setProblem(null); draft.removePhoto(photo); }} />
+        {fields.layout && photos.length > 1 ? (
           <div className={styles.chips} role="group" aria-label={copy("Photo layout", "照片排版", "写真のレイアウト")}>
             {PHOTO_LAYOUTS.map((l) => (
-              <button key={l} type="button" className={styles.chip} aria-pressed={(layout ?? "grid") === l} onClick={() => { setLayout(l); write({ [fields.layout!]: l }); }}>
+              <button key={l} type="button" className={styles.chip} aria-pressed={(layout ?? "grid") === l} onClick={() => write({ [fields.layout!]: l })}>
                 {text(manifest.collections.find((c) => c.id === config.collection)?.fields.find((f) => f.name === fields.layout)?.optionLabels?.[l], locale) || l}
               </button>
             ))}
           </div>
         ) : null}
-        {uploading > 0 ? <p className={styles.muted} role="status">{copy("Adding photos…", "正在添加照片…", "写真を追加中…")}</p> : null}
-        {removed ? <p className={styles.note} role="status">{copy("Photo removed.", "已移除照片。", "写真を外しました。")}<button type="button" className={styles.link} onClick={undoPhoto}><Undo2 size={14} aria-hidden="true" />{copy("Undo", "撤销", "元に戻す")}</button></p> : null}
+        {adding ? <Adding copy={copy} /> : null}
+        {aside ? <p className={styles.note} role="status">{copy("Photo removed.", "已移除照片。", "写真を外しました。")}<button type="button" ref={undo} className={styles.link} onClick={() => draft.returnPhoto()}><Undo2 size={14} aria-hidden="true" />{copy("Undo", "撤销", "元に戻す")}</button></p> : null}
         {extras?.mentions?.length && !isPrivate ? <MentionChips ctx={ctx} mentions={extras.mentions} /> : null}
       </Paper>
-      {problem ? <p className={styles.error} role="alert">{problem}</p> : null}
 
-      <div className={styles.bar}>
+      <div ref={bottom} className={styles.bar}>
+        {problem ? <p className={styles.barNote} role="alert">{problem}</p> : null}
         <div ref={bar} className={styles.tools} role="toolbar" aria-label={copy("Page tools", "页面工具", "ページのツール")} {...toolbar}>
           {media ? (
             <>
               <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={onFiles} />
-              <button type="button" className={styles.tool} data-wide="" onClick={() => fileInput.current?.click()}><ImagePlus size={16} aria-hidden="true" /><span>{copy("Photos", "照片", "写真")}</span></button>
-              {googlePhotosAvailable() ? <GooglePhotosButton extensionId={manifest.id} slug={manifest.toolPrefix} room={MEDIA_LIMIT - photos.length} copy={copy} beforeLeave={() => draft.flush()}
-                onPicked={(ids) => writePhotos([...kept.current, ...ids].slice(0, MEDIA_LIMIT))} /> : null}
-              <button type="button" className={styles.tool} title={copy("Draw", "画画", "絵を描く")} aria-label={copy("Draw", "画画", "絵を描く")} onClick={() => setDrawing(true)}><Paintbrush size={16} aria-hidden="true" /></button>
+              <button type="button" className={styles.tool} data-wide="" data-photos="" onClick={() => fileInput.current?.click()}><ImagePlus size={16} aria-hidden="true" /><span>{copy("Photos", "照片", "写真")}</span></button>
+              {googlePhotosAvailable() ? <GooglePhotosButton extensionId={manifest.id} slug={manifest.toolPrefix} room={draft.room} copy={copy} beforeLeave={() => draft.flush()}
+                onPicked={(ids) => { const over = ids.length - draft.addPhotos(ids); if (over) setProblem(leftOut(over)); }} /> : null}
+              <button type="button" className={styles.tool} title={copy("Draw", "画画", "絵を描く")} aria-label={copy("Draw", "画画", "絵を描く")} onClick={() => { if (draft.room > 0) setDrawing(true); else setProblem(full); }}><Paintbrush size={16} aria-hidden="true" /></button>
             </>
           ) : null}
           {assistant && manifest.permissions.includes("ai") ? <VoiceButton extensionId={manifest.id} locale={locale} copy={copy} onText={addSpoken} /> : null}
@@ -278,13 +313,14 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
             </Popover>
           ) : null}
         </div>
+        {type === "todo" ? <span className={styles.keyHint}>{keys(copy)}</span> : null}
         <span className={styles.space} />
         <span className={styles.status} role="status" data-tone={status === "failed" || status === "refused" ? "bad" : undefined}>{status === "saved" ? <Check size={13} aria-hidden="true" /> : null}{saying}</span>
         {status === "failed" ? <button type="button" className={styles.link} onClick={() => void draft.retry()}><RotateCcw size={13} aria-hidden="true" />{copy("Try now", "立即重试", "今すぐ再試行")}</button> : null}
         {assistant && fields.private && companion?.learning ? (extras?.earlier ? (
           <span className={styles.status}><Lock size={13} aria-hidden="true" />{copy("Earlier entry, not read by Alba", "早期日记，Alba 不会读", "過去の日記（Alba は読みません）")}</span>
         ) : (
-          <button type="button" className={styles.privacy} aria-pressed={isPrivate} onClick={() => { setPrivate(!isPrivate); write({ [fields.private!]: !isPrivate }); }}
+          <button type="button" className={styles.privacy} aria-pressed={isPrivate} onClick={() => write({ [fields.private!]: !isPrivate })}
             title={isPrivate ? copy("Alba won't read this entry. Click to let Alba read it.", "Alba 不会读这篇。点击允许 Alba 读。", "Alba はこの日記を読みません。クリックすると読めるようにします。") : copy("Alba may read this entry. Click to keep it private.", "Alba 可以读这篇。点击设为私密。", "Alba はこの日記を読めます。クリックで非公開にします。")}>
             {isPrivate ? <Lock size={14} aria-hidden="true" /> : <LockOpen size={14} aria-hidden="true" />}
             {isPrivate ? copy("Private from Alba", "不让 Alba 读", "Alba に非公開") : copy("Alba can read", "Alba 可以读", "Alba が読める")}
@@ -293,7 +329,7 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
         {onDone ? <button type="button" className="om-button om-button-secondary" onClick={onDone}>{copy("Done", "完成", "完了")}</button> : null}
         {id && menu.length ? <MoreMenu label={copy("More", "更多", "その他")} items={menu} /> : null}
       </div>
-      {drawing ? <DrawingCanvas copy={copy} onClose={() => setDrawing(false)} onSave={async (png) => { const kept = await addPhotos([png]) > 0; if (kept) setDrawing(false); return kept; }} /> : null}
+      {drawing ? <DrawingCanvas copy={copy} onClose={() => { drawn.current?.abort(); setDrawing(false); }} onSave={addDrawing} /> : null}
     </div>
   );
 }

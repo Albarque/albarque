@@ -1,5 +1,6 @@
 import type { JournalEntry } from "@/lib/server/extensions/runtime";
-import { draftFor, draftsMissingFrom, EntryDraft, type DraftTarget } from "./drafts";
+import { useSyncExternalStore } from "react";
+import { draftFor, draftShape, draftsMissingFrom, EntryDraft, type DraftTarget } from "./drafts";
 import type { EntryExtras, Privacy } from "./Editor";
 import type { JournalConfig } from "./journal-client";
 /** An entry in a list on screen, with the draft that saves it. */
@@ -20,4 +21,12 @@ export function dayItems(config: JournalConfig, date: string, entries: JournalEn
 export function newItem(config: JournalConfig, date: string, companion?: Privacy): Item {
   const { author, private: mark } = config.fields;
   return itemOf(new EntryDraft(targetOf(config, date), null, { ...(author ? { [author]: "you" } : {}), ...(mark && companion ? { [mark]: companion.defaultPrivate } : {}) }));
+}
+/**
+ * What a list shows of its entries, as they are now: not the deleted ones, nor one emptied of
+ * everything, unless it is being written in, a photo is on its way to it, or there is something to say about one.
+ */
+export function useShown(items: Item[], hidden: ReadonlySet<string>, editing: string | null): Item[] {
+  useSyncExternalStore(draftShape.subscribe, draftShape.get, draftShape.get);
+  return items.filter(({ key, draft }) => !draft.removed && !(draft.entryId && hidden.has(draft.entryId)) && (key === editing || !draft.blank || draft.pending));
 }
