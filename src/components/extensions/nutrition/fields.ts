@@ -19,6 +19,8 @@ export type Screen = {
   canAddFood: boolean;
 };
 export type Draft = Record<string, string>;
+/** The first day the screens open. A date typed with a two-digit year would be long before it. */
+export const FIRST_DAY = "2000-01-01";
 export const fieldsOf = (manifest: ExtensionManifest, collection: string) => manifest.collections.find((c) => c.id === collection)?.fields ?? [];
 export const fieldOf = (manifest: ExtensionManifest, collection: string, name: string) => fieldsOf(manifest, collection).find((f) => f.name === name);
 export const labelOf = (screen: Screen, collection: string, name: string) => text(fieldOf(screen.manifest, collection, name)?.label, screen.locale) || name;
@@ -41,6 +43,7 @@ function problemWith(field: ExtensionField, raw: string, screen: Screen): { valu
   if (!value) return { value: null, ...(field.required ? { problem: copy(`${label} is needed.`, `请填写${label}。`, `${label}を入力してください。`) } : {}) };
   // Nothing here is planned ahead, and the screens can't open a day that hasn't come.
   if (field.type === "date" && value > screen.today) return { value, problem: copy("Pick today or an earlier day.", "请选择今天或更早的日期。", "今日以前の日付を選んでください。") };
+  if (field.type === "date" && value < FIRST_DAY) return { value, problem: copy("Use a year from 2000 on.", "请使用 2000 年或之后的日期。", "2000年以降の日付を入力してください。") };
   if (field.type !== "number" && field.type !== "integer") {
     const max = field.maxLength ?? 500;
     return value.length > max ? { value, problem: copy(`Keep ${label} under ${max} characters.`, `${label}不能超过 ${max} 个字符。`, `${label}は${max}文字以内にしてください。`) } : { value };
@@ -74,6 +77,9 @@ export function foodValues(data: RecordData): RecordData {
 }
 export function deviceHour() {
   return new Date().getHours();
+}
+export function clock() {
+  return Date.now();
 }
 /** Numbers and days in the user's language. Estimates carry "≈". */
 export function formats(locale: string) {

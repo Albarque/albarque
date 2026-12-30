@@ -1,4 +1,4 @@
-import { PARTIAL_DAY_KCAL, type DayTotals, type FoodShare, type Nutrient } from "./model";
+import { PARTIAL_DAY_KCAL, UNKNOWN_SHARE, type DayTotals, type FoodShare, type Nutrient } from "./model";
 /** What a week (or month) of logs says, and the one thing worth doing about it. */
 export type NextStep =
   /** Too few whole days to say anything; `days` are the ones worth filling in. */
@@ -32,8 +32,6 @@ export type Review = {
 };
 /** Whole days needed before the review draws a conclusion. */
 const ENOUGH = 3;
-/** Foods without a value may hold up to this share of a day's calories before the day counts as unknown. */
-const UNKNOWN_SHARE = 0.15;
 export const isWhole = (day: DayTotals) => day.sums.kcal >= PARTIAL_DAY_KCAL;
 const mean = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 /**

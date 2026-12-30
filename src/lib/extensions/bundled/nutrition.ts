@@ -1,5 +1,9 @@
 import type { ExtensionManifest } from "../manifest";
-import { PARTIAL_DAY_KCAL } from "../nutrition/model";
+import { PARTIAL_DAY_KCAL, UNKNOWN_SHARE } from "../nutrition/model";
+/** The finished days of a period that look logged as a whole. */
+const WHOLE_DAYS = { range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, minDayOf: "kcal" } as const;
+/** Of those, the days where nearly all the calories come from foods with a value for the field. */
+const KNOWN = { maxUnknown: { of: "kcal", share: UNKNOWN_SHARE } } as const;
 /**
  * The Official nutrition tracker. Pure data: Albarque validates it with
  * validateManifest and runs it like any other extension package.
@@ -284,28 +288,31 @@ export const nutritionExtension: ExtensionManifest = {
       name: "report",
       input: "profile",
       quiet: true,
-      description: "A report for the last 7 days (or the period the user picks), without today: average calories and protein, change from the period before, days logged, days in the calorie range, days protein and fibre were reached, days over the salt limit, and weight change. Averages use only whole_days, the days with 800 kcal or more; the rest of logged were logged in part. avg_kcal, avg_protein and kcal_change are missing when no whole day can give them: say so and give no number. protein_days, fibre_days and salt_days are the days with a value for each: when one is 0, the count beside it is unknown.",
+      description: "A report for the last 7 days (or the period the user picks), without today: average calories and protein, change from the period before, days in the calorie range, days protein and fibre were reached, days over the salt limit, water, exercise and weight change. Averages and food counts use only whole_days, the days with 800 kcal or more; the rest of logged were logged in part. protein_ok, fibre_ok and salt_over are out of protein_days, fibre_days and salt_days, the whole days with enough known values to tell. A missing output is unknown: say so and give no number.",
       aggregates: {
         kcal_now: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, orUnknown: true },
         kcal_before: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "prev_period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, orUnknown: true },
         days_whole: { collection: "food_entries", op: "days", field: "kcal", range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
         days_before: { collection: "food_entries", op: "days", field: "kcal", range: "prev_period", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
-        days_protein: { collection: "food_entries", op: "days", field: "protein_g", range: "period", excludeToday: true },
-        days_fibre: { collection: "food_entries", op: "days", field: "fibre_g", range: "period", excludeToday: true },
-        days_salt: { collection: "food_entries", op: "days", field: "salt_g", range: "period", excludeToday: true },
-        // The same days as the calorie average, so the two can be read together.
-        protein_now: { collection: "food_entries", op: "daily_avg", field: "protein_g", range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, minDayOf: "kcal", orUnknown: true },
+        // The same days as the calorie average, so they can be read together. “sure” leaves out days with too many
+        // foods that have no value, unless what is known settles them: that much more could only add to it.
+        protein_now: { collection: "food_entries", op: "daily_avg", field: "protein_g", ...WHOLE_DAYS, ...KNOWN, orUnknown: true },
+        protein_sure: { collection: "food_entries", op: "days", field: "protein_g", ...WHOLE_DAYS, ...KNOWN },
+        protein_sure_ok: { collection: "food_entries", op: "days_within", field: "protein_g", ...WHOLE_DAYS, ...KNOWN, low: { compute: "targets", output: "protein_g" } },
+        fibre_sure: { collection: "food_entries", op: "days", field: "fibre_g", ...WHOLE_DAYS, ...KNOWN },
+        fibre_sure_ok: { collection: "food_entries", op: "days_within", field: "fibre_g", ...WHOLE_DAYS, ...KNOWN, low: { compute: "targets", output: "fibre_g" } },
+        salt_any: { collection: "food_entries", op: "days", field: "salt_g", ...WHOLE_DAYS },
+        salt_sure_ok: { collection: "food_entries", op: "days_within", field: "salt_g", ...WHOLE_DAYS, ...KNOWN, high: { compute: "targets", output: "salt_max_g" } },
         days_logged: { collection: "food_entries", op: "days", range: "period", excludeToday: true },
-        days_kcal_ok: { collection: "food_entries", op: "days_within", field: "kcal", range: "period", excludeToday: true, low: { compute: "targets", output: "kcal_low" }, high: { compute: "targets", output: "kcal_high" } },
-        days_protein_ok: { collection: "food_entries", op: "days_within", field: "protein_g", range: "period", excludeToday: true, low: { compute: "targets", output: "protein_g" } },
-        days_fibre_ok: { collection: "food_entries", op: "days_within", field: "fibre_g", range: "period", excludeToday: true, low: { compute: "targets", output: "fibre_g" } },
+        days_kcal_ok: { collection: "food_entries", op: "days_within", field: "kcal", range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, low: { compute: "targets", output: "kcal_low" }, high: { compute: "targets", output: "kcal_high" } },
+        days_protein_ok: { collection: "food_entries", op: "days_within", field: "protein_g", ...WHOLE_DAYS, low: { compute: "targets", output: "protein_g" } },
+        days_fibre_ok: { collection: "food_entries", op: "days_within", field: "fibre_g", ...WHOLE_DAYS, low: { compute: "targets", output: "fibre_g" } },
         // Exactly the limit is still within it.
-        days_salt_ok: { collection: "food_entries", op: "days_within", field: "salt_g", range: "period", excludeToday: true, high: { compute: "targets", output: "salt_max_g" } },
-        weight_end: { collection: "body_stats", op: "latest", field: "weight_kg", range: "period" },
-        water_now: { collection: "water", op: "daily_avg", field: "ml", range: "period", excludeToday: true },
+        days_salt_ok: { collection: "food_entries", op: "days_within", field: "salt_g", ...WHOLE_DAYS, high: { compute: "targets", output: "salt_max_g" } },
+        weight_now: { collection: "body_stats", op: "change", field: "weight_kg", range: "period", excludeToday: true },
+        water_now: { collection: "water", op: "daily_avg", field: "ml", range: "period", excludeToday: true, orUnknown: true },
         exercise_now: { collection: "exercise", op: "sum", field: "minutes", range: "period", excludeToday: true },
         exercise_days_now: { collection: "exercise", op: "days", range: "period", excludeToday: true },
-        weight_start: { collection: "body_stats", op: "latest", field: "weight_kg", range: "prev_period" },
       },
       formulas: [
         ["avg_kcal", "round(kcal_now)"],
@@ -316,12 +323,12 @@ export const nutritionExtension: ExtensionManifest = {
         ["kcal_ok", "days_kcal_ok"],
         ["protein_ok", "days_protein_ok"],
         ["fibre_ok", "days_fibre_ok"],
-        ["salt_over", "days_salt - days_salt_ok"],
+        ["salt_over", "salt_any - days_salt_ok"],
         ["logged_before", "days_before"],
-        ["protein_days", "days_protein"],
-        ["fibre_days", "days_fibre"],
-        ["salt_days", "days_salt"],
-        ["weight_change", "when(min(weight_end, weight_start), round(weight_end - weight_start, 1), 0)"],
+        ["protein_days", "protein_sure - protein_sure_ok + days_protein_ok"],
+        ["fibre_days", "fibre_sure - fibre_sure_ok + days_fibre_ok"],
+        ["salt_days", "salt_sure_ok + salt_over"],
+        ["weight_change", "round(weight_now, 1)"],
         ["avg_water", "round(water_now / 50) * 50"],
         ["exercise_min", "round(exercise_now)"],
         ["exercise_days", "exercise_days_now"],

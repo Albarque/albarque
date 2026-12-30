@@ -1,5 +1,5 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { MAX_GRAMS, type Amount } from "@/lib/extensions/nutrition/amount";
 import { isEstimate, num } from "@/lib/extensions/nutrition/model";
 import { shareToOffer, type FoodChoice } from "@/lib/extensions/nutrition/search";
@@ -21,6 +21,9 @@ export function AskAmount({ screen, choice, amount, typed, submit, onPick, onVal
   const f = formats(locale);
   const [raw, setRaw] = useState("");
   const [problem, setProblem] = useState<string>();
+  // An answer that logs is never where the keyboard starts: a second Enter would pick it.
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!panel.current?.contains(document.activeElement)) panel.current?.focus(); }, []);
   const own = choice.holds.grams, meal = choice.kind === "meal";
   const kcal = (share: number) => f.kcal((meal ? choice.kcal : num(choice.data.kcal) ?? 0) * share, !meal && isEstimate(choice.data));
   const grams = readNumber(raw), valid = Boolean(grams && grams > 0 && grams <= MAX_GRAMS);
@@ -33,7 +36,7 @@ export function AskAmount({ screen, choice, amount, typed, submit, onPick, onVal
   const several = shareToOffer(choice, amount);
   const weight = amount?.kind === "weight" && !own ? amount.grams : null;
   return (
-    <div className={styles.ask} role="group" aria-label={copy(`How much ${choice.name}?`, `${choice.name}吃了多少？`, `${choice.name}の量は？`)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+    <div ref={panel} tabIndex={-1} className={styles.ask} role="group" aria-label={copy(`How much ${choice.name}?`, `${choice.name}吃了多少？`, `${choice.name}の量は？`)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
       <p className={styles.sentence}><strong>{choice.name}</strong></p>
       <p className={styles.sentence}>{weight !== null
         ? copy(`“${typed}” can't be worked out, because this food was saved without a weight. Nothing is logged yet.`, `无法按“${typed}”计算，因为保存这种食物时没有填写重量。尚未记录。`, `この食品は重さなしで保存されているため、「${typed}」を計算できません。まだ記録していません。`)
@@ -44,8 +47,8 @@ export function AskAmount({ screen, choice, amount, typed, submit, onPick, onVal
         {valid ? <span className={styles.amount} role="status">{kcal(grams! / own)}</span> : null}
       </form> : null}
       <div className={styles.small}>
-        {weight !== null && onValues ? <button type="button" autoFocus onClick={() => onValues(weight)}>{copy(`Enter its values for ${f.grams(weight)}`, `填写 ${f.grams(weight)} 的数值`, `${f.grams(weight)}あたりの値を入力`)}</button> : null}
-        <button type="button" autoFocus={!own && !(weight !== null && onValues)} onClick={() => onPick(1)}>{portion} · {kcal(1)}</button>
+        {weight !== null && onValues ? <button type="button" onClick={() => onValues(weight)}>{copy(`Enter its values for ${f.grams(weight)}`, `填写 ${f.grams(weight)} 的数值`, `${f.grams(weight)}あたりの値を入力`)}</button> : null}
+        <button type="button" onClick={() => onPick(1)}>{portion} · {kcal(1)}</button>
         {several !== null ? <button type="button" onClick={() => onPick(several)}>{f.number(several, 2)} × {portion} · {kcal(several)}</button> : null}
         <button type="button" className={styles.link} onClick={onCancel}>{copy("Cancel", "取消", "キャンセル")}</button>
       </div>

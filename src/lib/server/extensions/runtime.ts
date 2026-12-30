@@ -75,9 +75,16 @@ function perDay(context: ExtensionContext, collectionId: string, records: Stored
     const value = record.data[field];
     if (!isNumber(value)) continue;
     const day = dayOf(context, collectionId, record);
-    days.set(day, mode === "sum" ? (days.get(day) ?? 0) + value : value);
+    // Rounded, so 0.2 + 0.4 + 4.4 is exactly 5 when it is compared with a limit.
+    days.set(day, mode === "sum" ? round((days.get(day) ?? 0) + value, 6) : value);
   }
   return [...days.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+/** Days where records without `field` hold more than a share of the day's total of another field. */
+function unclearDays(context: ExtensionContext, collectionId: string, records: StoredRecord[], field: string, { of, share }: { of: string; share: number }) {
+  const totals = new Map(perDay(context, collectionId, records, of, "sum"));
+  const without = perDay(context, collectionId, records.filter((r) => !isNumber(r.data[field])), of, "sum");
+  return new Set(without.filter(([day, value]) => value / Math.max(totals.get(day) ?? 0, 1) > share).map(([day]) => day));
 }
 const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / 864e5;
 /** Least-squares slope of daily values, per week. 0 with fewer than two days. */
@@ -118,13 +125,14 @@ function lister(context: ExtensionContext): Lister {
 async function aggregate(context: ExtensionContext, list: Lister, spec: Aggregate): Promise<number | undefined> {
   const records = filtered(await list(spec.collection, spec.range, spec.excludeToday, spec.where), spec.where);
   const of = spec.minDayOf ? new Map(perDay(context, spec.collection, records, spec.minDayOf, "sum")) : undefined;
-  const enough = ([day, total]: [string, number]) => spec.minDay === undefined || (of ? of.get(day) ?? 0 : total) >= spec.minDay;
+  const unclear = spec.maxUnknown ? unclearDays(context, spec.collection, records, spec.field!, spec.maxUnknown) : undefined;
+  const enough = ([day, total]: [string, number]) => !unclear?.has(day) && (spec.minDay === undefined || (of ? of.get(day) ?? 0 : total) >= spec.minDay);
   if (spec.op === "days_within") {
     const bound = async (b?: { compute: string; output: string }) => {
       if (!b) return undefined;
       const tool = context.manifest.tools.find((t) => t.kind === "compute" && t.name === b.compute) as ComputeTool;
       const result = await compute(context, tool, list);
-      return result.ok ? result.outputs[b.output] : null;
+      return result.ok ? result.outputs[b.output] ?? null : null;
     };
     const [low, high] = await Promise.all([bound(spec.low), bound(spec.high)]);
     // Without its bounds (no profile yet) the count is unknown, not zero.
@@ -143,6 +151,13 @@ async function aggregate(context: ExtensionContext, list: Lister, spec: Aggregat
   if (spec.op === "latest") {
     const value = records.find((r) => isNumber(r.data[spec.field!]))?.data[spec.field!];
     return isNumber(value) ? value : 0;
+  }
+  if (spec.op === "change") {
+    const known = (rows: StoredRecord[]) => filtered(rows, spec.where).filter((r) => isNumber(r.data[spec.field!]));
+    // A period can leave out today, as an unfinished day, but a value from today is whole.
+    const now = [...(spec.excludeToday && context.period !== "last_month" ? known(await list(spec.collection, "today")) : []), ...known(records)];
+    const last = now[0], first = known(await list(spec.collection, "prev_period", spec.excludeToday, spec.where))[0] ?? now.at(-1);
+    return last && first && first.id !== last.id ? round((last.data[spec.field!] as number) - (first.data[spec.field!] as number), 3) : undefined;
   }
   const points = perDay(context, spec.collection, records, spec.field!, spec.op === "daily_avg" ? "sum" : "latest").filter(enough);
   if (spec.op === "daily_avg") return points.length ? round(points.reduce((a, [, v]) => a + v, 0) / points.length) : spec.orUnknown ? undefined : 0;

@@ -3,7 +3,7 @@
  * docs/nutrition-amounts.md. Change both together.
  */
 export type Size = "small" | "medium" | "large";
-/** A number of things: 6 pieces, 1 small bowl, ½ fruit. Without a unit it counts pieces. */
+/** A number of things: 6 pieces, 1 small bowl, ½ fruit. Without a unit it is a number alone. */
 export type Measure = { count: number; unit: string | null; size: Size | null };
 export type Amount =
   | { kind: "weight"; grams: number; volume: boolean }
@@ -11,7 +11,12 @@ export type Amount =
   /** A number is there, but not what it means. */
   | { kind: "unclear" };
 /** One way to read what was typed: the food's name, and the amount beside it. */
-export type Reading = { name: string; amount: Amount | null };
+export type Reading = {
+  name: string;
+  amount: Amount | null;
+  /** The name is only what is left once every number is taken out. */
+  rest?: true;
+};
 /** The most one record can hold. */
 export const MAX_GRAMS = 5000;
 
@@ -21,127 +26,219 @@ export function toNumber(raw: string) {
   if (!text) return NaN;
   return Number(/^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(text) ? text.replace(/,/g, "") : text.replace(/^([+-]?(?:\d+(?=,\d{1,2}$)|0)),(\d+)$/, "$1.$2"));
 }
-const WORDS: Record<string, number> = { half: 0.5, "half a": 0.5, "half an": 0.5, a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+
+// Numbers. A number is read whole or not at all: "一百五十克" must never come out as 50 g.
+const ONES = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 const HAN = "一二三四五六七八九";
-const DIGITS = String.raw`\d+ \d{1,2}/\d{1,2}|\d{1,2}/\d{1,2}|[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+|,\d{1,2})?`;
+const HAN_NUMBER = `${HAN}十百千两兩零〇`;
+const DIGITS = String.raw`\d+ \d{1,2}/\d{1,2}|\d{1,2}/\d{1,2}|\d{1,2}分の\d{1,2}|[${HAN}十]+分[之の][${HAN}十]+|[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+|,\d{1,2})?`;
 /** Chinese numerals count only right before a unit, so 三文鱼 stays a salmon. */
-const NUMERAL = `半|[${HAN}两兩]?十[${HAN}]?|[${HAN}两兩]`;
-const WORD = String.raw`\b(?:half an?|half|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?= )`;
-function valueOf(raw: string) {
-  const text = raw.toLowerCase();
-  if (text in WORDS) return WORDS[text];
-  if (text === "半") return 0.5;
-  if (/^\d/.test(text)) {
-    const [, whole, top, bottom] = /^(?:(\d+) )?(\d+)\/(\d+)$/.exec(text) ?? [];
-    return top ? Number(whole ?? 0) + Number(top) / Number(bottom) : toNumber(text);
+const NUMERAL = `(?<![${HAN_NUMBER}点點])(?:半|[${HAN_NUMBER}]+(?:[点點][${HAN}零〇]+)?)`;
+const WORD_PART = `(?:half|quarters?|hundred|${[...ONES].reverse().join("|")}|${TENS.join("|")}|an?)`;
+const WORD = String.raw`(?<!\b(?:couple|few|several|dozen|thousand) )\b${WORD_PART}(?:(?: and |[ -])${WORD_PART}(?![a-z]))*(?: of an?)?(?= )`;
+const AND_PART = " and (?:an? )?(?:half|quarter|1/2|1/4)(?![a-z\\d])";
+function fromWords(text: string): number {
+  const core = text.replace(/-/g, " ").replace(/(?<=.)(?: of)?(?: an?)?$/, "");
+  if (/^an?$/.test(core)) return 1;
+  const part = /^(?:(.+) and )?(?:(an?|one|two|three) )?(half|quarters?)$/.exec(core);
+  if (part) return (part[1] ? fromWords(part[1]) : 0) + (part[2] ? Math.max(1, ONES.indexOf(part[2]) + 1) : 1) * (part[3] === "half" ? 0.5 : 0.25);
+  const hundred = /^(?:(.+) )?hundred(?:(?: and)? (.+))?$/.exec(core);
+  if (hundred) {
+    const many = !hundred[1] || /^an?$/.test(hundred[1]) ? 1 : ONES.indexOf(hundred[1]) + 1;
+    return many >= 1 && many <= 9 ? many * 100 + (hundred[2] ? fromWords(hundred[2]) : 0) : NaN;
   }
-  const digit = (c: string) => (c === "两" || c === "兩" ? 2 : HAN.indexOf(c) + 1);
-  const [tens, ones] = text.includes("十") ? text.split("十") : ["", text];
-  return (text.includes("十") ? (tens ? digit(tens) : 1) * 10 : 0) + (ones ? digit(ones) : 0);
+  const [tens, ones] = core.split(" ");
+  if (core.split(" ").length > 2) return NaN;
+  if (TENS.includes(tens)) { const more = ones ? ONES.indexOf(ones) + 1 : 0; return more <= 9 && (more || !ones) ? (TENS.indexOf(tens) + 2) * 10 + more : NaN; }
+  return !ones && ONES.includes(tens) ? ONES.indexOf(tens) + 1 : NaN;
+}
+/** 二百五十, 一百零五, 两百, 一点五. Two digits side by side are a range (两三个), so they are no number. */
+function fromHan(text: string): number {
+  if (text === "半") return 0.5;
+  const [whole, decimals] = text.split(/[点點]/);
+  const digitOf = (c: string) => (c === "两" || c === "兩" ? 2 : HAN.indexOf(c) + 1);
+  let total = 0, digit = 0, place = Infinity, zero = false;
+  for (const c of whole) {
+    const next = { 十: 10, 百: 100, 千: 1000 }[c];
+    if (next) {
+      if (next >= place) return NaN;
+      total += (digit || 1) * next; place = next; digit = 0; zero = false;
+    } else if (digit) return NaN;
+    else if (c === "零" || c === "〇") zero = true;
+    else digit = digitOf(c);
+  }
+  // 一百五 is 150, and 一百零五 is 105.
+  total += digit * (digit && place > 10 && place < Infinity && !zero ? place / 10 : 1);
+  return decimals ? Number(`${total}.${[...decimals].map((c) => (c === "零" || c === "〇" ? 0 : digitOf(c))).join("")}`) : total;
+}
+function valueOf(raw: string, decimalComma: boolean): number {
+  const text = raw.toLowerCase();
+  const share = /^(.+)分[之の](.+)$/.exec(text);
+  if (share) { const [below, above] = [share[1], share[2]].map((n) => (/^\d/.test(n) ? Number(n) : fromHan(n))); return above / below; }
+  if (!/^\d/.test(text)) return /^[a-z]/.test(text) ? fromWords(text) : fromHan(text);
+  const [, digits, more] = /^(.*?)(?: and (.+))?$/.exec(text)!;
+  if (more) return valueOf(digits, decimalComma) + (/^\d/.test(more) ? valueOf(more, true) : fromWords(more));
+  const [, whole, top, bottom] = /^(?:(\d+) )?(\d+)\/(\d+)$/.exec(digits) ?? [];
+  if (top) return Number(whole ?? 0) + Number(top) / Number(bottom);
+  // In Chinese and Japanese "2,3" is two or three.
+  return !decimalComma && /^\d+,\d{1,2}$/.test(digits) ? NaN : toNumber(digits);
 }
 
 /** Grams in a unit of weight; a unit of volume counts one millilitre as a gram. Latin units first, then the others. */
-const WEIGHTS: { grams: number; volume?: true; latin: string; other: string }[] = [
+type Weight = { grams: number; volume?: true; latin: string; other: string };
+const WEIGHTS: Weight[] = [
   { grams: 1000, latin: "kilogram(?:me)?s?|kilos?|kgs?", other: "公斤|千克|キログラム|キロ" },
-  { grams: 1, latin: "gram(?:me)?s?|gr|g", other: "克|グラム" },
+  { grams: 1, latin: "gram(?:me)?s?|gms?|gr|g", other: "克|グラム" },
   { grams: 29.57, volume: true, latin: String.raw`fl(?:uid|\.)? ?(?:ounces?|oz)`, other: "液量盎司" },
   { grams: 28.35, latin: "ounces?|oz", other: "盎司|オンス" },
   { grams: 453.6, latin: "pounds?|lbs?", other: "磅|ポンド" },
-  { grams: 500, latin: "jin", other: "斤" },
-  { grams: 50, latin: "liang", other: "两|兩" },
   { grams: 1, volume: true, latin: "millilit(?:er|re)s?|mls?|cc", other: "毫升|ミリリットル|ミリ" },
   { grams: 10, volume: true, latin: "centilit(?:er|re)s?|cl", other: "厘升" },
   { grams: 100, volume: true, latin: "decilit(?:er|re)s?|dl", other: "分升|デシリットル" },
   { grams: 1000, volume: true, latin: "lit(?:er|re)s?|l", other: "公升|升|リットル" },
 ];
-/** Units a portion can be measured in. Words for one plain piece are all "piece"; a unit nothing is measured in is still understood, and asks. */
-const UNITS: Record<string, { latin?: string; other?: string }> = {
-  piece: { latin: "pieces?|pcs?", other: "个|個|箇|ヶ|ケ|こ|コ|つ|只|颗|粒" },
-  slice: { latin: "slices?" }, fillet: { latin: "fil(?:l)?ets?", other: "切り身|切身" }, patty: { latin: "patty|patties" }, link: { latin: "links?" }, square: { latin: "squares?" },
-  wedge: { latin: "wedges?" }, cob: { latin: "cobs?|ears?" }, block: { latin: "blocks?" }, fruit: { latin: "fruits?" },
-  cup: { latin: "cups?", other: "カップ" }, bowl: { latin: "bowls?", other: "碗" }, glass: { latin: "glass(?:es)?" }, mug: { latin: "mugs?" }, plate: { latin: "plates?", other: "盘|皿" }, dish: { latin: "dish(?:es)?", other: "碟" },
+/** In Japanese 斤 counts loaves of bread and 両 isn't used, so these are Chinese only. */
+const CHINESE_WEIGHTS: Weight[] = [{ grams: 500, latin: "jin", other: "斤" }, { grams: 50, latin: "liang", other: "两|兩" }];
+type Unit = { latin?: string; other?: string; whole?: true };
+/**
+ * Units a portion can be measured in. `whole` ones count things as they come, so 个 and 個 can stand for
+ * them. A unit no portion is measured in is still understood, and asks.
+ */
+const UNITS: Record<string, Unit> = {
+  piece: { latin: "pieces?|pcs?", whole: true }, 個: { other: "个|個|箇|ヶ|ケ|こ|コ|つ|颗|粒", whole: true }, 只: { other: "只", whole: true },
+  本: { other: "本", whole: true }, 根: { other: "根|条|支", whole: true }, 块: { other: "块|塊", whole: true }, 貫: { other: "貫", whole: true }, 玉: { other: "玉", whole: true }, 匹: { other: "匹|尾", whole: true },
+  fillet: { latin: "fil(?:l)?ets?", other: "切り身|切身", whole: true }, patty: { latin: "patty|patties", whole: true }, link: { latin: "links?", whole: true }, cob: { latin: "cobs?|ears?", whole: true }, fruit: { latin: "fruits?", whole: true },
+  bar: { latin: "bars?", whole: true }, stick: { latin: "sticks?", whole: true },
+  slice: { latin: "slices?" }, square: { latin: "squares?" }, wedge: { latin: "wedges?" }, block: { latin: "blocks?" }, 枚: { other: "枚" }, 切れ: { other: "切れ|切" }, 片: { other: "片" }, 丁: { other: "丁" }, かけ: { other: "かけら?" }, 束: { other: "束" }, 株: { other: "株" },
+  cup: { latin: "cups?", other: "カップ" }, bowl: { latin: "bowls?", other: "碗|椀" }, glass: { latin: "glass(?:es)?" }, mug: { latin: "mugs?" }, plate: { latin: "plates?", other: "盘|皿" }, dish: { latin: "dish(?:es)?", other: "碟" }, 茶碗: { other: "膳" },
   can: { latin: "cans?|tins?", other: "罐|听|缶" }, bottle: { latin: "bottles?", other: "瓶|ボトル" }, pint: { latin: "pints?" }, pack: { latin: "packs?|packets?", other: "盒|パック" }, bag: { latin: "bags?", other: "包|袋" },
-  box: { latin: "box(?:es)?", other: "箱" }, bar: { latin: "bars?" }, pot: { latin: "pots?|tubs?" }, scoop: { latin: "scoops?" }, stick: { latin: "sticks?" }, dozen: { latin: "dozen", other: "打|ダース" },
-  handful: { latin: "handfuls?", other: "把|つかみ" }, bunch: { latin: "bunch(?:es)?", other: "串|房" }, serving: { latin: "servings?|portions?|helpings?", other: "份|人前|人分" },
-  tablespoon: { latin: "tablespoons?|tbsps?|tbs", other: "汤匙|大勺" }, teaspoon: { latin: "teaspoons?|tsps?", other: "茶匙|小勺" },
-  杯: { other: "杯" }, 本: { other: "本" }, 枚: { other: "枚" }, 切れ: { other: "切れ|切" }, 片: { other: "片" }, 块: { other: "块|塊" }, 根: { other: "根|条|支" }, 貫: { other: "貫" }, 玉: { other: "玉" }, 丁: { other: "丁" },
-  かけ: { other: "かけら?" }, 匹: { other: "匹|尾" }, 合: { other: "合" }, 束: { other: "束" }, 株: { other: "株" },
+  box: { latin: "box(?:es)?", other: "箱" }, pot: { latin: "pots?|tubs?" }, 桶: { other: "桶" }, 笼: { other: "笼" }, dozen: { latin: "dozen", other: "打|ダース" },
+  handful: { latin: "handfuls?", other: "把|つかみ" }, bunch: { latin: "bunch(?:es)?", other: "串|房" }, serving: { latin: "servings?|portions?|helpings?", other: "份|人前|人分|食(?!パン|べ)" },
+  tablespoon: { latin: "tablespoons?|tbsps?|tbs", other: "汤匙|汤勺|大勺" }, teaspoon: { latin: "teaspoons?|tsps?", other: "茶匙|茶勺|小勺" }, scoop: { latin: "scoops?", other: "勺" },
+  杯: { other: "杯" }, 合: { other: "合" },
 };
-/** Japanese names the container before the number: 茶碗1杯, 大さじ2. */
+const JAPANESE_UNITS: Record<string, Unit> = { 斤: { other: "斤" } };
+/** Japanese names the container before the number: 茶碗1杯, 大さじ2. 丼 isn't here, because カツ丼 is a dish. */
 const CONTAINERS: Record<string, { unit: string; size?: Size }> = {
-  茶碗: { unit: "茶碗" }, 小鉢: { unit: "bowl", size: "small" }, 小皿: { unit: "dish", size: "small" }, グラス: { unit: "glass" }, マグカップ: { unit: "mug" }, コップ: { unit: "コップ" }, ジョッキ: { unit: "ジョッキ" }, 丼: { unit: "丼" }, どんぶり: { unit: "丼" },
+  お茶碗: { unit: "茶碗" }, 茶碗: { unit: "茶碗" }, お椀: { unit: "bowl" }, 小鉢: { unit: "bowl", size: "small" }, 小皿: { unit: "dish", size: "small" }, グラス: { unit: "glass" }, コップ: { unit: "glass" }, マグカップ: { unit: "mug" }, ジョッキ: { unit: "ジョッキ" },
   小袋: { unit: "bag", size: "small" }, 小房: { unit: "bunch", size: "small" }, 大さじ: { unit: "tablespoon" }, 大匙: { unit: "tablespoon" }, 小さじ: { unit: "teaspoon" }, 小匙: { unit: "teaspoon" },
 };
 const SIZES: Record<string, Size> = { small: "small", little: "small", mini: "small", 小: "small", medium: "medium", 中: "medium", large: "large", big: "large", 大: "large" };
-const latin = (words: string) => `(?:${words})(?![a-z])`;
-const joined = (units: { latin?: string; other?: string }[]) => [...units.flatMap((u) => (u.latin ? [latin(u.latin)] : [])), ...units.flatMap((u) => (u.other ? [u.other] : [])).join("|").split("|").sort((a, b) => b.length - a.length)].join("|");
-const [WEIGHT, UNIT, CONTAINER] = [joined(WEIGHTS), joined(Object.values(UNITS)), Object.keys(CONTAINERS).join("|")];
-const named = (word: string, unit: { latin?: string; other?: string }) => new RegExp(`^(?:${[unit.latin, unit.other].filter(Boolean).join("|")})$`, "i").test(word);
-const unitOf = (word: string) => Object.keys(UNITS).find((id) => named(word, UNITS[id])) ?? null;
-const SIZE = `(?:(small|little|mini|medium|large|big)(?: |$)|([小中大])(?=${UNIT}))`;
-/** container, number, size, unit, and what follows them. A numeral needs its unit. */
-const MEASURE = `(${CONTAINER})? ?(?:(${DIGITS}|${WORD})(?![\\d.,/]* ?%) ?|(${NUMERAL})(?=[小中大]?(?:${UNIT})))(?:[x×*] ?)?${SIZE}?(${UNIT})?(半(?!熟))?(?:ほど|くらい|ぐらい|程度|分)?`;
-const AT_START = new RegExp(`^${MEASURE} ?(?:of |の)?(.*)$`, "i"), AT_END = new RegExp(`^(.*?)( ?[x×*] ?| )?${MEASURE}$`, "i"), ANYWHERE = new RegExp(MEASURE, "i");
-const WEIGHED = new RegExp(`(^|[^\\d.,/-])((?:${DIGITS}|${WORD})|(?:${NUMERAL})) ?(${WEIGHT})\\.?`, "gi");
-const TIMES = new RegExp(`(?:^| )(${DIGITS}) ?[x×*] ?$`, "i");
+const latin = (words: string) => `(?:${words})(?!(?!x ?\\d)[a-z])`;
+type Spelling = { latin?: string; other?: string };
+const joined = (units: Spelling[]) => [...units.flatMap((u) => (u.latin ? [latin(u.latin)] : [])), ...units.flatMap((u) => (u.other ? u.other.split(/\|(?![^(]*\))/) : [])).sort((a, b) => b.length - a.length)].join("|");
+const spelled = (word: string, { latin: a, other: b }: Spelling) => new RegExp(`^(?:${[a, b].filter(Boolean).join("|")})$`, "i").test(word);
+const ROUGHLY = "(?:ほど|くらい|ぐらい|程度|前後|左右|分)";
+/** Everything that differs by language is in here: which words are units, and what a comma in a number means. */
+function grammar(locale: string) {
+  const weights = locale === "ja" ? WEIGHTS : [...WEIGHTS, ...CHINESE_WEIGHTS], units = locale === "ja" ? { ...UNITS, ...JAPANESE_UNITS } : UNITS;
+  const [weight, unit, container] = [joined(weights), joined(Object.values(units)), Object.keys(CONTAINERS).join("|")];
+  const number = `(?:${DIGITS})(?:${AND_PART})?|${WORD}`;
+  const size = `(?:(small|little|mini|medium|large|big)(?: |$)|([小中大])(?=${unit}))`;
+  // container, number, numeral, size, unit, half, and a size in brackets. A numeral needs its unit.
+  const measure = `(${container})? ?(?:(${number})(?![\\d.,/]* ?%) ?|(${NUMERAL})(?=[小中大]?(?:${unit})))(?:[x×*] ?)?${size}?(${unit})?(半(?!熟))?${ROUGHLY}?(?: ?\\(([小中大])\\))?`;
+  return {
+    weights, units, decimalComma: locale !== "ja" && locale !== "zh-CN",
+    atStart: new RegExp(`^${measure} ?(?:of |の|的)?(.*)$`, "i"),
+    atEnd: new RegExp(`^(.*?)( ?[x×*] ?| ?[,、] ?| |の)?${measure}$`, "i"),
+    anywhere: new RegExp(measure, "gi"),
+    weighed: new RegExp(`(?<![\\d.,/~〜-])(?:(?:約|约|大约|およそ|~|≈) ?)?((?:${number})|(?:${NUMERAL})) ?(${weight})\\.?(半(?!熟))?${ROUGHLY}?(?: ?[x×*] ?(\\d{1,2})(?![\\d.]))?`, "gi"),
+    times: new RegExp(`(?:^| )(${DIGITS}) ?[x×*] ?$`, "i"),
+    leftover: new RegExp(`[~+-]?\\d[\\d.,/]*(?![\\d.,/]* ?%)(?: ?[-~〜、] ?\\d[\\d.,/]*)* ?(?:[x×*]|${weight}|${unit})?|(?:${NUMERAL})(?:${weight}|${unit})`, "gi"),
+    unnumbered: new RegExp(`^(?:(?:(?:small|medium|large) )?${latin(Object.values(units).flatMap((u) => u.latin ?? []).join("|"))} of .|(?:small|medium|large) .)`, "i"),
+  };
+}
+const GRAMMARS = new Map<string, ReturnType<typeof grammar>>();
+function grammarOf(locale: string) {
+  const known = GRAMMARS.get(locale) ?? grammar(locale);
+  GRAMMARS.set(locale, known);
+  return known;
+}
+/** Whether a unit counts things as they come, rather than slices, spoons or bowls of them. */
+export const isWhole = (unit: string | null) => unit === null || Boolean(UNITS[unit]?.whole);
 
+const COUNTED_IN_KANA = ["ひとつ", "ふたつ", "みっつ", "よっつ", "いつつ"];
 /** The text with full-width characters, fractions and spaces made plain. */
 export function plainText(typed: string) {
-  return typed.replace(/[\u00bc-\u00be\u2150-\u215e]/g, (c) => ` ${c.normalize("NFKC").replace("\u2044", "/")}`).normalize("NFKC").replace(/ひとつかみ/g, "1つかみ").replace(/半分/g, "半個").replace(/\s+/g, " ").trim();
+  return typed.replace(/[\u00bc-\u00be\u2150-\u215e]/g, (c) => ` ${c.normalize("NFKC").replace("\u2044", "/")}`).normalize("NFKC").replace(/ひとつかみ/g, "1つかみ").replace(/半分/g, "半個")
+    .replace(/(?:ひとつ|ふたつ|みっつ|よっつ|いつつ)(?=の|$)/g, (word) => `${COUNTED_IN_KANA.indexOf(word) + 1}つ`).replace(/\s+/g, " ").trim();
 }
-const clean = (name: string) => name.replace(/\(\s*\)/g, " ").replace(/\s+/g, " ").replace(/^(?:of |の|[\s,、:]+)+|[\s,、:]+$/gi, "").trim();
+const clean = (name: string) => name.replace(/\(\s*\)/g, " ").replace(/\s+/g, " ").replace(/^(?:of |の|的|[\s,、:]+)+|[\s,、:]+$/gi, "").trim();
 type Parts = (string | undefined)[];
-function measure([container, digits, numeral, sizeWord, sizeSign, unit, half]: Parts, withSize = true): Measure {
+function measured([container, digits, numeral, sizeWord, sizeSign, unit, half, sizeAfter]: Parts, { units, decimalComma }: ReturnType<typeof grammar>): Measure {
   const box = container ? CONTAINERS[container] : null;
-  const size = SIZES[(sizeWord ?? sizeSign ?? "").toLowerCase()] ?? null;
-  return { count: valueOf((digits ?? numeral)!) + (half ? 0.5 : 0), unit: box?.unit ?? (unit ? unitOf(unit) : null), size: box?.size ?? (withSize ? size : null) };
+  const size = SIZES[(sizeWord ?? sizeSign ?? sizeAfter ?? "").toLowerCase()] ?? null;
+  return { count: valueOf((digits ?? numeral)!, decimalComma) + (half ? 0.5 : 0), unit: box?.unit ?? (unit ? Object.keys(units).find((id) => spelled(unit, units[id])) ?? null : null), size: box?.size ?? size };
 }
-/** The measure in a portion or serving: "½ cup, shelled", "1 个（中）", "茶碗1杯". */
-export function readMeasure(text: string): Measure | null {
-  const plain = plainText(text), found = ANYWHERE.exec(plain);
-  if (!found) return null;
-  const read = measure(found.slice(1)), inside = /\(([小中大])\)/.exec(plain);
-  return read.count > 0 && Number.isFinite(read.count) ? { ...read, size: read.size ?? (inside ? SIZES[inside[1]] : null) } : null;
+const real = (count: number) => count > 0 && Number.isFinite(count);
+/**
+ * What a portion or serving says it is, once for each way it says it: "1 box (6 pieces)" is a box and
+ * six pieces. A number counts things only if the word after it is part of the food's name, so "1 burrito"
+ * is one burrito and "1 punnet" of grapes is nothing this can use. Two different numbers of one thing,
+ * as in "6枚切り1枚", say nothing.
+ */
+export function readMeasures(text: string, locale: string, isName?: (word: string) => boolean): Measure[] {
+  const plain = plainText(text), found: Measure[] = [];
+  for (const match of plain.matchAll(grammarOf(locale).anywhere)) {
+    const read = measured(match.slice(1), grammarOf(locale));
+    const before = plain.slice(0, match.index), after = plain.slice(match.index + match[0].length);
+    if (!real(read.count)) continue;
+    if (read.unit === null) {
+      const noun = /^ ?([\p{L}\p{M}ー]+)/u.exec(after)?.[1], inside = /\($/.test(before.trim());
+      if (noun ? isName && !isName(noun) : !read.size && !inside) continue;
+      if (found.length && !inside) continue;
+    }
+    found.push(read);
+  }
+  return found.filter((m) => found.every((o) => o.unit !== m.unit || (o.size === m.size && o.count === m.count)));
 }
 /** The single weight in a text, and the text without it. "2 x 150 g" is 300 g; two separate weights are unclear. */
-export function readWeight(text: string): Reading | null {
-  const found = [...plainText(text).matchAll(WEIGHED)];
+export function readWeight(text: string, locale: string): Reading | null {
+  const { weighed, weights, times: timesBefore, decimalComma } = grammarOf(locale);
+  const plain = plainText(text), found = [...plain.matchAll(weighed)];
   if (!found.length) return null;
-  const [match] = found, plain = plainText(text);
-  const unit = WEIGHTS.find((u) => named(match[3], u))!;
-  let before = plain.slice(0, match.index) + match[1];
-  const times = TIMES.exec(before);
+  const [match] = found, unit = weights.find((u) => spelled(match[2], u))!;
+  let before = plain.slice(0, match.index);
+  const times = timesBefore.exec(before);
   if (times) before = before.slice(0, times.index);
-  const grams = Math.round(valueOf(match[2]) * unit.grams * (times ? valueOf(times[1]) : 1) * 10) / 10;
+  const grams = Math.round((valueOf(match[1], decimalComma) + (match[3] ? 0.5 : 0)) * unit.grams * (times ? valueOf(times[1], decimalComma) : 1) * Number(match[4] ?? 1) * 10) / 10;
   const name = clean(`${before} ${plain.slice(match.index + match[0].length)}`);
-  return { name, amount: found.length === 1 && grams > 0 && grams <= MAX_GRAMS ? { kind: "weight", grams, volume: Boolean(unit.volume) } : { kind: "unclear" } };
+  if (found.length > 1) return { name: clean(plain.replace(weighed, " ")), amount: { kind: "unclear" } };
+  return { name, amount: real(grams) && grams <= MAX_GRAMS ? { kind: "weight", grams, volume: Boolean(unit.volume) } : { kind: "unclear" } };
 }
 /**
  * Every way to read what was typed, the one that keeps most of the text in the name first. Which one
  * is right depends on the foods there are: "7up" is a name, and "2 eggs" is one unless a food has that name.
  */
-export function readings(typed: string): Reading[] {
-  const text = plainText(typed), start = text.replace(/^(?:about|around|approx\.?|约|約|大约|~|≈) ?/i, "");
+export function readings(typed: string, locale: string): Reading[] {
+  const g = grammarOf(locale), text = plainText(typed), start = text.replace(/^(?:about|around|approx\.?|约|約|大约|およそ|だいたい|~|≈) ?/i, "");
   const found: Reading[] = [{ name: text, amount: null }];
   const push = (name: string, amount: Amount) => { const tidy = clean(name); if (tidy) found.push({ name: tidy, amount }); };
   const count = (parts: Parts, name: (rest: string) => string) => {
-    const [, , , sizeWord, sizeSign, unit] = parts;
-    const as = (m: Measure) => (m.count > 0 && Number.isFinite(m.count) ? { kind: "count" as const, ...m } : { kind: "unclear" as const });
+    const [, , , sizeWord, sizeSign, unit] = parts, read = measured(parts, g);
+    const as = (m: Measure): Amount => (real(m.count) ? { kind: "count", ...m } : { kind: "unclear" });
     const said = `${sizeWord ? `${sizeWord} ` : sizeSign ?? ""}${unit ?? ""}`;
     // A size or a unit may belong to the name: "small latte", "cup noodles".
-    if (said && parts[1]) push(name(said), as({ ...measure(parts), unit: null, size: null }));
-    push(name(""), as(measure(parts)));
+    if (said && parts[1]) push(name(said), as({ ...read, unit: null, size: null }));
+    push(name(""), as(read));
   };
-  const weight = readWeight(start);
+  const weight = readWeight(start, locale);
   if (weight) push(weight.name, weight.amount!);
-  const first = AT_START.exec(start);
+  const first = g.atStart.exec(start);
   // "7up" is no count of ups: a bare number needs a space, a times sign or another script after it.
-  if (first && (first[6] || first[3] || !/^[\d./,]+[a-z]/i.test(start) || /^[\d./,]+ ?[x×*]/i.test(start))) count(first.slice(1, 8), (said) => `${said} ${first[8]}`);
-  const last = AT_END.exec(start);
+  if (first && (first[6] || first[3] || !/^[\d./,]+[a-z]/i.test(start) || /^[\d./,]+ ?[x×*]/i.test(start))) count(first.slice(1, 9), (said) => `${said} ${first[9]}`);
+  const last = g.atEnd.exec(start);
   // Without a space, only a name in another script can end where the number starts: バナナ1本, but not "b12".
-  if (last && (last[2] ? !/[\d./,-]$/.test(last[1]) : /[^\x00-\x7f)]\)?$/.test(last[1]))) count(last.slice(3, 10), (said) => `${last[1]} ${said}`);
+  if (last && (last[2] ? !/[\d./,-]$/.test(last[1]) : /[^\x00-\x7f)]\)?$/.test(last[1]))) {
+    // The の of ひもの1枚 is part of the name, and the one of バナナの半分 isn't.
+    if (last[2] === "の") count(last.slice(3, 11), (said) => `${last[1]}の${said}`);
+    count(last.slice(3, 11), (said) => `${last[1]} ${said}`);
+  }
+  // "cup of coffee" and "large egg" are one of it.
+  if (!first && g.unnumbered.test(start)) { const one = g.atStart.exec(`1 ${start}`); if (one) count(one.slice(1, 9), (said) => `${said} ${one[9]}`); }
   // A number nobody could read still means the food is known and its amount isn't.
-  const rest = clean(start.replace(new RegExp(`[~+-]?\\d[\\d.,/]*(?![\\d.,/]* ?%)(?: ?[-~] ?\\d[\\d.,/]*)* ?(?:[x×*]|${WEIGHT}|${UNIT})?`, "gi"), " "));
-  if (rest && rest !== text) found.push({ name: rest, amount: { kind: "unclear" } });
+  const rest = clean(start.replace(g.leftover, " "));
+  if (rest && rest !== text) found.push({ name: rest, amount: { kind: "unclear" }, rest: true });
   return found;
 }

@@ -9,6 +9,8 @@ export type Nutrient = (typeof NUTRIENTS)[number];
  * averages and of the maintenance estimate, so a forgotten dinner can't lower anyone's target.
  */
 export const PARTIAL_DAY_KCAL = 800;
+/** Foods without a value may hold up to this share of a day's calories before the day counts as unknown. */
+export const UNKNOWN_SHARE = 0.15;
 /** How far back "foods you've had before" reaches. */
 export const RECENT_DAYS = 90;
 export type Row = { id: string; data: RecordData };

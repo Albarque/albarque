@@ -165,6 +165,35 @@ describe("the other screens", () => {
     expect(screen.queryByText(/For your pace/)).toBeNull();
     expect(screen.getByText(/under the lowest amount suggested here, so the target is 1,200 kcal/)).toBeInTheDocument();
   });
+  const reached = { weight_now: 45, maintenance_kcal: 1022, kcal: 1200, kcal_low: 1200, kcal_high: 1320, plan_rate: 0, goal_rate_kg_week: -0.5, pace_kg_week: 0.16, plan_goal_kg: 46 };
+  it("doesn't call a range steady that starts above what someone uses", async () => {
+    await goals(reached, { ...about, weight_kg: 45, goal_weight_kg: 46 });
+    expect(await screen.findByText("You're already at or below your goal weight.")).toBeVisible();
+    expect(screen.getByText("The lowest amount suggested here, 1,200 kcal, is more than the 1,020 kcal or so you use in a day, so expect to gain about 0.16 kg a week.")).toBeVisible();
+    cleanup();
+    await goals({ ...reached, maintenance_kcal: 1500, kcal: 1500, kcal_low: 1350, pace_kg_week: 0 }, { ...about, goal_weight_kg: 46 });
+    expect(await screen.findByText("You're already at or below your goal weight, so this range keeps your weight steady.")).toBeVisible();
+    expect(screen.queryByText(/expect to gain/)).toBeNull();
+  });
+  it("gives no time to a goal when the weight would hold steady", async () => {
+    await goals({ ...reached, maintenance_kcal: 1218, plan_rate: -0.5, pace_kg_week: -0.02, weeks_to_goal: 10 });
+    expect(await screen.findByText(/your weight would hold steady/)).toBeVisible();
+    expect(screen.queryByText(/At this pace/)).toBeNull();
+  });
+  it("never says a losing plan adds calories because of rounding", async () => {
+    await goals({ ...reached, maintenance_kcal: 1195, plan_rate: -0.5, pace_kg_week: 0 });
+    expect(await screen.findByText("Nothing is added or taken off, so your weight holds steady.")).toBeInTheDocument();
+    expect(screen.queryByText(/For your pace/)).toBeNull();
+  });
+  it.each([
+    [-0.25, 0, "higher"], [-0.25, 0.05, "higher"], [-0.25, -0.55, "lower"], [-0.25, -0.2, "close"], [-0.25, -0.35, "close"],
+    [0.25, 0, "lower"], [0.25, 0.2, "close"], [-0.5, -0.3, "close"], [-0.5, 0, "higher"], [-1, -0.75, "close"], [-1, -0.6, "higher"], [0, 0.25, "close"], [0, 0.35, "higher"],
+  ])("compares a plan of %d kg a week with %d", async (pace, trend, verdict) => {
+    await open({ view: "goals", today, targets: { ...targets, pace_known: 1, plan_rate: pace, goal_rate_kg_week: pace, pace_kg_week: pace, trend_kg_week: trend, pace_gap: Math.round((trend - pace) * 100) / 100 }, missing: [], waterGoal: null, weights: [row("w1", { date: today, weight_kg: 68 })], profile: about, logged: 20, weighDays: 4 });
+    const text = await screen.findByText(/^Over the last 30 days/);
+    expect(text).toHaveTextContent({ close: "That's close to plan.", lower: "That's lower than planned.", higher: "That's higher than planned." }[verdict]!);
+    if (pace === -0.25) expect(text).toHaveTextContent("aims for −0.25.");
+  });
   it("mentions the lowest amount only when it changed the target", async () => {
     const steady = { plan_rate: 0, goal_rate_kg_week: 0, pace_kg_week: 0, weight_now: 54, maintenance_kcal: 1715, kcal: 1720, kcal_low: 1550, kcal_high: 1890 };
     await goals(steady);
