@@ -87,6 +87,15 @@ export function joinMediaIds(ids: string[]): string | null {
   const clean = [...new Set(ids.filter((id) => MEDIA_ID.test(id)))].slice(0, MEDIA_LIMIT);
   return clean.length ? clean.join(",") : null;
 }
+/**
+ * A media field after a change made to `was`, when it holds `now` by then. What the change added and
+ * took off is applied to `now`, so photos that another window added or removed meanwhile stay that way.
+ */
+export function mergeMediaIds(was: unknown, wanted: unknown, now: unknown): string | null {
+  const before = mediaIds(was), mine = mediaIds(wanted);
+  const kept = mediaIds(now).filter((id) => !before.includes(id) || mine.includes(id));
+  return joinMediaIds([...kept, ...mine.filter((id) => !before.includes(id))]);
+}
 /** The type of an image from its first bytes; only the types the media store keeps. */
 export function imageTypeOf(bytes: Uint8Array): "image/png" | "image/jpeg" | "image/webp" | null {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return "image/png";

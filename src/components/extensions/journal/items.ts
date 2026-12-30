@@ -1,8 +1,10 @@
+import { emptyDoc, serializeRichText } from "@/lib/extensions/journal";
 import type { JournalEntry } from "@/lib/server/extensions/runtime";
 import { useSyncExternalStore } from "react";
 import { draftFor, draftShape, draftsMissingFrom, EntryDraft, type DraftTarget } from "./drafts";
 import type { EntryExtras, Privacy } from "./Editor";
 import type { JournalConfig } from "./journal-client";
+import { appendText, fits } from "./rich-text-edits";
 /** An entry in a list on screen, with the draft that saves it. */
 export type Item = { key: string; draft: EntryDraft; extras: EntryExtras; writtenAt?: string };
 
@@ -21,6 +23,16 @@ export function dayItems(config: JournalConfig, date: string, entries: JournalEn
 export function newItem(config: JournalConfig, date: string, companion?: Privacy): Item {
   const { author, private: mark } = config.fields;
   return itemOf(new EntryDraft(targetOf(config, date), null, { ...(author ? { [author]: "you" } : {}), ...(mark && companion ? { [mark]: companion.defaultPrivate } : {}) }));
+}
+/** Spoken words that no longer fit in `full`, as another entry for its day, as private as that one. */
+export function goOn(config: JournalConfig, full: EntryDraft, spoken: string): Item | null {
+  const { author, private: mark, text } = config.fields;
+  const words = appendText(emptyDoc(), spoken);
+  // Another account may have signed in while the recording was written down.
+  if (!full.usable || !fits(words)) return null;
+  const draft = new EntryDraft(targetOf(config, full.target.date), null, { ...(author ? { [author]: "you" } : {}), ...(mark ? { [mark]: full.data[mark] ?? null } : {}) });
+  draft.write({ [text]: serializeRichText(words) });
+  return itemOf(draft);
 }
 /**
  * What a list shows of its entries, as they are now: not the deleted ones, nor one emptied of

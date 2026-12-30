@@ -1,6 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { vi } from "vitest";
-import { isBlankEntry, mediaIds } from "@/lib/extensions/journal";
+import { isBlankEntry, mediaIds, mergeMediaIds } from "@/lib/extensions/journal";
 import { diaryExtension } from "@/lib/extensions/bundled/diary";
 import type { JournalPage } from "@/lib/server/extensions/journal";
 import type { JournalEntry } from "@/lib/server/extensions/runtime";
@@ -33,8 +33,9 @@ export function fakeDiary() {
     .sort((a, b) => String(b.data.date).localeCompare(String(a.data.date))).map(entryOf);
   const api = {
     add: vi.spyOn(journalApi, "add").mockImplementation(async (_e, _c, data) => put(`rec_new_${++made}`, data)),
-    update: vi.spyOn(journalApi, "update").mockImplementation(async (_e, _c, id, data) => {
+    update: vi.spyOn(journalApi, "update").mockImplementation(async (_e, _c, id, data, { was } = {}) => {
       if (!records.has(id)) throw failure(404, "not_found");
+      if (was && "photos" in data) data = { ...data, photos: mergeMediaIds(was.photos, data.photos, records.get(id)!.data.photos) };
       return put(id, { ...records.get(id)!.data, ...data });
     }),
     remove: vi.spyOn(journalApi, "remove").mockImplementation(async (_e, _c, id) => { if (!records.delete(id)) throw failure(404, "not_found"); return { ok: true }; }),

@@ -148,12 +148,14 @@ function keepInView(root: HTMLElement, line: DOMRect | undefined, cover?: HTMLEl
 /* ---------- Writing ---------- */
 
 type Step = Edit & { typing: boolean; time: number };
-export function RichTextEditor({ value, onChange, onType, onRefused, label, placeholder, emptyItem, autoFocus, cover, ref }: {
+export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver, label, placeholder, emptyItem, autoFocus, cover, ref }: {
   value: RichDoc; onChange: (doc: RichDoc) => void;
   /** The style of the paragraph the caret is in, or null when it isn't on the page. */
   onType?: (type: RichBlockType | null) => void;
   /** An edit would make the entry too long to keep, so it wasn't made. */
   onRefused?: () => void;
+  /** Words to add after what is written didn't fit, so they weren't added. */
+  onLeftOver?: (text: string) => void;
   label: string; placeholder: string; autoFocus?: boolean; ref?: Ref<RichTextHandle>;
   /** Names the box of a checklist item with nothing written in it. */
   emptyItem?: string;
@@ -171,8 +173,8 @@ export function RichTextEditor({ value, onChange, onType, onRefused, label, plac
   const later = useRef<string[]>([]);
   const told = useRef<RichBlockType | null>(null);
   const over = useRef(cover);
-  const events = useRef({ onChange, onType, onRefused });
-  useLayoutEffect(() => { events.current = { onChange, onType, onRefused }; });
+  const events = useRef({ onChange, onType, onRefused, onLeftOver });
+  useLayoutEffect(() => { events.current = { onChange, onType, onRefused, onLeftOver }; });
 
   const mark = () => {
     const page = root.current;
@@ -256,8 +258,9 @@ export function RichTextEditor({ value, onChange, onType, onRefused, label, plac
     const page = root.current;
     const here = page && readSelection(page);
     if (here) state.current = { ...state.current, at: here };
+    const next = appendText(state.current.doc, text);
+    if (refuse(next, state.current.doc)) { events.current.onLeftOver?.(text); return; }
     edit(({ doc, at }) => {
-      const next = appendText(doc, text);
       const last = next.blocks.length - 1;
       // Someone writing stays where they are, unless that was the empty line at the end that the words went into.
       const { t, text: written } = doc.blocks[doc.blocks.length - 1];

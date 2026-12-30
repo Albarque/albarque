@@ -58,6 +58,29 @@ describe("saving diary entries", () => {
     expect(draft.getState().words).toEqual({ turn: turn + 1, by: null });
     expect(draft.getState().data.body).toBe(body("Theirs"));
   });
+  it("keeps the photos both windows changed, also those changed here during a save", async () => {
+    const p = (...n: number[]) => n.map((x) => `m_${String(x).padStart(24, "0")}.png`).join(",") || null;
+    const answers: ((record: ReturnType<typeof stored>) => void)[] = [];
+    const update = vi.spyOn(journalApi, "update").mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const draft = new EntryDraft(target(), stored("rec_1", { photos: p(1, 2) }));
+    draft.addPhotos([p(3)!]);
+    await vi.advanceTimersByTimeAsync(0);
+    draft.addPhotos([p(4)!]);
+    // The other window had taken off 1 and added 5.
+    answers[0](stored("rec_1", { photos: p(2, 5, 3) }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(update.mock.calls.map((c) => [c[3].photos, c[4]?.was])).toEqual([[p(1, 2, 3), { photos: p(1, 2) }], [p(2, 5, 3, 4), { photos: p(2, 5, 3) }]]);
+    answers[1](stored("rec_1", { photos: p(2, 5, 3, 4) }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.data.photos).toBe(p(2, 5, 3, 4));
+    // Each window took off one of the last two: the diary has none left and doesn't mention the field.
+    draft.removePhoto(p(5)!);
+    draft.settlePhoto();
+    await vi.advanceTimersByTimeAsync(0);
+    answers[2](stored("rec_1", {}));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.data.photos).toBeNull();
+  });
   it("doesn't make an entry of a page nobody wrote on", async () => {
     const add = vi.spyOn(journalApi, "add");
     const draft = new EntryDraft(target(), null, { author: "you", private: true });

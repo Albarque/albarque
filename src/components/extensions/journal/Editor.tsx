@@ -18,6 +18,7 @@ import { MentionChips } from "./Mentions";
 import { MoreMenu, Popover, useToolbar, type MenuItem } from "./Popover";
 import { removeEntry } from "./removals";
 import { RichTextEditor, type RichTextHandle } from "./RichText";
+import { goOn, type Item } from "./items";
 import { appendText, fits } from "./rich-text-edits";
 import { VoiceButton } from "./Voice";
 import styles from "./journal.module.css";
@@ -48,16 +49,18 @@ function promptsOf(config: JournalConfig, template: string | null, locale: strin
  * Every change is saved by itself (drafts.ts), so a tired day takes one tap and
  * nothing is lost when the window closes or the diary locks.
  */
-export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, onDelete, onMove, onDone }: {
+export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, onDelete, onMove, onDone, onAnother }: {
   ctx: JournalCtx; config: JournalConfig; draft: EntryDraft; autoFocus?: boolean; companion?: Privacy; extras?: EntryExtras;
   onDelete?: () => void; onMove?: () => void;
+  /** What was said didn't fit here, so it is in this new entry. */
+  onAnother?: (item: Item) => void;
   /** Back to reading it. */
   onDone?: () => void;
 }) {
   const { copy, locale } = ctx;
   const { fields, manifest } = config;
   // The draft is the entry. Only the words are also kept here, because the caret is in them.
-  const { status, id, data, adding, aside, words, note: problem } = useDraft(draft);
+  const { status, id, data, adding, aside, words, note, over } = useDraft(draft);
   const setProblem = (note: string | null) => draft.say(note);
   const assistant = hasAssistant(manifest);
   const { date } = draft.target;
@@ -108,6 +111,7 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
 
   const full = copy(`An entry holds up to ${MEDIA_LIMIT} photos.`, `一篇日记最多 ${MEDIA_LIMIT} 张照片。`, `1つの日記に写真は${MEDIA_LIMIT}枚までです。`);
   const leftOut = (n: number) => copy(`An entry holds up to ${MEDIA_LIMIT} photos, so ${n} ${n === 1 ? "wasn't" : "weren't"} added.`, `一篇日记最多 ${MEDIA_LIMIT} 张照片，有 ${n} 张没有添加。`, `1つの日記に写真は${MEDIA_LIMIT}枚までなので、${n}枚は追加しませんでした。`);
+  const problem = note ?? (over ? leftOut(over) : null);
   // The button that was pressed is gone with its photo, so the keyboard carries on from Undo. Once that is gone too, it is the photo again, or what is next to where it was.
   const before = useRef(aside);
   useEffect(() => {
@@ -206,11 +210,17 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
     setTimeout(() => editor.current?.focus(untouched ? "answer" : "back"), 0);
   };
   const tooLong = copy("This entry is full. Start another one for the rest.", "这篇日记已经写满了，请另写一篇。", "この日記はいっぱいです。続きは新しい日記に書いてください。");
+  const wentOn = copy("This entry is full, so what you said is in a new entry for the same day.", "这篇日记已经写满了，你说的内容已放进同一天的新日记。", "この日記はいっぱいなので、話した内容は同じ日の新しい日記に入れました。");
+  const addAnother = (spoken: string) => {
+    const item = goOn(config, draft, spoken);
+    setProblem(item ? wentOn : tooLong);
+    if (item) onAnother?.(item);
+  };
   /** A transcript can take a while, so it goes after what is written by then, on the page or in the draft of one that was left. */
   const addSpoken = (spoken: string) => {
     if (editor.current) { editor.current.append(spoken); return; }
     const next = appendText(wordsOf(draft.data), spoken);
-    if (fits(next)) draft.write(textOf(next)); else setProblem(tooLong);
+    if (fits(next)) draft.write(textOf(next)); else addAnother(spoken);
   };
   /** The drawing on its way to the entry. It can still be thrown away. */
   const drawn = useRef<AbortController>(null);
@@ -261,7 +271,7 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
       ) : null}
 
       <Paper config={config} template={template} alba={data[fields.author ?? "author"] === "alba"}>
-        <RichTextEditor ref={editor} cover={bottom} emptyItem={copy("Empty item", "空白项", "空の項目")} value={doc} onChange={(next) => { if (draft.getState().note === tooLong) setProblem(null); writeDoc(next); }} onType={setType} onRefused={() => setProblem(tooLong)} autoFocus={autoFocus}
+        <RichTextEditor ref={editor} cover={bottom} emptyItem={copy("Empty item", "空白项", "空の項目")} value={doc} onChange={(next) => { if ([tooLong, wentOn].includes(draft.getState().note ?? "")) setProblem(null); writeDoc(next); }} onType={setType} onRefused={() => setProblem(tooLong)} onLeftOver={addAnother} autoFocus={autoFocus}
           label={copy("Your entry", "日记正文", "日記の本文")} placeholder={copy("Write about your day…", "写写今天…", "今日のことを書く…")} />
         <Photos extensionId={manifest.id} ids={photos} layout={layout} date={date} locale={locale} copy={copy} onRemove={(photo) => { setProblem(null); draft.removePhoto(photo); }} />
         {fields.layout && photos.length > 1 ? (

@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdmin } from "@/lib/server/supabase-admin";
 import type { DateRange, ExtensionCollection, ExtensionManifest, RecordFilter } from "@/lib/extensions/manifest";
 import { addDays, checkRecord, cleanSender, matchText, rangeEnd, rangeStart, tidyVocabulary, vocabularyOf, type RecordData } from "@/lib/extensions/records";
+import { mergeMediaIds } from "@/lib/extensions/journal";
 import { effectiveManifest, optionCollections, optionKey } from "@/lib/extensions/options";
 import type { TipsState } from "@/lib/extensions/option-tips";
 import { companionSettings, companionState, type CompanionSettings, type CompanionState } from "@/lib/extensions/companion";
@@ -443,18 +444,23 @@ export class ExtensionRecords {
     return data ? recordFromRow(data as RecordRow) : undefined;
   }
 
-  async update(collectionId: string, id: string, patch: unknown, options: { learn?: boolean } = {}) {
+  async update(collectionId: string, id: string, patch: unknown, options: { learn?: boolean; was?: RecordData } = {}) {
     if (this.collection(collectionId).single) return this.singleWrite(collectionId, () => this.updateInternal(collectionId, id, patch, options));
-    return this.updateInternal(collectionId, id, patch, options);
+    // Two changes to one record at the same moment: the second starts from what the first saved.
+    return oneAtATime(`record:${this.userId}:${this.manifest.id}:${id}`, () => this.updateInternal(collectionId, id, patch, options));
   }
 
-  private async updateInternal(collectionId: string, id: string, patch: unknown, options: { learn?: boolean }) {
+  private async updateInternal(collectionId: string, id: string, patch: unknown, options: { learn?: boolean; was?: RecordData }) {
     const collection = this.collection(collectionId);
     const current = typeof id === "string" ? await this.get(collectionId, id) : undefined;
     if (!current) throw new ExtensionError("not_found");
     const checkedPatch = checkRecord(collection, patch, { partial: true });
     if (!checkedPatch.ok) throw new ExtensionError("invalid", checkedPatch.problems);
     this.tidy(collection, checkedPatch.value);
+    const sentMedia = recordMedia(this.manifest, collectionId, checkedPatch.value);
+    for (const { name, type } of collection.fields) {
+      if (type === "media" && name in checkedPatch.value && options.was && name in options.was) checkedPatch.value[name] = mergeMediaIds(options.was[name], checkedPatch.value[name], current.data[name]);
+    }
     await this.checkPatchRules(collectionId, current.data, checkedPatch.value);
     if (this.manifest.id === EXPENSE_BOOK && collectionId === "expenses" && checkedPatch.value.original_currency) {
       const stored = (await this.single("settings"))?.data.currency;
@@ -481,7 +487,7 @@ export class ExtensionRecords {
     if (!merged.ok) throw new ExtensionError("invalid", merged.problems);
     const saved = await this.write(current.id, collection, merged.value, current.source ?? undefined, current.createdAt);
     const kept = new Set(recordMedia(this.manifest, collectionId, saved.data));
-    await this.dropMedia(recordMedia(this.manifest, collectionId, current.data).filter((m) => !kept.has(m)));
+    await this.dropMedia([...recordMedia(this.manifest, collectionId, current.data), ...sentMedia].filter((m) => !kept.has(m)));
     await this.afterWrite(collectionId);
     const learn = this.manifest.learn;
     if (learn?.collection === collectionId && options.learn !== false) {

@@ -194,7 +194,7 @@ export function DayPages({ ctx, config, date, entries, companion, start, autoFoc
     <div ref={pages} className={styles.day}>
       {shown.map((item) => item === writing ? (
         <EntryEditor key={item.key} ctx={ctx} config={config} draft={item.draft} extras={item.extras} companion={companion} autoFocus={focused === item.key}
-          onDelete={() => actions.askDelete(item)} onMove={() => actions.askMove(item)} onDone={start === "read" ? () => done(item) : undefined} />
+          onDelete={() => actions.askDelete(item)} onMove={() => actions.askMove(item)} onDone={start === "read" ? () => done(item) : undefined} onAnother={(more) => setItems((list) => [more, ...list])} />
       ) : (
         <ReadEntry key={item.key} item={item} ctx={ctx} config={config} date={date} terms={terms} hideDate onEdit={() => edit(item)} menu={actions.menu(item)} />
       ))}

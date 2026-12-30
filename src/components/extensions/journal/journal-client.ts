@@ -17,6 +17,8 @@ const base = (id: string) => `/api/extensions/${encodeURIComponent(id)}`;
 const KEEPALIVE_LIMIT = 60_000;
 /** Options for a save sent as the page closes. */
 type Last = { keepalive?: boolean };
+/** The photos a change was made from. */
+type Was = { was?: RecordData };
 function send(method: string, body: unknown, last: Last = {}): RequestInit {
   const text = JSON.stringify(body);
   return { method, headers: { "Content-Type": "application/json" }, body: text, ...(last.keepalive && new TextEncoder().encode(text).length < KEEPALIVE_LIMIT ? { keepalive: true } : {}) };
@@ -48,8 +50,8 @@ export const journalApi = {
   add: (extensionId: string, collection: string, data: RecordData, { key, ...last }: Last & { key?: string } = {}) =>
     fetch(`${base(extensionId)}/records`, send("POST", { collection, data, timeZone: deviceTimeZone(), ...(key ? { key } : {}) }, last))
       .then((r) => json<{ record: StoredRecord }>(r)).then((r) => r.record),
-  update: (extensionId: string, collection: string, recordId: string, data: RecordData, last?: Last) =>
-    fetch(`${base(extensionId)}/records/${encodeURIComponent(recordId)}`, send("PATCH", { collection, data }, last))
+  update: (extensionId: string, collection: string, recordId: string, data: RecordData, { was, ...last }: Last & Was = {}) =>
+    fetch(`${base(extensionId)}/records/${encodeURIComponent(recordId)}`, send("PATCH", { collection, data, ...(was ? { was } : {}) }, last))
       .then((r) => json<{ record: StoredRecord }>(r)).then((r) => r.record),
   remove: (extensionId: string, collection: string, recordId: string, forget = false, last: Last = {}) =>
     fetch(`${base(extensionId)}/records/${encodeURIComponent(recordId)}?collection=${encodeURIComponent(collection)}${forget ? "&forget=1" : ""}`, { method: "DELETE", ...(last.keepalive ? { keepalive: true } : {}) })

@@ -10,6 +10,7 @@ import type { JournalPage } from "@/lib/server/extensions/journal";
 import { lockCookieName, newLock, unlockToken } from "@/lib/server/extensions/lock";
 import { resolveView, openExtension } from "@/lib/server/extensions/runtime";
 import { getInstall, installExtension, updateLock } from "@/lib/server/extensions/store";
+import { PATCH } from "../records/[recordId]/route";
 import { POST as addRecord } from "../records/route";
 import { GET, POST } from "./route";
 
@@ -140,5 +141,33 @@ describe("adding an entry with a key", () => {
     expect(second.record.id).toBe(first.record.id);
     expect((await page()).entries.map((e) => e.excerpt)).toEqual(["Hello"]);
     expect((await add({ date: "2026-12-01", body: words("x") }, "no")).status).toBe(400);
+  });
+});
+
+describe("two windows changing one entry", () => {
+  const photos = (...n: number[]) => n.map((x) => `m_${String(x).padStart(24, "0")}.png`).join(",");
+  // A photo that was taken off can't be added again, so each test has its own.
+  const change = (id: string, data: Record<string, unknown>, was?: Record<string, unknown>) => PATCH(
+    new NextRequest(`${url.replace("/journal", "/records")}/${id}`, { method: "PATCH", body: JSON.stringify({ collection: "entries", data, ...(was ? { was } : {}) }) }),
+    { params: Promise.resolve({ id: DIARY, recordId: id }) });
+  const start = async (data: Record<string, unknown>) => (await (await add({ date: "2026-12-01", body: words("At the lake"), ...data })).json() as { record: { id: string } }).record.id;
+  const stored = async () => (await page()).entries[0].data!;
+
+  it("keeps what each did to the photos and the rest, at the same moment", async () => {
+    const id = await start({ photos: photos(1, 2) }), was = { photos: photos(1, 2) };
+    const answers = await Promise.all([change(id, { photos: photos(1, 2, 3) }, was), change(id, { photos: photos(2, 4) }, was), change(id, { mood: "good" })]);
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(await stored()).toMatchObject({ photos: photos(2, 3, 4), mood: "good" });
+  });
+  it("changes nothing more when a change is sent twice", async () => {
+    const id = await start({ photos: photos(21) });
+    for (let i = 0; i < 2; i++) await change(id, { photos: photos(22) }, { photos: photos(21) });
+    expect((await stored()).photos).toBe(photos(22));
+  });
+  it("keeps at most 12, those already there first", async () => {
+    const twelve = photos(...Array.from({ length: 12 }, (_, i) => 31 + i));
+    const id = await start({ photos: twelve });
+    await change(id, { photos: photos(31, 32, 50) }, { photos: photos(31, 32) });
+    expect((await stored()).photos).toBe(twelve);
   });
 });

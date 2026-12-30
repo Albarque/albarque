@@ -208,7 +208,8 @@ export function MonthBlock({ block, ctx }: { block: Block<"month">; ctx: Journal
               {editing === item.key ? (
                 <>
                   <h3 className={styles.subhead}>{formatDay(date, locale)}</h3>
-                  <EntryEditor ctx={ctx} config={config} draft={item.draft} extras={item.extras} companion={stream?.companion} autoFocus onDelete={() => actions.askDelete(item)} onMove={() => actions.askMove(item)} onDone={() => done(item)} />
+                  <EntryEditor ctx={ctx} config={config} draft={item.draft} extras={item.extras} companion={stream?.companion} autoFocus onDelete={() => actions.askDelete(item)} onMove={() => actions.askMove(item)} onDone={() => done(item)}
+                    onAnother={(more) => setStream((now) => now && { ...now, items: now.items.flatMap((i) => (i === item ? [more, i] : [i])) })} />
                 </>
               ) : <ReadEntry item={item} ctx={ctx} config={config} date={date} shorten onEdit={() => { setMovedTo(null); setEditing(item.key); }} menu={actions.menu(item)} />}
             </article>

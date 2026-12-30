@@ -202,7 +202,7 @@ describe("photos", () => {
     await wait(0);
     expect(diary.photos("rec_1")).toEqual([]);
     expect(diary.text("rec_1")).toBe("At the lake");
-    if (event === "pagehide") expect(diary.api.update.mock.lastCall![4]).toEqual({ keepalive: true });
+    if (event === "pagehide") expect(diary.api.update.mock.lastCall![4]).toEqual({ keepalive: true, was: { photos: photo(1) } });
   });
   it("keeps the layout chosen while photos were still being added", async () => {
     const ends = slowUploads();
@@ -421,6 +421,50 @@ describe("speaking an entry", () => {
     reply("Spoken words.");
     await wait(1000);
     expect([...diary.records.values()].map((r) => diary.text(r.id))).toEqual(["Spoken words."]);
+  });
+  /** Room for a few words, but not for many. */
+  const full = Array.from({ length: 10 }, () => "a".repeat(3_950));
+  const spokenEntry = () => [...diary.records.values()].find((r) => r.id !== "rec_full")!;
+  it("puts spoken words that don't fit in a new entry, as private as the full one", async () => {
+    diary.put("rec_full", { date: today, author: "you", private: true, body: words(...full) });
+    const reply = microphone();
+    render(<ComposerBlock ctx={ctx()} block={composer()} />);
+    await speak();
+    reply("Spoken words. ".repeat(60));
+    await wait(1000);
+    expect(screen.getByRole("alert")).toHaveTextContent("what you said is in a new entry for the same day");
+    expect(diary.text("rec_full")).toBe(full.join("|"));
+    expect(diary.records.size).toBe(2);
+    expect(diary.text(spokenEntry().id)).toContain("Spoken words.");
+    expect(spokenEntry().data).toMatchObject({ date: today, author: "you", private: true });
+    expect(button("Edit")).toBeVisible();
+  });
+  it("does so too when the full entry was left before they arrived", async () => {
+    diary.put("rec_full", { date: today, author: "you", body: words(...full) });
+    const reply = microphone();
+    const view = render(<ComposerBlock ctx={ctx()} block={composer()} />);
+    await speak();
+    view.unmount();
+    await wait(100);
+    reply("Spoken words. ".repeat(60));
+    await wait(1000);
+    expect(diary.records.size).toBe(2);
+    expect(diary.text(spokenEntry().id)).toContain("Spoken words.");
+  });
+});
+
+describe("photos changed in two windows", () => {
+  it("says so when a photo no longer fits because the other window filled the entry", async () => {
+    const some = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => photo(from + i)).join(",");
+    diary.put("rec_1", { date: today, author: "you", photos: some(1, 11) });
+    diary.api.upload.mockResolvedValue(photo(99));
+    render(<ComposerBlock ctx={ctx()} block={composer()} />);
+    diary.put("rec_1", { date: today, author: "you", photos: some(1, 12) });
+    choose(png());
+    await wait(100);
+    expect(diary.photos("rec_1")).toEqual(some(1, 12).split(","));
+    expect(removals()).toHaveLength(12);
+    expect(screen.getByRole("alert")).toHaveTextContent("1 wasn't added");
   });
 });
 

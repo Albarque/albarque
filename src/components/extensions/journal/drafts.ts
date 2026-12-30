@@ -1,4 +1,4 @@
-import { isBlankEntry, joinMediaIds, MEDIA_LIMIT, mediaIds } from "@/lib/extensions/journal";
+import { isBlankEntry, joinMediaIds, MEDIA_LIMIT, mediaIds, mergeMediaIds } from "@/lib/extensions/journal";
 import type { JournalFields } from "@/lib/extensions/manifest";
 import type { RecordData } from "@/lib/extensions/records";
 import { currentUndoScope } from "../pending-writes";
@@ -36,6 +36,8 @@ export type DraftState = {
   words: { turn: number; by: object | null };
   /** Something that went wrong with it, for whichever page shows it. */
   note: string | null;
+  /** How many photos added here no longer fitted, because another window had filled the entry. */
+  over: number;
 };
 export type DraftTarget = { extensionId: string; collection: string; dateField: string; fields: JournalFields; date: string };
 export type DraftRecord = { id: string; data: RecordData; updatedAt?: string };
@@ -94,6 +96,7 @@ export class EntryDraft {
   private aside: { id: string; timer: ReturnType<typeof setTimeout> } | null = null;
   private words: DraftState["words"] = { turn: 0, by: null };
   private note: string | null = null;
+  private over = 0;
   private attempts = 0;
   private firstChange = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +122,7 @@ export class EntryDraft {
     this.page = this.saved;
     this.drawn = { held: this.saved, aside: null };
     this.empty = this.toldEmpty = isBlankEntry(target.fields, this.saved);
-    this.state = { status: "clean", id: this.id, data: this.saved, adding: 0, aside: null, words: this.words, note: null };
+    this.state = { status: "clean", id: this.id, data: this.saved, adding: 0, aside: null, words: this.words, note: null, over: 0 };
   }
 
   readonly subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -160,12 +163,12 @@ export class EntryDraft {
   /** Tell the views what there is now. `later` is for a change made while they are being drawn. */
   private show(status = this.state.status, later = false) {
     this.draw();
-    const before = this.state, { id, page: data, adding, words, note, empty } = this;
+    const before = this.state, { id, page: data, adding, words, note, over, empty } = this;
     const aside = this.aside?.id ?? null;
-    if (before.status === status && before.id === id && before.data === data && before.adding === adding && before.aside === aside && before.words === words && before.note === note) return;
+    if (before.status === status && before.id === id && before.data === data && before.adding === adding && before.aside === aside && before.words === words && before.note === note && before.over === over) return;
     const reshaped = before.id !== id || this.toldEmpty !== empty || !before.adding !== !adding || !before.note !== !note;
     this.toldEmpty = empty;
-    this.state = { status, id, data, adding, aside, words, note };
+    this.state = { status, id, data, adding, aside, words, note, over };
     const tell = () => {
       if (reshaped) this.reshape();
       for (const listener of this.listeners) listener();
@@ -177,6 +180,7 @@ export class EntryDraft {
   say(note: string | null) {
     if (this.gone) return;
     this.note = note;
+    this.over = 0;
     if (note !== null) this.register();
     this.show();
   }
@@ -296,6 +300,12 @@ export class EntryDraft {
   }
   private changedIn(data: RecordData) { return Object.fromEntries(Object.entries(data).filter(([name, value]) => !same(value, this.saved[name]))); }
 
+  /** For a change to the photos, those it was made from. Another window's changes to them then stay. */
+  private wasIn(changed: RecordData) {
+    const { media } = this.target.fields;
+    return media && media in changed ? { was: { [media]: this.saved[media] ?? null } } : {};
+  }
+
   private async send(): Promise<boolean> {
     while (this.unsaved && this.wanted) {
       if (this.owner !== account()) { this.forget(); return false; }
@@ -306,11 +316,15 @@ export class EntryDraft {
         const { extensionId, collection, dateField, date } = this.target;
         const changed = this.changedIn(data);
         if (!this.id || Object.keys(changed).length) {
-          const record = this.id ? await journalApi.update(extensionId, collection, this.id, changed)
+          const record = this.id ? await journalApi.update(extensionId, collection, this.id, changed, this.wasIn(changed))
             : await journalApi.add(extensionId, collection, { ...data, [dateField]: date }, { key: this.key });
           if (!this.id) made++;
           this.id = record.id;
-          this.settleOn({ ...this.saved, ...data, ...record.data }, data, this.target.fields.text in changed);
+          const { media, text } = this.target.fields;
+          const kept = { ...this.saved, ...data, ...record.data };
+          // The diary leaves an empty field out, also when it was another window that took off the last photo.
+          if (media && media in changed) kept[media] = record.data[media] ?? null;
+          this.settleOn(kept, data, text in changed);
           this.updatedAt = record.updatedAt ?? new Date().toISOString();
           this.savedAt = Date.now();
           if (!this.gone) this.register();
@@ -342,10 +356,13 @@ export class EntryDraft {
    * so what another window did to the rest of the entry isn't undone by the next save.
    */
   private settleOn(record: RecordData, sent: RecordData, wrote: boolean) {
-    const { text } = this.target.fields, had = this.held[text];
+    const { text, media } = this.target.fields, had = this.held[text], was = this.saved;
+    if (media) this.over += this.photosIn(sent).filter((id) => !this.photosIn(was).includes(id) && !this.photosIn(record).includes(id)).length;
     this.saved = record;
+    const later = Object.fromEntries(Object.entries(this.wanted ?? {}).filter(([name, value]) => !same(value, sent[name])));
     if (this.wanted === sent) this.wanted = null;
-    else if (this.wanted) this.wanted = { ...record, ...Object.fromEntries(Object.entries(this.wanted).filter(([name, value]) => !same(value, sent[name]))) };
+    else if (this.wanted) this.wanted = { ...record, ...later };
+    if (media && this.wanted && media in later) this.wanted[media] = mergeMediaIds(sent[media], later[media], record[media]);
     if (!wrote && !same(this.held[text], had)) this.words = { turn: this.words.turn + 1, by: null };
   }
   /** Its entry is no longer in the diary, so what is written from now on makes a new one. */
@@ -374,7 +391,7 @@ export class EntryDraft {
     const { extensionId, collection, dateField, date } = this.target;
     const changed = this.changedIn(this.wanted);
     if (this.id && !Object.keys(changed).length) return;
-    void (this.id ? journalApi.update(extensionId, collection, this.id, changed, { keepalive: true })
+    void (this.id ? journalApi.update(extensionId, collection, this.id, changed, { keepalive: true, ...this.wasIn(changed) })
       : journalApi.add(extensionId, collection, { ...this.wanted, [dateField]: date }, { key: this.key, keepalive: true })).catch(() => undefined);
   }
 
