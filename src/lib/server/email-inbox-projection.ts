@@ -1,5 +1,5 @@
 import { reconcileRecentSmtpSenderChecks } from "./smtp-sender-check-triage";
-import { mailStatusFor, reviewStateWithJob } from "@/lib/triage-decision";
+import { mailStatusFor, normalizeStoredDisposition, normalizeTriageQueue, reviewStateWithJob } from "@/lib/triage-decision";
 import { conversationInboxCategoryTokens, inboxAccountIds, storedInboxWorkflows } from "@/lib/inbox-query";
 import { decodeEmailSearch } from "@/lib/email-search";
 import type { Json } from "@/lib/supabase/database.types";
@@ -14,7 +14,7 @@ import type { EmailDraftState, EmailAttachmentSummary, EmailThreadItem, EmailWor
 import { extractEmailAddress } from "./email-routing";
 import { createSupabaseAdmin } from "./supabase-admin";
 import { activeDraftStates } from "./email-draft-lifecycle";
-import { getInboxCountBundle } from "./email-inbox-counts";
+import { emptyCounts, getInboxCountBundle } from "./email-inbox-counts";
 import { buildEmailTriageFromRow } from "./email-triage-classification";
 import { hydrateEmailLabelsForMessages } from "./email-triage-label-store";
 import { EmailServiceNotFoundError, displayNameFromAddress, normalizeEmailContentId } from "./email-service-types";
@@ -99,6 +99,40 @@ export function inboxScopedMessagesQuery(
   if (!filters.includeOutgoing) query = query.eq("direction", "incoming");
   return query;
 }
+/** The ordinary count RPC omits Snoozed and cannot filter Muted. Read only the matching heads' count fields. */
+export async function getSpecialMailboxCounts(
+  userId: string,
+  filters: ListInboxMessagesFilters,
+  db = createSupabaseAdmin(),
+) {
+  const counts = emptyCounts();
+  const unreadCounts = emptyCounts();
+  const workflows = storedInboxWorkflows(filters.workflows);
+  let hasPinned = false;
+  let hasUnpinned = false;
+  const size = 1000;
+  for (let offset = 0; ; offset += size) {
+    const { data, error } = await inboxScopedMessagesQuery(userId, { ...filters, workflows: [], unread: false }, db)
+      .select("id,opened_at,user_pinned_at,conversation_open_request_id,triage_disposition,triage_queue")
+      .order("id", { ascending: true })
+      .range(offset, offset + size - 1);
+    if (error) throw new Error(error.message);
+    if (!Array.isArray(data)) throw new Error("Expected a list of conversation heads.");
+    for (const row of data) {
+      const status = row.conversation_open_request_id ? "suggestions" : mailStatusFor({
+        disposition: normalizeStoredDisposition(row.triage_disposition) ?? "inbox",
+        queue: normalizeTriageQueue(row.triage_queue) ?? "review",
+      });
+      counts[status]++;
+      if (!row.opened_at) unreadCounts[status]++;
+      if (workflows.length && !workflows.includes(status)) continue;
+      if (row.user_pinned_at) hasPinned = true;
+      else hasUnpinned = true;
+    }
+    if (data.length < size) return { counts, unreadCounts, hasPinned, hasUnpinned };
+  }
+}
+
 export type ListRoutedEmailMessagesFilters = {
   accountId?: string;
   accountIds?: string[];
@@ -249,6 +283,7 @@ export async function listInboxMessagesWithTiming(
     ? (async () => {
         const startedAt = performance.now();
         try {
+          if (filters.snoozed || filters.muted) return await getSpecialMailboxCounts(userId, filters, supabase);
           return await getInboxCountBundle(userId, {
             accountId: filters.accountId,
             accountIds: filters.accountIds,

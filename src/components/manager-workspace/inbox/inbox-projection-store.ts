@@ -1,6 +1,6 @@
 import type { BulkMessageActionBody } from "@/lib/api/email-messages";
 import { mailStatusAfterBulkAction, mailStatusAfterEmailCommand } from "@/lib/email-command-status";
-import { inboxAccountIds, normalizeInboxQuery } from "@/lib/inbox-query";
+import { inboxAccountIds, normalizeInboxQuery, storedInboxWorkflows } from "@/lib/inbox-query";
 import type { ProductTransport } from "@/lib/product-transport/types";
 import type { BulkEmailMessageAction, EmailMessageCommand, InboxMessageListItem, InboxMessageListResponse, InboxViewCounts, MailStatus, RoutedEmailMessage } from "@/lib/types";
 import { clearCachedInboxLabels, clearInboxCacheForUser, emptyInboxCounts, fenceInboxReadCaches, fetchInboxPage, getCachedInboxCountSnapshot, getCachedInboxPage, getCachedInboxUnreadCounts, inboxCacheKey, inboxCountScopeKey, refreshInboxUnreadCounts, setCachedInboxCountSnapshot, setCachedInboxUnreadCounts, warmInboxPage, type InboxCountSnapshot, type InboxPage, type InboxQuery, type InboxReadApis } from "../inbox-cache";
@@ -92,7 +92,7 @@ export function mergeInboxPage(current: InboxPage, next: InboxPage): InboxPage {
   };
 }
 function inboxQueryHasCountFilters(query: InboxQuery) {
-  return query.category.length > 0 || Boolean(query.accountId || query.accountIds?.length) ||
+  return Boolean(query.snoozed || query.muted) || query.category.length > 0 || Boolean(query.accountId || query.accountIds?.length) ||
     query.flag !== "all" || query.flagged || query.priority !== "all" || Boolean(query.q);
 }
 function inboxCountsChanged(previous: InboxViewCounts, next: InboxViewCounts) {
@@ -855,13 +855,16 @@ export class InboxProjectionStore {
     const context = {
       selection,
       markUnread: action === "mark_unread",
-      viewStatuses: this.host.view.statuses,
+      viewStatuses: storedInboxWorkflows(this.activeQuery.workflows),
       allStatuses: inboxWorkflowViews.map((view) => view.id),
     };
     const openedAt = context.markUnread ? undefined : new Date().toISOString();
     const navigationDelta = emptyInboxCounts();
     this.pages.applyPageTransform((page, exact = { active: false, queryKey: "" }) =>
-      applyBulkReadToPage(page, exact.active, context, navigationDelta, openedAt));
+      applyBulkReadToPage(page, exact.active, context, navigationDelta, openedAt), {
+      // The server knows the full match set. Never assume that every row in other filters matched.
+      dropCachedEntry: selection.mode === "query" ? () => true : undefined,
+    });
     if (navigationBefore) {
       this.publishNavigationCounts(navigationCountsAfterBulkRead(navigationBefore, navigationDelta, pageBefore, context));
     }
@@ -883,6 +886,11 @@ export class InboxProjectionStore {
     const readAction = isReadAction(action);
     // Only read changes can span a whole query; every other action needs the messages named.
     if (selection.mode === "query" && !readAction) return;
+    // An unread-only query contains no read messages to change, including on later pages.
+    if (selection.mode === "query" && this.activeQuery.unread && action === "mark_unread") {
+      this.host.clearSelection();
+      return;
+    }
     const visibleMessages = this.view(this.activeQuery).page?.messages ?? [];
     const messageIds = selection.mode === "ids"
       ? [...new Set(Array.from(selection.ids).flatMap(id => {

@@ -213,7 +213,7 @@ export function createMemoryTransport(options: MemoryTransportOptions = {}): InM
     const counts = emptyCounts();
     const unreadCounts = emptyCounts();
     for (const message of store.values()) {
-      if (snoozed(message) || !inScope(message, query)) continue;
+      if (!inScope(message, query) || (query.muted ? !message.mutedAt : snoozed(message) !== Boolean(query.snoozed))) continue;
       const status = mailStatusFor(message.triage);
       counts[status]++;
       if (message.isUnread === true) unreadCounts[status]++;

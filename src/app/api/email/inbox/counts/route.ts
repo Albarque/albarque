@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { emailApiErrorResponse } from "@/lib/server/email-api-error";
-import { getInboxUnreadCounts } from "@/lib/server/email-inbox-projection";
+import { getInboxUnreadCounts, getSpecialMailboxCounts } from "@/lib/server/email-inbox-projection";
 import { getInboxCountBundle } from "@/lib/server/email-inbox-counts";
-import { inboxCountFilters, parseInboxQueryParams } from "@/lib/inbox-query";
+import { inboxCountFilters, inboxQueryFilters, parseInboxQueryParams } from "@/lib/inbox-query";
 import { withRouteAuth } from "@/lib/server/route-envelope";
 export const runtime = "nodejs";
 export const GET = withRouteAuth(async (user, request) => {
@@ -12,7 +12,9 @@ export const GET = withRouteAuth(async (user, request) => {
   if (search.get("bundle") === "true") {
     const parsed = parseInboxQueryParams(search);
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
-    payload = await getInboxCountBundle(user.id, inboxCountFilters(parsed.query));
+    payload = parsed.query.snoozed || parsed.query.muted
+      ? await getSpecialMailboxCounts(user.id, inboxQueryFilters(parsed.query))
+      : await getInboxCountBundle(user.id, inboxCountFilters(parsed.query));
   } else {
     payload = { unreadCounts: await getInboxUnreadCounts(user.id) };
   }
