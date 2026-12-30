@@ -18,9 +18,9 @@ export const diaryExtension: ExtensionManifest = {
     ja: "毎日、書いたり描いたり写真を貼ったり。好きなページで残して、月や年で振り返れます。",
   },
   description: {
-    en: "On a tired day, tap a mood or add a photo and you're done. On other days, pick a page (lined notebook, three good things, travel day and more), write, add photos in a few layouts, or draw. It saves as you go. Read your entries back in order, search every word, jump to a day in the calendar, or see a year in colours. Turn on the Diary layer in Calendar to see entries next to your events. Everything stays on this computer, and Alba reads it only if you turn that on.",
-    "zh-CN": "累的时候，点一个心情或放一张照片就好。其他日子，选一页纸（横线本、三件好事、旅行日等），写下来，用几种排版放照片，或者画几笔。边写边保存。可以按顺序重读日记、搜索每个字、从日历跳到某一天，也能按年看心情颜色。在日历中打开日记图层，就能在日程旁看到日记。所有内容都保存在这台电脑上，只有你打开后 Alba 才会读取。",
-    ja: "疲れた日は、気分をタップするか写真を1枚追加するだけ。ほかの日は、ページ（罫線ノート、3つのよいこと、旅の日など）を選んで書いたり、写真をレイアウトしたり、絵を描いたり。書くそばから保存されます。日記を順に読み返したり、すべての言葉を検索したり、カレンダーから日付を選んだり、1年の気分を色で見たりできます。カレンダーで日記レイヤーをオンにすると、予定の横に日記が表示されます。すべてこのパソコンに保存され、Alba が読むのはあなたがオンにしたときだけです。",
+    en: "On a tired day, tap a mood or add a photo and you're done. On other days, pick a page (lined notebook, three good things, travel day and more), write, add photos in a few layouts, or draw. It saves as you go. Read your entries back in order, search every word, jump to a day in the calendar, or see a year in colours. Turn on the Diary layer in Calendar to see entries next to your events. Your diary is kept on this computer.",
+    "zh-CN": "累的时候，点一个心情或放一张照片就好。其他日子，选一页纸（横线本、三件好事、旅行日等），写下来，用几种排版放照片，或者画几笔。边写边保存。可以按顺序重读日记、搜索每个字、从日历跳到某一天，也能按年看心情颜色。在日历中打开日记图层，就能在日程旁看到日记。日记保存在这台电脑上。",
+    ja: "疲れた日は、気分をタップするか写真を1枚追加するだけ。ほかの日は、ページ（罫線ノート、3つのよいこと、旅の日など）を選んで書いたり、写真をレイアウトしたり、絵を描いたり。書くそばから保存されます。日記を順に読み返したり、すべての言葉を検索したり、カレンダーから日付を選んだり、1年の気分を色で見たりできます。カレンダーで日記レイヤーをオンにすると、予定の横に日記が表示されます。日記はこのパソコンに保存されます。",
   },
   version: "0.7.0",
   engine: ">=0.1.4",

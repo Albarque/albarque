@@ -80,7 +80,7 @@ describe("the install dialog without an assistant", () => {
   const expected: Record<Name, { listed: (typeof AI)[]; detailed: (typeof AI)[]; switches: (typeof AI)[] }> = {
     diary: { listed: [MEDIA, MAPS, STORAGE], detailed: [MEDIA, MAPS], switches: [] },
     nutrition: { listed: [STORAGE], detailed: [], switches: [TARGETS] },
-    expenses: { listed: [MAIL, STORAGE], detailed: [MAIL], switches: [LIMIT] },
+    expenses: { listed: [MAIL, STORAGE], detailed: [MAIL], switches: [] },
   };
   for (const name of Object.keys(expected) as Name[]) for (const locale of LOCALES) {
     it(`lists only what ${name} does here (${locale})`, async () => {
@@ -92,6 +92,16 @@ describe("the install dialog without an assistant", () => {
       expect(shown.card.textContent).not.toMatch(/Alba(?!rque)|Photos$|写真$|照片$/);
     });
   }
+  it("stores limit alerts as off, and offers them only with an assistant", async () => {
+    await open(expensesExtension, "en");
+    expect(await save()).toMatchObject({ initial: { limit_alerts: false } });
+    cleanup();
+    expect((await open(withAssistant(expensesExtension), "en")).switches).toContain(LIMIT.en);
+  });
+  it.each([diaryExtension, nutritionExtension, expensesExtension, workoutExtension])("describes $name.en without an assistant", (manifest) => {
+    const empty = manifest.views.flatMap((v) => v.blocks.flatMap((b) => ("empty" in b ? [b.empty] : [])));
+    expect(JSON.stringify([manifest.summary, manifest.description, empty])).not.toMatch(ASSISTANT_CLAIMS);
+  });
   it("says what still happens with mail", async () => {
     const { text } = await open(expensesExtension, "en");
     expect(text).toContain("This edition doesn't add records from your mail. For records that already came from mail, it looks up only the sender's address.");

@@ -48,7 +48,7 @@ export function SetupChoices({ listing, partner, setup, copy: c, locale }: {
   const { manifest: m } = listing;
   const nutrition = m.id === NUTRITION;
   const config = m.collections.find(f => f.id === (nutrition ? "profile" : "settings"));
-  // Without an assistant there is nobody to switch on.
+  // Without an assistant there is nobody to switch on, and nothing that sends limit alerts.
   const assistant = hasAssistant(m);
   const d = assistant ? x.companion : undefined;
   const chat = x.chat ?? x.read;
@@ -96,7 +96,7 @@ export function SetupChoices({ listing, partner, setup, copy: c, locale }: {
     {fresh && nutrition && toggle(c("Set up daily targets", "设置每日目标", "1日の目標を設定"), !!x.initial,
       on => set({ ...x, initial: on ? {} : undefined }), c("Optional. Log meals without a profile.", "可选。无需资料也能记录饮食。", "任意。プロフィールなしでも食事を記録できます。"))}
     {x.initial && config && <div className={styles.setupFields}>
-      {config.fields.filter(f => f.required || money).map(f => {
+      {config.fields.filter(f => (f.required || money) && (assistant || f.name !== "limit_alerts")).map(f => {
         const field = f.name;
         const value = x.initial?.[field];
         const update = (v: string | boolean | number | null) => set({ ...x, initial: { ...x.initial, [field]: v } });
