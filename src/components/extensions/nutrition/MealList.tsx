@@ -42,13 +42,16 @@ function SaveMeal({ screen, meal, rows, taken, close }: { screen: Screen; meal: 
   const [name, setName] = useState(() => copy(`Usual ${label.toLowerCase()}`, `常吃的${label}`, `いつもの${label}`));
   const [problem, setProblem] = useState<string>();
   const form = useForm(actions, name);
+  /** Names this form has sent. A meal that was only partly saved has one of them already. */
+  const tried = useRef(new Set<string>());
   const cancel = () => form.leave(close);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const clean = name.trim();
     if (!clean) return setProblem(copy("Give it a name.", "请填写名称。", "名前を入力してください。"));
     if (clean.length > 120) return setProblem(copy("Keep the name under 120 characters.", "名称不能超过 120 个字符。", "名前は120文字以内にしてください。"));
-    if (taken.some((t) => t.toLowerCase() === clean.toLowerCase())) return setProblem(copy("There is already a saved meal with this name.", "已有同名的套餐。", "同じ名前の食事セットがあります。"));
+    if (!tried.current.has(clean.toLowerCase()) && taken.some((t) => t.toLowerCase() === clean.toLowerCase())) return setProblem(copy("There is already a saved meal with this name.", "已有同名的套餐。", "同じ名前の食事セットがあります。"));
+    tried.current.add(clean.toLowerCase());
     actions.add("meals", "saved_meals", rows.map((r) => ({ name: clean, item: r.data.item, ...foodValues(r.data) })), copy(`Saved as “${clean}”. It's one click away from now on.`, `已保存为“${clean}”，以后一键即可记录。`, `「${clean}」として保存しました。次からワンクリックで記録できます。`), { what: copy(`“${clean}”`, `“${clean}”`, `「${clean}」`), form: form.id, done: form.saved(close) });
   };
   return (

@@ -12,7 +12,7 @@ import styles from "./nutrition.module.css";
 /**
  * Go to a day by its date. While it is typed, the browser reports every date on the way: 1 December for
  * the "1" of 15. So a typed date waits for Enter or for the field to be left, and one picked in the
- * calendar opens at once. `go` hears whether the field is being left.
+ * calendar opens at once, also when a key opened the calendar. `go` hears whether the field is being left.
  */
 function DayInput({ date, today, label, go }: { date: string; today: string; label: string; go: (date: string, leaving: boolean) => void }) {
   const [value, setValue] = useState(date);
@@ -21,20 +21,26 @@ function DayInput({ date, today, label, go }: { date: string; today: string; lab
   const typing = useRef(false);
   const open = (next: string, leaving = false) => {
     typing.current = false;
-    if (next >= FIRST_DAY && next !== date) go(next, leaving); else setValue(date);
+    const to = next > today ? today : next;
+    if (to >= FIRST_DAY && to !== date) go(to, leaving); else setValue(date);
   };
   return <input type="date" value={value} max={today} aria-label={label}
-    onKeyDown={(e) => { if (e.key === "Enter") open(value); else if (e.key !== "Tab") typing.current = true; }} onPointerDown={() => { typing.current = false; }}
+    onKeyDown={(e) => { if (e.key === "Enter") open(value); else if (e.key !== "Tab") typing.current = !(e.key === " " || e.key === "F4" || (e.altKey && /^Arrow(Up|Down)$/.test(e.key))); }} onPointerDown={() => { typing.current = false; }}
     onChange={(e) => { setValue(e.target.value); if (!typing.current && e.target.value) open(e.target.value); }} onBlur={() => { if (value !== date) open(value, true); }} />;
 }
-/** One day of eating: log it, see it, correct it. Opens on today and goes back to any earlier day. */
-export function Today({ screen, data }: { screen: Screen; data: Extract<NutritionData, { view: "today" }> }) {
+/**
+ * One day of eating: log it, see it, correct it. Opens on today and goes back to any earlier day. `day`
+ * is the one asked for, which can still be loading. It is in the heading at once, quick clicks on an
+ * arrow each count from it, and whatever is logged in the meantime goes to it.
+ */
+export function Today({ screen, data, day, ask, failed }: { screen: Screen; data: Extract<NutritionData, { view: "today" }>; day: string; ask: (day: string) => void; failed: boolean }) {
   const { copy, locale } = screen;
   const f = formats(locale);
-  // The day asked for, which the page may still be loading. It is in the heading at once, quick clicks on
-  // an arrow each count from it, and whatever is logged in the meantime goes to it.
-  const [asked, setAsked] = useState<{ from: string; day: string } | null>(null);
-  const day = asked?.from === data.date ? asked.day : data.date;
+  // Going to another day starts the forms afresh at once, so nothing typed while it loads is lost. Leaving
+  // the date field can mean going to one of them.
+  const [visit, setVisit] = useState(0);
+  // When the day asked for couldn't be loaded, what is on the page belongs to another one.
+  const other = failed && day !== data.date;
   const isToday = day === data.today;
   const pointer = useRef(false), turn = useRef(0);
   useEffect(() => {
@@ -45,7 +51,8 @@ export function Today({ screen, data }: { screen: Screen; data: Extract<Nutritio
   }, []);
   const go = (date: string, leaving = false) => {
     const next = date > data.today ? data.today : date, mine = ++turn.current;
-    setAsked({ from: data.date, day: next });
+    ask(next);
+    if (!leaving) setVisit((n) => n + 1);
     const open = () => { if (mine === turn.current) screen.openDay(next === data.today ? undefined : next); };
     if (!leaving || !pointer.current) return open();
     // The press that left the date field is meant for a button of this page, so the page stays until it is over.
@@ -62,17 +69,17 @@ export function Today({ screen, data }: { screen: Screen; data: Extract<Nutritio
         <DayInput date={day} today={data.today} label={copy("Go to a day", "前往某天", "日付へ移動")} go={go} />
         {!isToday ? <button type="button" className="om-button om-button-secondary" onClick={() => go(data.today)}>{copy("Back to today", "回到今天", "今日に戻る")}</button> : null}
       </div>
-      <DayLine screen={screen} data={data} />
-      <div className={styles.columns} aria-busy={day !== data.date || undefined}>
+      {other ? null : <DayLine screen={screen} data={data} />}
+      <div className={styles.columns} aria-busy={(day !== data.date && !failed) || undefined}>
         <div className={styles.main}>
-          <Composer key={data.date} screen={screen} data={data} day={day} />
-          <MealList key={`meals-${data.date}`} screen={screen} data={data} />
+          <Composer key={visit} screen={screen} data={data} day={day} />
+          {other ? null : <MealList key={`meals-${data.date}`} screen={screen} data={data} />}
         </div>
         <div className={styles.aside}>
-          <DaySummary screen={screen} data={data}>
+          {other ? null : <DaySummary screen={screen} data={data}>
             {!data.targets ? <p className={styles.hint}>{copy("Want something to compare with? ", "想要一个参考范围？", "目安と比べたいときは、")}<button type="button" className={styles.link} onClick={() => screen.selectView("goals")}>{copy("Work out my daily range", "计算我的每日范围", "1日の目安を計算する")}</button></p> : null}
-          </DaySummary>
-          <DayExtras key={`extras-${data.date}`} screen={screen} data={data} day={day} />
+          </DaySummary>}
+          {other ? null : <DayExtras key={`extras-${visit}`} screen={screen} data={data} day={day} />}
         </div>
       </div>
     </div>

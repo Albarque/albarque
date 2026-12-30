@@ -29,10 +29,14 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
   const { copy, locale, actions } = screen;
   const f = formats(locale);
   // An earlier day is filled in one meal at a time, so its first gap stays chosen while that meal grows.
-  const [gap] = useState(() => likelyMeal(data.date, data.today, deviceHour(), data.entries));
-  const guess = data.date === data.today ? likelyMeal(data.date, data.today, deviceHour(), data.entries) : gap;
+  const [gap, setGap] = useState({ date: data.date, meal: likelyMeal(data.date, data.today, deviceHour(), data.entries) });
+  if (gap.date !== data.date) setGap({ date: data.date, meal: likelyMeal(data.date, data.today, deviceHour(), data.entries) });
+  // The clock moves on while nobody touches the page.
+  const [, tick] = useState(0);
+  useEffect(() => { const timer = setInterval(() => tick((n) => n + 1), 60_000); return () => clearInterval(timer); }, []);
+  const guess = data.date === data.today ? likelyMeal(data.date, data.today, deviceHour(), data.entries) : gap.meal;
   // A chosen meal holds until the clock would suggest another one and it hasn't been used for a while, so a page left open moves on.
-  const [picked, setPicked] = useState<{ meal: Meal; guess: Meal; at: number } | null>(null);
+  const [picked, setPicked] = useState<{ meal: Meal; guess: Meal; at: number; day: string } | null>(null);
   const [query, setQuery] = useState("");
   /** The option the arrow keys went to, by its id: the list can change under it. Until then it is the one food that was named, if there is one. */
   const [moved, setMoved] = useState<string | null>(null);
@@ -43,11 +47,11 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
   // While something is being typed, the meal it is for doesn't change by itself.
   const typing = Boolean(creating || asking || query.trim());
   const [during, setDuring] = useState<Meal | null>(null);
-  const meal = during ?? (picked && (picked.guess === guess || data.date !== data.today || clock() - picked.at < PICKED_MS) ? picked.meal : guess);
+  const meal = during ?? (picked && picked.day === day && (picked.guess === guess || data.date !== data.today || clock() - picked.at < PICKED_MS) ? picked.meal : guess);
   if (typing !== (during !== null)) setDuring(typing ? meal : null);
   const { hold } = actions;
   useEffect(() => (typing ? hold() : undefined), [typing, hold]);
-  const pick = (next: Meal) => { setPicked({ meal: next, guess, at: clock() }); if (typing) setDuring(next); };
+  const pick = (next: Meal) => { setPicked({ meal: next, guess, at: clock(), day }); if (typing) setDuring(next); };
   const { ref: input, back: toSearch } = useFocusBack<HTMLInputElement>();
   const listId = useId();
   const { amount, choices: results, sure, fresh } = query.trim() ? searchFoods(data, query, locale) : NOTHING;

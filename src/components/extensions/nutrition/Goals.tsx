@@ -8,7 +8,7 @@ import { Field, Select } from "./FoodForm";
 import { WeighIn } from "./DayExtras";
 import { draftOf, fieldOf, fieldsOf, formats, labelOf, readDraft, readNumber, type Draft, type Screen } from "./fields";
 import { StatusLine } from "./StatusLine";
-import { useFocusBack, useForm } from "./use-nutrition";
+import { useChanges, useFocusBack, useForm } from "./use-nutrition";
 import styles from "./nutrition.module.css";
 type GoalsData = Extract<NutritionData, { view: "goals" }>;
 type Props = { screen: Screen; data: GoalsData };
@@ -46,39 +46,47 @@ function WeightChart({ screen, data, goal }: Props & { goal: number | null }) {
     </figure>
   );
 }
-function WeighInRow({ screen, row, today }: { screen: Screen; row: Row; today: string }) {
-  const { copy, locale, actions } = screen;
-  const f = formats(locale);
-  const [open, setOpen] = useState(false);
+function WeighInEditor({ screen, row, today, day, close }: { screen: Screen; row: Row; today: string; day: string; close: () => void }) {
+  const { copy, actions } = screen;
   const [draft, setDraft] = useState<Draft>(() => draftOf(row.data, ["date", "weight_kg", "note"]));
   const [problems, setProblems] = useState<Record<string, string>>({});
-  const { ref: opener, back } = useFocusBack();
-  const day = f.shortDay(String(row.data.date));
   const set = (name: string, value: string) => setDraft((d) => ({ ...d, [name]: value }));
-  const form = useForm(actions, draft);
-  const close = () => { setOpen(false); back(); }, cancel = () => form.leave(close);
+  const form = useForm(actions, draft), changes = useChanges(row);
+  const cancel = () => form.leave(close);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const { data, problems: found } = readDraft(screen, "body_stats", draft);
     setProblems(found);
     if (Object.keys(found).length) return;
-    actions.update("weight", "body_stats", [{ id: row.id, data, before: Object.fromEntries(Object.keys(data).map((name) => [name, row.data[name] ?? null])) }], copy("Weigh-in updated.", "已更新体重记录。", "体重の記録を更新しました。"), { what: copy(`the weigh-in of ${day}`, `${day}的体重记录`, `${day}の体重`), form: form.id, done: form.saved(close) });
+    const changed = changes(data);
+    if (!Object.keys(changed).length) return cancel();
+    actions.update("weight", "body_stats", [{ id: row.id, data: changed, before: Object.fromEntries(Object.keys(changed).map((name) => [name, row.data[name] ?? null])) }], copy("Weigh-in updated.", "已更新体重记录。", "体重の記録を更新しました。"), { what: copy(`the weigh-in of ${day}`, `${day}的体重记录`, `${day}の体重`), form: form.id, done: form.saved(close) });
   };
+  return (
+    <form className={styles.inlineForm} data-form={form.id} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
+      <Field autoFocus number required label={labelOf(screen, "body_stats", "weight_kg")} unit="kg" value={draft.weight_kg} problem={problems.weight_kg} onChange={(v) => set("weight_kg", v)} />
+      <Field type="date" required max={today} label={labelOf(screen, "body_stats", "date")} value={draft.date} problem={problems.date} onChange={(v) => set("date", v)} />
+      <Field label={labelOf(screen, "body_stats", "note")} value={draft.note} problem={problems.note} onChange={(v) => set("note", v)} />
+      <button type="submit" className="om-button om-button-primary">{copy("Save", "保存", "保存")}</button>
+      <button type="button" className="om-button om-button-quiet" onClick={cancel}>{copy("Cancel", "取消", "キャンセル")}</button>
+    </form>
+  );
+}
+function WeighInRow({ screen, row, today }: { screen: Screen; row: Row; today: string }) {
+  const { copy, locale, actions } = screen;
+  const f = formats(locale);
+  const [open, setOpen] = useState(false);
+  const { ref: opener, back } = useFocusBack();
+  const day = f.shortDay(String(row.data.date));
   return (
     <li className={styles.entry}>
       <div className={styles.entryRow}>
-        <button ref={opener} type="button" className={styles.entryMain} aria-expanded={open} onClick={() => { setDraft(draftOf(row.data, ["date", "weight_kg", "note"])); setOpen(!open); }}>
+        <button ref={opener} type="button" className={styles.entryMain} aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className={styles.entryName}>{day}</span><span className={styles.sub}>{String(row.data.note ?? "")}</span><span className={styles.amount}>{f.number(Number(row.data.weight_kg), 1)} kg</span>
         </button>
         <button type="button" data-once="" className={styles.icon} aria-label={copy(`Remove the weigh-in of ${day}`, `删除${day}的体重记录`, `${day}の体重を削除`)} onClick={() => actions.remove("weight", "body_stats", [row], copy("Weigh-in removed.", "已删除体重记录。", "体重の記録を削除しました。"), copy(`The weigh-in of ${day}`, `${day}的体重记录`, `${day}の体重`))}><Trash2 size={15} aria-hidden="true" /></button>
       </div>
-      {open ? <form className={styles.inlineForm} data-form={form.id} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
-        <Field autoFocus number required label={labelOf(screen, "body_stats", "weight_kg")} unit="kg" value={draft.weight_kg} problem={problems.weight_kg} onChange={(v) => set("weight_kg", v)} />
-        <Field type="date" required max={today} label={labelOf(screen, "body_stats", "date")} value={draft.date} problem={problems.date} onChange={(v) => set("date", v)} />
-        <Field label={labelOf(screen, "body_stats", "note")} value={draft.note} problem={problems.note} onChange={(v) => set("note", v)} />
-        <button type="submit" className="om-button om-button-primary">{copy("Save", "保存", "保存")}</button>
-        <button type="button" className="om-button om-button-quiet" onClick={cancel}>{copy("Cancel", "取消", "キャンセル")}</button>
-      </form> : null}
+      {open ? <WeighInEditor screen={screen} row={row} today={today} day={day} close={() => { setOpen(false); back(); }} /> : null}
     </li>
   );
 }
@@ -90,14 +98,16 @@ function Weight({ screen, data }: Props) {
   const t = data.targets;
   const latest = data.weights[0];
   const goal = num(data.profile?.goal_weight_kg);
-  // Half the planned change is no longer close to it, however slow the plan.
-  const near = t && Math.abs(t.pace_kg_week) > 0.05 ? Math.min(0.3, Math.abs(t.pace_kg_week) / 2) : 0.3;
+  // Half the planned change is no longer close to it, but weigh-ins can't show less than about 0.15 kg a week.
+  const near = t && Math.abs(t.pace_kg_week) > 0.05 ? Math.min(0.3, Math.max(0.15, Math.abs(t.pace_kg_week) / 2)) : 0.3;
+  // For someone at or under the healthy range, gaining is no slip and losing is not on track, so only eating more is suggested.
+  const under = t !== null && t.weight_now <= t.healthy_min_kg;
   const trend = !t || !latest ? null : t.pace_known <= 0
     ? copy(`A trend needs 4 weigh-ins spread over two weeks; the last 30 days have ${data.weighDays}. From one day to the next, water alone can move your weight by a kilo.`, `需要在两周内称重 4 次才能看出趋势，近 30 天有 ${data.weighDays} 次。每天之间仅水分就可能相差一公斤。`, `傾向を見るには、2週間にわたる4回の記録が必要です（過去30日では${data.weighDays}回）。日ごとの変化は、水分だけでも1kgほどあります。`)
     : [copy(`Over the last 30 days: ${f.signed(t.trend_kg_week, 2)} kg a week. The range below aims for ${f.signed(t.pace_kg_week, 2)}.`, `近 30 天：每周 ${f.signed(t.trend_kg_week, 2)} 公斤。当前范围的目标是每周 ${f.signed(t.pace_kg_week, 2)} 公斤。`, `過去30日：週 ${f.signed(t.trend_kg_week, 2)} kg。いまの範囲は週 ${f.signed(t.pace_kg_week, 2)} kg を目指しています。`),
-      t.pace_gap < -near ? copy("That's lower than planned. Eating nearer the top of your range is fine.", "低于计划。可以吃到范围的上限附近。", "計画より低めです。範囲の上のほうまで食べて大丈夫です。")
-        : t.pace_gap > near ? copy("That's higher than planned. The range adjusts as you keep logging; drinks and cooking oil are easy to miss.", "高于计划。继续记录，范围会随之调整；饮料和烹调油容易漏记。", "計画より高めです。記録を続けると範囲が調整されます。飲み物や調理油は記録から漏れがちです。")
-          : copy("That's close to plan.", "与计划接近。", "計画に近いペースです。")].join(copy(" ", "", ""));
+      t.pace_gap < (under ? -0.15 : -near) ? copy("That's lower than planned. Eating nearer the top of your range is fine.", "低于计划。可以吃到范围的上限附近。", "計画より低めです。範囲の上のほうまで食べて大丈夫です。")
+        : under ? null : t.pace_gap > near ? copy("That's higher than planned. The range adjusts as you keep logging; drinks and cooking oil are easy to miss.", "高于计划。继续记录，范围会随之调整；饮料和烹调油容易漏记。", "計画より高めです。記録を続けると範囲が調整されます。飲み物や調理油は記録から漏れがちです。")
+          : copy("That's close to plan.", "与计划接近。", "計画に近いペースです。")].filter(Boolean).join(copy(" ", "", ""));
   return (
     <section className={styles.card} aria-labelledby={id} data-tour="nutrition-weight">
       <h2 id={id} className={styles.title}>{copy("Weight", "体重", "体重")}</h2>

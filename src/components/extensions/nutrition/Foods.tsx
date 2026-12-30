@@ -88,7 +88,7 @@ function AddToMeal({ screen, data, name, close }: Props & { name: string; close:
   const found = (typed?.choices ?? ownFoods(data, locale).sort((a, b) => b.count - a.count).slice(0, 6)).flatMap((c) => (c.kind === "meal" ? [] : [c]));
   // Another food may be typed, or another amount, before the last one is saved.
   const search = useForm(actions, [query, asking?.id]);
-  const add = (key: string, food: RecordData, saving: { form?: string; done: () => void }) => actions.add("saved", "saved_meals", [{ name, item: food.item, ...foodValues(food) }], copy(`${food.item} added to “${name}”.`, `已将${food.item}加入“${name}”。`, `${food.item}を「${name}」に追加しました。`), { key: `to-meal:${key}`, what: String(food.item), ...saving });
+  const add = (key: string, food: RecordData, saving: { form?: string; done: () => void }) => actions.add("saved", "saved_meals", [{ name, item: food.item, ...foodValues(food) }], copy(`${food.item} added to “${name}”.`, `已将${food.item}加入“${name}”。`, `${food.item}を「${name}」に追加しました。`), { key: `to-meal:${key}`, what: copy(`${food.item} for “${name}”`, `“${name}”中的${food.item}`, `「${name}」の${food.item}`), ...saving });
   const put = (choice: FoodChoice, share: number) => { if (choice.kind !== "meal") add(choice.id, scaleFood(choice.data, share), { done: search.saved(() => { setQuery(""); setAsking(null); }) }); };
   const pick = (choice: FoodChoice) => { const share = shareOf(choice, typed?.amount ?? null); if (share === null) setAsking(choice); else put(choice, share); };
   const submit = copy("Add to meal", "加入套餐", "セットに追加");
@@ -115,20 +115,24 @@ function SavedMeal({ screen, data, meal, taken }: Props & { meal: ReturnType<typ
   const [mode, setMode] = useState<"rename" | "add" | null>(null);
   const [name, setName] = useState(meal.name);
   const [problem, setProblem] = useState<string>();
-  /** The name a rename that was only partly saved gave to the first foods. The next try finishes it. */
-  const [half, setHalf] = useState<string>();
+  /** A rename that was sent: its name, and every food the meal had. If only some were renamed, the next try changes them all. */
+  const [begun, setBegun] = useState<{ name: string; items: Row[] }>();
+  const split = begun !== undefined && meal.items.length < begun.items.length;
   const { ref: adder, back: toAdd } = useFocusBack(), { ref: renamer, back: toRename } = useFocusBack();
   const form = useForm(actions, name);
-  const stop = () => form.leave(() => { setMode(null); setName(meal.name); setProblem(undefined); toRename(); });
+  const close = () => { setMode(null); setName(meal.name); setProblem(undefined); toRename(); };
+  // The message about a half-renamed meal stays, so it can still be finished.
+  const stop = () => { if (split) { form.renew(); close(); } else form.leave(close); };
   const rename = (event: FormEvent) => {
     event.preventDefault();
     const clean = name.trim();
     if (!clean || clean.length > 120) return setProblem(copy("Use a name of up to 120 characters.", "请填写不超过 120 个字符的名称。", "120文字以内で名前を入力してください。"));
-    if (clean === meal.name) return stop();
+    if (clean === meal.name && !split) return stop();
     const used = taken.some((t) => t !== meal.name && t.toLowerCase() === clean.toLowerCase());
-    if (used && clean !== half) return setProblem(copy("There is already a saved meal with this name.", "已有同名的套餐。", "同じ名前の食事セットがあります。"));
-    actions.update("saved", "saved_meals", meal.items.map((r) => ({ id: r.id, data: { name: clean }, before: used ? undefined : { name: meal.name } })), copy(`Renamed to “${clean}”.`, `已重命名为“${clean}”。`, `「${clean}」に変更しました。`), { what: copy(`“${meal.name}”`, `“${meal.name}”`, `「${meal.name}」`), form: form.id, follow: true });
-    setHalf(clean);
+    if (used && clean !== begun?.name) return setProblem(copy("There is already a saved meal with this name.", "已有同名的套餐。", "同じ名前の食事セットがあります。"));
+    const items = split ? begun.items : meal.items;
+    actions.update("saved", "saved_meals", items.map((r) => ({ id: r.id, data: { name: clean }, before: { name: meal.name } })), copy(`Renamed to “${clean}”.`, `已重命名为“${clean}”。`, `「${clean}」に変更しました。`), { what: copy(`“${meal.name}”`, `“${meal.name}”`, `「${meal.name}」`), form: form.id, follow: true });
+    setBegun({ name: clean, items });
   };
   return (
     <li className={styles.entry}>

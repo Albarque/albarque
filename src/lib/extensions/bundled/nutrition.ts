@@ -189,7 +189,7 @@ export const nutritionExtension: ExtensionManifest = {
       kind: "compute",
       name: "targets",
       input: "profile",
-      description: "Daily calorie, protein, fat, carbohydrate and fibre targets, the maintenance estimate, the planned and actual weekly weight change, and weeks to the goal weight.",
+      description: "Daily calorie, protein, fat, carbohydrate and fibre targets, the maintenance estimate, the planned and actual weekly weight change, and weeks to the goal weight. Ignore trend_kg_week and pace_gap unless pace_known is above 0, and observed_maintenance unless adaptive is 1: too little is logged to tell. plan_goal_kg 0 means no goal weight is set. weeks_to_goal 0 means there is no such time: no goal, already there, or not reached at this pace.",
       lookups: {
         sex_offset: { field: "sex", values: { female: -161, male: 5 } },
         kcal_floor: { field: "sex", values: { female: 1200, male: 1500 } },
@@ -288,7 +288,7 @@ export const nutritionExtension: ExtensionManifest = {
       name: "report",
       input: "profile",
       quiet: true,
-      description: "A report for the last 7 days (or the period the user picks), without today: average calories and protein, change from the period before, days in the calorie range, days protein and fibre were reached, days over the salt limit, water, exercise and weight change. Averages and food counts use only whole_days, the days with 800 kcal or more; the rest of logged were logged in part. protein_ok, fibre_ok and salt_over are out of protein_days, fibre_days and salt_days, the whole days with enough known values to tell. A missing output is unknown: say so and give no number.",
+      description: "A report for the last 7 days (or the period the user picks), without today. Averages and counts of food use only whole_days (800 kcal or more); the rest of logged were logged in part. protein_ok, fibre_ok and salt_over are out of protein_days, fibre_days and salt_days, the whole days with enough known values to tell; avg_protein needs those too. Give kcal_change only when whole_days and logged_before (whole days before) are both 3 or more. avg_water is per day water was logged, and exercise is only what was logged in Nutrition. A missing output is unknown: say so and give no number.",
       aggregates: {
         kcal_now: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, orUnknown: true },
         kcal_before: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "prev_period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, orUnknown: true },

@@ -58,7 +58,8 @@
 
 /* Log food */
 .searchRow { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.search { display: flex; flex: 1 1 170px; align-items: center; gap: var(--space-2); min-inline-size: 0; padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--muted); }
+.searchRow .search { flex: 1 1 170px; }
+.search { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--muted); }
 .search:focus-within { border-color: var(--green); outline: 2px solid var(--green); outline-offset: 0; }
 .search svg { flex: none; }
 .search input { flex: 1; min-inline-size: 0; min-block-size: 42px; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: var(--text-md); }
@@ -85,6 +86,10 @@
 .status:empty { position: absolute; padding: 0; border: 0; }
 /* About another day or tab, so it stays above whatever the card below has to say. */
 .elsewhere { z-index: 2; }
+/* What gets the focus isn't scrolled under a message that stays in view. */
+.card :is(input, select, button) { scroll-margin-block: 60px; }
+/* With an on-screen keyboard open there is no room to cover the field being filled in. */
+@media (max-height: 560px) { .elsewhere { position: static; } }
 .message { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-inline-size: 0; }
 .message > span { flex: 0 1 auto; min-inline-size: 0; overflow-wrap: anywhere; }
 .message > svg { flex: none; color: var(--ext-good); }
