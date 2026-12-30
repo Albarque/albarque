@@ -185,8 +185,8 @@ const ROWS: [string, number, number, (number | null)[], string[], string[]][] = 
     ["White wine", "白葡萄酒", "白ワイン"], ["1 glass", "1 杯", "グラス1杯"]],
 ];
 /**
- * Grams in one, for foods where a number alone means something else than the thing the portion names.
- * Null where that weight isn't known: "10 almonds" isn't ten handfuls, so it asks.
+ * Grams in one, for foods where a number means something else than the thing the portion names. Null
+ * where that weight isn't known: "10 almonds" isn't ten handfuls, so it asks.
  */
 export const ONE: Record<string, number | null> = {
   strawberries: 15,
@@ -207,7 +207,6 @@ export const ALSO: Record<string, [string[], string[], string[]]> = {
   "instant-ramen": [["instant ramen"], ["泡面"], ["インスタントラーメン", "即席麺"]],
   "white-bread": [["bread", "toast", "white toast"], ["面包", "吐司"], ["パン", "トースト"]],
   "wholemeal-bread": [["whole wheat bread", "wholewheat bread", "brown bread", "wholemeal toast"], ["全麦吐司"], []],
-  oats: [["oats"], ["燕麦"], []],
   "blueberry-muffin": [[], ["蓝莓玛芬"], []],
   "boiled-egg": [["egg", "hard boiled egg"], ["鸡蛋", "蛋", "煮鸡蛋", "白煮蛋"], ["卵", "たまご", "玉子", "ゆでたまご", "茹で卵"]],
   "fried-egg": [[], ["荷包蛋", "煎鸡蛋"], []],
@@ -216,7 +215,7 @@ export const ALSO: Record<string, [string[], string[], string[]]> = {
   "chicken-thigh": [["chicken thigh"], ["鸡腿肉"], ["鶏もも", "とりもも肉"]],
   "fried-chicken": [[], [], ["から揚げ", "唐揚げ", "からあげ", "フライドチキン"]],
   sausage: [[], [], ["ウインナー"]],
-  salmon: [["salmon fillet", "grilled salmon", "baked salmon"], ["三文鱼", "鲑鱼"], ["鮭", "サーモン", "さけ"]],
+  salmon: [["salmon fillet", "grilled salmon", "baked salmon"], ["三文鱼", "鲑鱼"], ["鮭", "さけ"]],
   mackerel: [["mackerel fillet", "grilled mackerel"], ["鲭鱼"], ["さば", "鯖"]],
   prawns: [["shrimp"], ["虾仁"], ["海老"]],
   "greek-yogurt": [["greek yoghurt"], [], []],
@@ -242,6 +241,14 @@ export const ALSO: Record<string, [string[], string[], string[]]> = {
   "ice-cream": [["ice cream"], ["冰淇淋", "冰激凌"], ["アイス", "アイスクリーム"]],
   "black-coffee": [["coffee"], ["咖啡"], ["コーヒー"]],
   cola: [["coke"], ["可口可乐"], ["コカコーラ"]],
+};
+/**
+ * Words that lead to a food without naming it, so it is only offered. Oats someone weighs are dry, and
+ * several slices of サーモン are sashimi.
+ */
+export const LEADS_TO: Record<string, [string[], string[], string[]]> = {
+  oats: [["oats", "porridge"], ["燕麦"], ["オーツ麦"]],
+  salmon: [[], [], ["サーモン"]],
 };
 export const TYPICAL_FOODS: TypicalFood[] = ROWS.map(([id, fdc, grams, per100, names, portions]) => ({ id, fdc, grams, per100, names, portions }));
 /** A portion as a food entry, marked as an estimate. */

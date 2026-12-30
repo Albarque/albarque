@@ -14,6 +14,7 @@ import { applyFieldOverrides, type FieldOverride } from "@/lib/extensions/option
 import type { Period } from "@/lib/extensions/records";
 import type { NutritionData } from "@/lib/extensions/nutrition/model";
 import { NutritionView } from "./nutrition/NutritionView";
+import { createSaves } from "./nutrition/use-nutrition";
 import { lockApi, LockScreen, useLockKeeper } from "./Lock";
 import styles from "./extensions.module.css";
 import { WorkspacePageHeader } from "@/components/manager-workspace/page-header";
@@ -39,6 +40,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
   const [days, setDays] = useState<7 | 30>(7);
   const [month, setMonth] = useState<"month" | "last_month">("month");
   const [loads, setLoads] = useState(0);
+  const [saves] = useState(createSaves);
   // The day a journal view looks at (its month or year). A link from Calendar names it with ?date=.
   const [at, setAt] = useState<string | undefined>(() => {
     if (typeof window === "undefined") return undefined;
@@ -50,7 +52,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
     let active = true;
     const load = () => extensionsApi.list().then((r) => {
       if (active) setListing(r.extensions.find((l) => l.manifest.toolPrefix === slug) ?? null);
-    }).catch(() => { if (active) setListing(null); });
+    }).catch(() => { if (active) setListing((now) => now ?? null); });
     void load();
     const stop = onExtensionsChanged(() => void load());
     return () => { active = false; stop(); };
@@ -213,7 +215,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
             </div>
           ) : null}
           {failed ? <div className={styles.banner} role="alert"><p>{copy("This view could not load. Try again in a moment.", "视图加载失败，请稍后再试。", "表示を読み込めませんでした。しばらくしてからもう一度お試しください。")}</p><button type="button" className="om-button om-button-secondary" onClick={() => void load()}>{copy("Try again", "重试", "再試行")}</button></div> : null}
-          {shown?.nutrition ? <><NutritionView data={shown.nutrition} blocks={visible(shown.blocks)} manifest={manifest} locale={locale} copy={copy} reload={load} openDay={openDay} selectView={selectView} />{training}</>
+          {shown?.nutrition ? <><NutritionView data={shown.nutrition} saves={saves} blocks={visible(shown.blocks)} manifest={manifest} locale={locale} copy={copy} reload={load} openDay={openDay} selectView={selectView} />{training}</>
             : view && view.view === viewId ? <div className={styles.blocks}><Blocks key={viewId === "bills" ? viewId : loads} blocks={visible(view.blocks)} ctx={{ manifest, locale, copy, reload: load, setAt }} /></div>
             : !failed ? <p className={styles.muted}>{copy("Loading…", "加载中…", "読み込み中…")}</p> : null}
         </>

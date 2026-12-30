@@ -1,5 +1,5 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { ExtensionManifest } from "@/lib/extensions/manifest";
 import type { NutritionData } from "@/lib/extensions/nutrition/model";
 import type { ResolvedBlock } from "@/lib/server/extensions/runtime";
@@ -10,16 +10,40 @@ import { Goals } from "./Goals";
 import { Today } from "./Today";
 import { Week } from "./Week";
 import type { Screen } from "./fields";
-import { useNutrition } from "./use-nutrition";
+import { Elsewhere } from "./StatusLine";
+import { useNutrition, useTyping, type Saves } from "./use-nutrition";
 import styles from "./nutrition.module.css";
 /** Block types these screens show in their own way. Anything else, such as one another edition adds, is drawn as usual below. */
 const REPLACED = new Set<ResolvedBlock["type"]>(["row", "stat", "ring", "chart", "list", "form", "quick", "repeat", "add", "callout", "top", "targetReason"]);
+const TEXT = "textarea, input:not([type=checkbox], [type=radio])";
+/** Keys that aren't meant for a button or a form: one held down, and one that picks a word in a Chinese or Japanese keyboard. */
+function onKey(event: KeyboardEvent) {
+  // Safari ends the composition before it sends the Enter that confirmed it, and marks that one with 229.
+  if (event.nativeEvent.isComposing || event.keyCode === 229) return event.stopPropagation();
+  if (event.repeat && (event.key === "Enter" || (event.key === " " && !(event.target as Element).matches(TEXT)))) { event.preventDefault(); event.stopPropagation(); }
+}
+/** The second half of a double click. After the first, another row's button can be under the pointer. */
+function onPress(event: MouseEvent) {
+  if (event.detail > 1 && (event.target as Element).closest("[data-once], [type=submit]")) { event.preventDefault(); event.stopPropagation(); }
+}
+/**
+ * The view to show. When the date changes at midnight while something is being filled in, the day it is
+ * for stays open, as the earlier day it now is.
+ */
+function useDay(data: NutritionData, typing: boolean, openDay: (date?: string) => void) {
+  const [kept, setKept] = useState(data);
+  const stay = typing && kept.view === "today" && data.view === "today" && kept.date === kept.today && data.date === data.today && data.today > kept.today ? kept.date : undefined;
+  if (!stay && kept !== data) setKept(data);
+  useEffect(() => { if (stay) openDay(stay); }, [stay, openDay]);
+  return stay ? kept : data;
+}
 /** The Nutrition screens, drawn from the `nutrition` part of a view instead of its blocks. */
-export function NutritionView({ data, blocks, manifest, locale, copy, reload, openDay, selectView }: {
-  data: NutritionData; blocks: ResolvedBlock[]; manifest: ExtensionManifest; locale: string; copy: Copy;
+export function NutritionView({ data: latest, saves, blocks, manifest, locale, copy, reload, openDay, selectView }: {
+  data: NutritionData; saves: Saves; blocks: ResolvedBlock[]; manifest: ExtensionManifest; locale: string; copy: Copy;
   reload: () => void; openDay: (date?: string) => void; selectView: (view: string) => void;
 }) {
-  const actions = useNutrition({ id: manifest.id, copy, scope: data.view === "today" ? data.date : data.view });
+  const data = useDay(latest, useTyping(saves), openDay);
+  const actions = useNutrition({ id: manifest.id, copy, saves, scope: data.view === "today" ? data.date : data.view });
   const hasForm = (collection: string) => manifest.views.some((v) => v.blocks.some((b) => b.type === "form" && b.collection === collection));
   const screen: Screen = { manifest, locale, copy, actions, today: data.today, openDay, selectView, canAddFood: hasForm("food_entries") };
   // A page left open overnight moves on to the new day.
@@ -31,9 +55,10 @@ export function NutritionView({ data, blocks, manifest, locale, copy, reload, op
   }, [reload, data.today]);
   const rest = blocks.filter((b) => !REPLACED.has(b.type) && !(b.type === "prompts" && data.view === "today" && data.date !== data.today));
   return (
-    <>
+    <div className={styles.screens} onKeyDownCapture={onKey} onClickCapture={onPress}>
+      <Elsewhere screen={screen} />
       {data.view === "today" ? <Today screen={screen} data={data} /> : data.view === "week" ? <Week screen={screen} data={data} /> : data.view === "foods" ? <Foods screen={screen} data={data} /> : <Goals screen={screen} data={data} editProfile={hasForm("profile")} />}
       {rest.length ? <div className={styles.rest}><Blocks blocks={rest} ctx={{ manifest, locale, copy, reload }} /></div> : null}
-    </>
+    </div>
   );
 }

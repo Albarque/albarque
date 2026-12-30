@@ -1,4 +1,6 @@
 /* The Nutrition screens: Today, Report, Foods, Goals and weight. */
+/* Only listens to keys and clicks. */
+.screens { display: contents; }
 .root { container-type: inline-size; display: grid; gap: var(--space-4); min-inline-size: 0; }
 :where(.root) :where(button, input, select, summary) { font: inherit; }
 .root button:focus-visible, .root summary:focus-visible, .root select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
@@ -6,6 +8,7 @@
 :where(.root) :where(h2, h3, p, dl, dd, figure) { margin: 0; }
 .dayLine { color: var(--ink); font-size: var(--text-md); }
 .columns, .halves { display: grid; gap: var(--space-4); align-items: start; grid-template-columns: minmax(0, 1fr); }
+.columns[aria-busy] { opacity: 0.6; }
 .main, .aside { display: grid; gap: var(--space-4); align-content: start; min-inline-size: 0; }
 @container (min-width: 860px) {
   .dayLine { display: none; }
@@ -76,13 +79,19 @@
 .wholeMeal .sub { overflow: hidden; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 
 /* What just happened. It sticks to the edge of the screen while its card is in view, so Undo is never scrolled away. */
-.status { position: sticky; inset-block: var(--space-2); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); padding: 6px var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--text-sm); }
+.status { position: sticky; inset-block: var(--space-2); z-index: 1; display: grid; gap: 4px; padding: 6px var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font-size: var(--text-sm); }
 .status:focus { outline: 0; }
 /* Still there for screen readers, which only hear changes to a region they already know. */
 .status:empty { position: absolute; padding: 0; border: 0; }
-.status svg { flex: none; color: var(--ext-good); }
-.status[data-tone="error"] svg { color: var(--red); }
+/* About another day or tab, so it stays above whatever the card below has to say. */
+.elsewhere { z-index: 2; }
+.message { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-inline-size: 0; }
+.message > span { flex: 0 1 auto; min-inline-size: 0; overflow-wrap: anywhere; }
+.message > svg { flex: none; color: var(--ext-good); }
+.message[data-tone="error"] > svg { color: var(--red); }
 .status button { padding: 4px 6px; border: 0; background: none; color: var(--green); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.status button[aria-disabled="true"] { opacity: 0.6; }
+.status .dismiss { display: inline-grid; place-items: center; min-inline-size: 28px; margin-inline-start: auto; color: var(--muted); }
 
 /* Forms */
 .fields { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); align-items: start; }
@@ -98,6 +107,7 @@
 .problem { color: var(--red); font-size: var(--text-xs); line-height: var(--leading-snug); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .newFood, .editor, .addTo, .profileForm, .ask { display: grid; gap: var(--space-3); }
+.ask:focus { outline: 0; }
 .ask { padding: var(--space-3); border: 1px solid var(--green); border-radius: var(--radius-sm); }
 .hint:empty { position: absolute; }
 .editor, .savedMeal, .entry > .inlineForm { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--panel-soft); }

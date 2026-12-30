@@ -3,9 +3,12 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import type { RecordData } from "@/lib/extensions/records";
 import { foodKey, isEstimate, kcalFromMacros, KJ_PER_KCAL, NUTRIENTS, num, saltFromSodium, scaleFood, tidyAmount, type Nutrient, type Row } from "@/lib/extensions/nutrition/model";
 import { draftOf, fieldOf, foodValues, formats, labelOf, mealOptions, readDraft, readNumber, type Draft, type Screen } from "./fields";
+import { useForm } from "./use-nutrition";
 import styles from "./nutrition.module.css";
 const EXTRA = ["protein_g", "fat_g", "carbs_g", "fibre_g", "salt_g"] as const;
 const AMOUNTS = ["grams", ...NUTRIENTS] as const;
+/** The form that is being saved, and what closes it once that has worked. */
+export type Saving = { form: string; done: () => void };
 /** A labelled input with its unit and, when there is one, what is wrong with it. */
 export function Field({ label, unit, value, onChange, problem, optional, placeholder, list, type = "text", number, required, autoFocus, max }: {
   label: string; unit?: string; value: string; onChange: (value: string) => void; problem?: string; optional?: string; placeholder?: string;
@@ -45,18 +48,22 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
   screen: Screen; collection: string; row: Row; title: "item" | "name";
   /** More fields to edit, such as the meal and the day. */
   extra?: readonly ("meal" | "date" | "meal_time" | "serving")[];
-  onSave: (data: RecordData, before: RecordData) => void; onCancel: () => void; onRemove?: () => void;
+  onSave: (data: RecordData, before: RecordData, saving: Saving) => void; onCancel: () => void; onRemove?: () => void;
 }) {
-  const { copy } = screen;
+  const { copy, actions } = screen;
   const names = [title, ...(extra ?? []), ...AMOUNTS];
   const [draft, setDraft] = useState<Draft>(() => draftOf(row.data, names));
-  /** The fields show `base` times `factor`. `portion` is the factor of the last button, and `amount` says the amount was typed since. */
+  /** The fields show `base` times `factor`. `portion` is the factor of the last button, `amount` says the amount was typed since, and `typed` which values were. */
   const [scale, setScale] = useState({ base: readAmounts(draftOf(row.data, AMOUNTS)), factor: 1, portion: 1, amount: false, typed: [] as string[] });
+  const [corrected, setCorrected] = useState(false);
   const [problems, setProblems] = useState<Record<string, string>>({});
+  const form = useForm(actions, draft);
+  const cancel = () => form.leave(onCancel);
   const set = (name: string, value: string) => setDraft((d) => ({ ...d, [name]: value }));
   const setNutrient = (name: string, raw: string) => {
     const value = readNumber(raw) ?? null;
     set(name, raw);
+    if (name === "kcal") setCorrected(true);
     setScale((s) => ({ ...s, base: { ...s.base, [name]: value === null ? null : value / s.factor }, typed: [...new Set([...s.typed, name])] }));
   };
   const setGrams = (raw: string) => {
@@ -72,12 +79,12 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
     const values = readAmounts(shown);
     setScale({ ...scale, factor, amount: grams !== null, base: { ...scale.base, ...Object.fromEntries(scale.typed.map((name) => { const value = num(values[name]); return [name, value === null ? null : value / factor]; })) } });
   };
-  /** "This amount" is what the fields say, so a typed amount counts. */
+  /** "This amount" is what the fields say, so a typed amount counts. From here on typed values follow the amount too. */
   const pickPortion = (portion: number) => {
     const base = scale.amount ? readAmounts(draft) : scale.base;
     const next = draftOf(scaleFood(base, portion), AMOUNTS);
     setDraft({ ...draft, ...Object.fromEntries(Object.entries(next).filter(([name]) => num(base[name]) !== null)) });
-    setScale({ base, factor: portion, portion, amount: false, typed: scale.typed });
+    setScale({ base, factor: portion, portion, amount: false, typed: [] });
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -85,15 +92,15 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
     setProblems(found);
     if (Object.keys(found).length) return;
     const changed = Object.fromEntries(Object.entries(data).filter(([name, value]) => value !== (row.data[name] ?? null)));
-    if (!Object.keys(changed).length) { onCancel(); return; }
+    if (!Object.keys(changed).length) { cancel(); return; }
     // Calories someone typed over an estimate are no longer one.
-    if (scale.typed.includes("kcal") && "kcal" in changed && isEstimate(row.data) && fieldOf(screen.manifest, collection, "confidence")) changed.confidence = "high";
+    if (corrected && "kcal" in changed && isEstimate(row.data) && fieldOf(screen.manifest, collection, "confidence")) changed.confidence = "high";
     if (changed.meal_time) changed.meal_zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     else if ("meal_time" in changed) changed.meal_zone = null;
-    onSave(changed, Object.fromEntries(Object.keys(changed).map((name) => [name, row.data[name] ?? null])));
+    onSave(changed, Object.fromEntries(Object.keys(changed).map((name) => [name, row.data[name] ?? null])), { form: form.id, done: form.saved(onCancel) });
   };
   return (
-    <form className={styles.editor} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+    <form className={styles.editor} data-form={form.id} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
       <div className={styles.portions} role="group" aria-label={copy("Portion", "份量", "量")}>
         {([[0.5, "½"], [1, "1"], [1.5, "1½"], [2, "2"]] as const).map(([factor, label]) => (
           <button key={factor} type="button" onClick={() => pickPortion(factor)} aria-label={copy(`${label} times this amount`, `此份量的 ${label} 倍`, `この量の${label}倍`)}>×{label}</button>
@@ -110,8 +117,8 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
         {extra?.includes("meal_time") ? <Field type="time" label={copy("Time", "时间", "時刻")} optional={copy("optional", "可不填", "任意")} value={draft.meal_time} problem={problems.meal_time} onChange={(v) => set("meal_time", v)} /> : null}
       </div>
       <div className={styles.actions}>
-        <button type="submit" className="om-button om-button-primary">{copy("Save", "保存", "保存")}</button>
-        <button type="button" className="om-button om-button-quiet" onClick={onCancel}>{copy("Cancel", "取消", "キャンセル")}</button>
+        <button type="submit" className="om-button om-button-primary" aria-disabled={actions.busy(`update:${row.id}`) || undefined}>{copy("Save", "保存", "保存")}</button>
+        <button type="button" className="om-button om-button-quiet" onClick={cancel}>{copy("Cancel", "取消", "キャンセル")}</button>
         {onRemove ? <button type="button" className={`om-button om-button-quiet ${styles.end}`} onClick={onRemove}>{copy("Delete", "删除", "削除")}</button> : null}
       </div>
     </form>
@@ -137,17 +144,18 @@ type Mode = "known" | "label" | "guess";
 const SIZES = [["small", 150], ["medium", 350], ["large", 600], ["huge", 900]] as const;
 /**
  * A food that isn't in any list yet: from its known values, from a label per 100 g, or as a rough
- * guess by size. `onAdd` gets the values, and whether to keep it as a usual food.
+ * guess by size. `onAdd` gets the values, and whether to keep it as a usual food. Once that has worked,
+ * `onSaved` closes the form, or `onCancel` when there is none.
  */
-export function NewFood({ screen, name, grams = null, submit, guess = true, keep, taken, onAdd, onCancel }: {
+export function NewFood({ screen, name, grams = null, submit, guess = true, keep, taken, onAdd, onCancel, onSaved = onCancel }: {
   screen: Screen; name: string; submit: string;
   /** The weight already typed with the name. */
   grams?: number | null; guess?: boolean; keep?: boolean;
   /** Names already in use, as `foodKey`s, where two of the same would be confusing. */
   taken?: Set<string>;
-  onAdd: (food: RecordData, keep: boolean) => void; onCancel: () => void;
+  onAdd: (food: RecordData, keep: boolean, saving: Saving) => void; onCancel: () => void; onSaved?: () => void;
 }) {
-  const { copy, locale } = screen;
+  const { copy, locale, actions } = screen;
   const f = formats(locale);
   // Chinese labels give energy in kilojoules and sodium instead of salt.
   const chinese = locale === "zh-CN";
@@ -158,6 +166,8 @@ export function NewFood({ screen, name, grams = null, submit, guess = true, keep
   const [size, setSize] = useState<(typeof SIZES)[number][0] | null>(null);
   const [kept, setKept] = useState(false);
   const [problems, setProblems] = useState<Record<string, string>>({});
+  const form = useForm(actions, [draft, mode, energy, salt, size, kept]);
+  const cancel = () => form.leave(onCancel);
   const set = (field: string, value: string) => setDraft((d) => ({ ...d, [field]: value }));
   const value = (field: string) => readNumber(draft[field]) ?? null;
   const fromMacros = kcalFromMacros(value("protein_g"), value("fat_g"), value("carbs_g"));
@@ -191,12 +201,12 @@ export function NewFood({ screen, name, grams = null, submit, guess = true, keep
     const checked = readDraft(screen, "food_entries", draftOf(preview, Object.keys(preview)));
     for (const [field, problem] of Object.entries(checked.problems)) next[field] ??= problem;
     setProblems(next);
-    if (!Object.keys(next).length) onAdd(preview, kept);
+    if (!Object.keys(next).length) onAdd(preview, kept, { form: form.id, done: form.saved(onSaved) });
   };
   const eaten = num(preview.grams);
   const optional = copy("optional", "可不填", "任意");
   return (
-    <form className={styles.newFood} onSubmit={submitForm} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+    <form className={styles.newFood} data-form={form.id} onSubmit={submitForm} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
       <Field autoFocus required label={copy("What was it?", "吃了什么？", "何を食べましたか？")} value={draft.item} problem={problems.item} onChange={(v) => set("item", v)} />
       <Choices label={copy("How to add it", "添加方式", "入力方法")} value={mode} onChange={(m) => { setMode(m); setProblems({}); }} options={[
         { value: "known", label: copy("I know the calories", "知道热量", "カロリーがわかる") },
@@ -233,8 +243,8 @@ export function NewFood({ screen, name, grams = null, submit, guess = true, keep
         {mode === "label" && eaten && num(preview.kcal) !== null && draft.grams ? <p className={styles.preview} role="status">{f.grams(eaten)} = <strong>{f.kcal(num(preview.kcal)!)}</strong>{num(preview.protein_g) !== null ? ` · ${labelOf(screen, "food_entries", "protein_g")} ${f.grams(num(preview.protein_g)!)}` : ""}</p> : null}
       </>}
       <div className={styles.actions}>
-        <button type="submit" className="om-button om-button-primary">{submit}</button>
-        <button type="button" className="om-button om-button-quiet" onClick={onCancel}>{copy("Cancel", "取消", "キャンセル")}</button>
+        <button type="submit" className="om-button om-button-primary" aria-disabled={actions.busy(form.id) || undefined}>{submit}</button>
+        <button type="button" className="om-button om-button-quiet" onClick={cancel}>{copy("Cancel", "取消", "キャンセル")}</button>
         {keep ? <label className={`${styles.check} ${styles.end}`}><input type="checkbox" checked={kept} onChange={(e) => setKept(e.target.checked)} />{copy("Keep as a usual food", "保存为常吃食物", "いつもの食品に保存")}</label> : null}
       </div>
     </form>

@@ -139,15 +139,19 @@ export type ExtensionTool =
  * trend_per_week: least-squares slope of the field's daily value, per week.
  * days: days with entries. span_days: days from the first entry to the last.
  * latest: the newest value. Ranges can leave today out, as an unfinished day.
+ * change: over "period", the newest value less the last one from the period before, or this period's
+ * first. Today's value counts, and with nothing to compare the change is unknown.
  */
 /** `days_within` counts days whose total of `field` is between `low` and `high`, taken from another compute tool. */
 export type Aggregate = {
-  collection: string; op: "sum" | "count" | "daily_avg" | "trend_per_week" | "days" | "span_days" | "latest" | "days_within"; field?: string; range: DateRange; excludeToday?: boolean;
+  collection: string; op: "sum" | "count" | "daily_avg" | "trend_per_week" | "days" | "span_days" | "latest" | "days_within" | "change"; field?: string; range: DateRange; excludeToday?: boolean;
   where?: RecordFilter[];
   /** For `daily_avg`, `days` and `days_within`: leave out days whose total of `field` is below this (a day logged only in part). */
   minDay?: number;
   /** The field `minDay` is about, when it isn't `field`: protein on days with enough calories. */
   minDayOf?: string;
+  /** For the same ops: leave out days where records without `field` hold more than this share of the day's total of another field. */
+  maxUnknown?: { of: string; share: number };
   /** For `daily_avg`: with no day to average, the value is unknown instead of 0, and outputs that use it are left out. */
   orUnknown?: boolean;
   low?: { compute: string; output: string }; high?: { compute: string; output: string };
@@ -474,7 +478,8 @@ export function validateManifest(input: unknown): ExtensionManifest {
         for (const [name, aggregate] of Object.entries(t.aggregates ?? {})) {
           const where = `compute tool ${t.name} aggregate ${name}`;
           if (!need(NAME.test(name) && aggregate && collections.has(aggregate.collection), `${where} names an unknown collection`)) continue;
-          need(["sum", "count", "daily_avg", "trend_per_week", "days", "span_days", "latest", "days_within"].includes(aggregate.op), `${where} has an unknown op`);
+          need(["sum", "count", "daily_avg", "trend_per_week", "days", "span_days", "latest", "days_within", "change"].includes(aggregate.op), `${where} has an unknown op`);
+          need(aggregate.op !== "change" || aggregate.range === "period", `${where} compares periods, so its range is "period"`);
           if (aggregate.op === "days_within") {
             for (const bound of [aggregate.low, aggregate.high]) {
               if (!bound) continue;
@@ -488,6 +493,7 @@ export function validateManifest(input: unknown): ExtensionManifest {
           checkWhere(aggregate.collection, aggregate.where, where);
           need(aggregate.minDay === undefined || (["daily_avg", "days", "days_within"].includes(aggregate.op) && typeof aggregate.minDay === "number" && aggregate.minDay > 0 && Boolean(aggregate.field)), `${where} minDay needs a positive number, a field and a per-day op`);
           need(aggregate.minDayOf === undefined || (aggregate.minDay !== undefined && ["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.minDayOf)?.type ?? "")), `${where} minDayOf needs minDay and a number field`);
+          need(aggregate.maxUnknown === undefined || (["daily_avg", "days", "days_within"].includes(aggregate.op) && Boolean(aggregate.field) && ["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.maxUnknown?.of ?? "")?.type ?? "") && aggregate.maxUnknown.share >= 0 && aggregate.maxUnknown.share < 1), `${where} maxUnknown needs a number field, a share below 1 and a per-day op`);
           need(aggregate.orUnknown === undefined || (typeof aggregate.orUnknown === "boolean" && aggregate.op === "daily_avg"), `${where} orUnknown is for daily_avg`);
           if (!["days", "span_days", "count"].includes(aggregate.op) || (aggregate.op === "days" && aggregate.field !== undefined)) need(["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.field ?? "")?.type ?? ""), `${where} needs a number field`);
           known.add(name);

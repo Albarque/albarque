@@ -5,7 +5,7 @@ import { groupMeals, isEstimate, MEALS, num, sumFoods, type Meal, type Nutrition
 import { Field, FoodEditor } from "./FoodForm";
 import { foodValues, formats, mealLabel, type Screen } from "./fields";
 import { StatusLine } from "./StatusLine";
-import { useFocusBack } from "./use-nutrition";
+import { useFocusBack, useForm } from "./use-nutrition";
 import styles from "./nutrition.module.css";
 type Today = Extract<NutritionData, { view: "today" }>;
 /** One food of a meal. It opens to be corrected in place. */
@@ -16,7 +16,7 @@ function Entry({ row, screen, open, setOpen }: { row: Row; screen: Screen; open:
   const grams = num(row.data.grams), protein = num(row.data.protein_g);
   const { ref: opener, back } = useFocusBack();
   const close = () => { setOpen(false); back(); };
-  const remove = () => { setOpen(false); actions.remove("meals", "food_entries", [row], copy(`${name} removed.`, `已删除${name}。`, `${name}を削除しました。`)); };
+  const remove = () => { setOpen(false); actions.remove("meals", "food_entries", [row], copy(`${name} removed.`, `已删除${name}。`, `${name}を削除しました。`), name); };
   return (
     <li className={styles.entry} data-fresh={actions.fresh.includes(row.id) || undefined}>
       <div className={styles.entryRow}>
@@ -26,10 +26,12 @@ function Entry({ row, screen, open, setOpen }: { row: Row; screen: Screen; open:
           <span className={styles.amount}>{f.kcal(num(row.data.kcal) ?? 0, isEstimate(row.data))}</span>
           <ChevronDown size={15} aria-hidden="true" />
         </button>
-        <button type="button" className={styles.icon} onClick={remove} aria-label={copy(`Remove ${name}`, `删除${name}`, `${name}を削除`)}><Trash2 size={15} aria-hidden="true" /></button>
+        <button type="button" data-once="" className={styles.icon} onClick={remove} aria-label={copy(`Remove ${name}`, `删除${name}`, `${name}を削除`)}><Trash2 size={15} aria-hidden="true" /></button>
       </div>
       {open ? <FoodEditor screen={screen} collection="food_entries" row={row} title="item" extra={["meal", "date", "meal_time"]} onCancel={close}
-        onSave={(data, before) => actions.update("meals", "food_entries", [{ id: row.id, data, before }], copy(`${name} updated.`, `已更新${name}。`, `${name}を更新しました。`), close)} /> : null}
+        onSave={(data, before, saving) => actions.update("meals", "food_entries", [{ id: row.id, data, before }], copy(`${name} updated.`, `已更新${name}。`, `${name}を更新しました。`),
+          // In another meal or on another day the row is a new one, so the keyboard goes to the message.
+          { what: name, ...saving, follow: "meal" in data || "date" in data })} /> : null}
     </li>
   );
 }
@@ -39,19 +41,21 @@ function SaveMeal({ screen, meal, rows, taken, close }: { screen: Screen; meal: 
   const label = mealLabel(screen, meal);
   const [name, setName] = useState(() => copy(`Usual ${label.toLowerCase()}`, `常吃的${label}`, `いつもの${label}`));
   const [problem, setProblem] = useState<string>();
+  const form = useForm(actions, name);
+  const cancel = () => form.leave(close);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const clean = name.trim();
     if (!clean) return setProblem(copy("Give it a name.", "请填写名称。", "名前を入力してください。"));
     if (clean.length > 120) return setProblem(copy("Keep the name under 120 characters.", "名称不能超过 120 个字符。", "名前は120文字以内にしてください。"));
     if (taken.some((t) => t.toLowerCase() === clean.toLowerCase())) return setProblem(copy("There is already a saved meal with this name.", "已有同名的套餐。", "同じ名前の食事セットがあります。"));
-    actions.add("meals", "saved_meals", rows.map((r) => ({ name: clean, item: r.data.item, ...foodValues(r.data) })), copy(`Saved as “${clean}”. It's one click away from now on.`, `已保存为“${clean}”，以后一键即可记录。`, `「${clean}」として保存しました。次からワンクリックで記録できます。`), { done: close });
+    actions.add("meals", "saved_meals", rows.map((r) => ({ name: clean, item: r.data.item, ...foodValues(r.data) })), copy(`Saved as “${clean}”. It's one click away from now on.`, `已保存为“${clean}”，以后一键即可记录。`, `「${clean}」として保存しました。次からワンクリックで記録できます。`), { what: copy(`“${clean}”`, `“${clean}”`, `「${clean}」`), form: form.id, done: form.saved(close) });
   };
   return (
-    <form className={styles.inlineForm} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
+    <form className={styles.inlineForm} data-form={form.id} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
       <Field autoFocus label={copy("Name for this meal", "套餐名称", "食事セットの名前")} value={name} problem={problem} onChange={setName} />
       <button type="submit" className="om-button om-button-primary">{copy("Save meal", "保存套餐", "セットを保存")}</button>
-      <button type="button" className="om-button om-button-quiet" onClick={close}>{copy("Cancel", "取消", "キャンセル")}</button>
+      <button type="button" className="om-button om-button-quiet" onClick={cancel}>{copy("Cancel", "取消", "キャンセル")}</button>
     </form>
   );
 }
@@ -73,12 +77,12 @@ export function MealList({ screen, data }: { screen: Screen; data: Today }) {
   const copyToday = (meal: Meal, rows: Row[]) => {
     const label = mealLabel(screen, meal);
     actions.add("meals", "food_entries", rows.map(({ data: { meal_time: _time, meal_zone: _zone, ...food } }) => { void [_time, _zone]; return { ...food, date: data.today }; }),
-      copy(`${label} copied to today.`, `已将${label}复制到今天。`, `${label}を今日にコピーしました。`), { key: `copy:${meal}` });
+      copy(`${label} copied to today.`, `已将${label}复制到今天。`, `${label}を今日にコピーしました。`), { key: `copy:${meal}`, what: copy(`The copy of ${label.toLowerCase()}`, `复制的${label}`, `${label}のコピー`) });
   };
   return (
     <section ref={list} className={styles.card} aria-labelledby={heading}>
       <h2 id={heading} className={styles.title}>{isToday ? copy("Meals today", "今天的饮食", "今日の食事") : copy("Meals that day", "当天的饮食", "この日の食事")}</h2>
-      <StatusLine actions={actions} place="meals" />
+      <StatusLine screen={screen} place="meals" />
       {groups.length ? groups.map(({ meal, rows }) => {
         const label = meal ? mealLabel(screen, meal) : copy("Other", "其他", "その他");
         return (
@@ -91,7 +95,7 @@ export function MealList({ screen, data }: { screen: Screen; data: Today }) {
               </span> : null}
             </header>
             {meal && saving === meal ? <SaveMeal screen={screen} meal={meal} rows={rows} taken={taken} close={() => { setSaving(null); setClosed({ meal }); }} /> : null}
-            <ul>{rows.map((row) => <Entry key={row.id} row={row} screen={screen} open={open === row.id} setOpen={(next) => setOpen(next ? row.id : null)} />)}</ul>
+            <ul>{rows.map((row) => <Entry key={row.id} row={row} screen={screen} open={open === row.id} setOpen={(next) => setOpen((now) => (next ? row.id : now === row.id ? null : now))} />)}</ul>
           </section>
         );
       }) : <p className={styles.quiet}>{isToday ? copy("Nothing yet today. Pick something above, or type what you ate.", "今天还没有记录。从上方选择，或输入你吃的食物。", "今日はまだ記録がありません。上から選ぶか、食べたものを入力してください。") : copy("Nothing was logged this day. You can still add what you remember.", "当天没有记录。你仍可补上记得的食物。", "この日の記録はありません。思い出せるものを今から追加できます。")}</p>}

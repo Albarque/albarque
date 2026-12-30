@@ -6,9 +6,9 @@ import { num, type NutritionData, type Row } from "@/lib/extensions/nutrition/mo
 import { text } from "../copy";
 import { Field, Select } from "./FoodForm";
 import { WeighIn } from "./DayExtras";
-import { draftOf, fieldOf, fieldsOf, formats, labelOf, readDraft, type Draft, type Screen } from "./fields";
+import { draftOf, fieldOf, fieldsOf, formats, labelOf, readDraft, readNumber, type Draft, type Screen } from "./fields";
 import { StatusLine } from "./StatusLine";
-import { useFocusBack } from "./use-nutrition";
+import { useFocusBack, useForm } from "./use-nutrition";
 import styles from "./nutrition.module.css";
 type GoalsData = Extract<NutritionData, { view: "goals" }>;
 type Props = { screen: Screen; data: GoalsData };
@@ -53,15 +53,16 @@ function WeighInRow({ screen, row, today }: { screen: Screen; row: Row; today: s
   const [draft, setDraft] = useState<Draft>(() => draftOf(row.data, ["date", "weight_kg", "note"]));
   const [problems, setProblems] = useState<Record<string, string>>({});
   const { ref: opener, back } = useFocusBack();
-  const close = () => { setOpen(false); back(); };
   const day = f.shortDay(String(row.data.date));
   const set = (name: string, value: string) => setDraft((d) => ({ ...d, [name]: value }));
+  const form = useForm(actions, draft);
+  const close = () => { setOpen(false); back(); }, cancel = () => form.leave(close);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const { data, problems: found } = readDraft(screen, "body_stats", draft);
     setProblems(found);
     if (Object.keys(found).length) return;
-    actions.update("weight", "body_stats", [{ id: row.id, data, before: Object.fromEntries(Object.keys(data).map((name) => [name, row.data[name] ?? null])) }], copy("Weigh-in updated.", "已更新体重记录。", "体重の記録を更新しました。"), close);
+    actions.update("weight", "body_stats", [{ id: row.id, data, before: Object.fromEntries(Object.keys(data).map((name) => [name, row.data[name] ?? null])) }], copy("Weigh-in updated.", "已更新体重记录。", "体重の記録を更新しました。"), { what: copy(`the weigh-in of ${day}`, `${day}的体重记录`, `${day}の体重`), form: form.id, done: form.saved(close) });
   };
   return (
     <li className={styles.entry}>
@@ -69,14 +70,14 @@ function WeighInRow({ screen, row, today }: { screen: Screen; row: Row; today: s
         <button ref={opener} type="button" className={styles.entryMain} aria-expanded={open} onClick={() => { setDraft(draftOf(row.data, ["date", "weight_kg", "note"])); setOpen(!open); }}>
           <span className={styles.entryName}>{day}</span><span className={styles.sub}>{String(row.data.note ?? "")}</span><span className={styles.amount}>{f.number(Number(row.data.weight_kg), 1)} kg</span>
         </button>
-        <button type="button" className={styles.icon} aria-label={copy(`Remove the weigh-in of ${day}`, `删除${day}的体重记录`, `${day}の体重を削除`)} onClick={() => actions.remove("weight", "body_stats", [row], copy("Weigh-in removed.", "已删除体重记录。", "体重の記録を削除しました。"))}><Trash2 size={15} aria-hidden="true" /></button>
+        <button type="button" data-once="" className={styles.icon} aria-label={copy(`Remove the weigh-in of ${day}`, `删除${day}的体重记录`, `${day}の体重を削除`)} onClick={() => actions.remove("weight", "body_stats", [row], copy("Weigh-in removed.", "已删除体重记录。", "体重の記録を削除しました。"), copy(`The weigh-in of ${day}`, `${day}的体重记录`, `${day}の体重`))}><Trash2 size={15} aria-hidden="true" /></button>
       </div>
-      {open ? <form className={styles.inlineForm} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
+      {open ? <form className={styles.inlineForm} data-form={form.id} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
         <Field autoFocus number required label={labelOf(screen, "body_stats", "weight_kg")} unit="kg" value={draft.weight_kg} problem={problems.weight_kg} onChange={(v) => set("weight_kg", v)} />
         <Field type="date" required max={today} label={labelOf(screen, "body_stats", "date")} value={draft.date} problem={problems.date} onChange={(v) => set("date", v)} />
         <Field label={labelOf(screen, "body_stats", "note")} value={draft.note} problem={problems.note} onChange={(v) => set("note", v)} />
         <button type="submit" className="om-button om-button-primary">{copy("Save", "保存", "保存")}</button>
-        <button type="button" className="om-button om-button-quiet" onClick={close}>{copy("Cancel", "取消", "キャンセル")}</button>
+        <button type="button" className="om-button om-button-quiet" onClick={cancel}>{copy("Cancel", "取消", "キャンセル")}</button>
       </form> : null}
     </li>
   );
@@ -89,11 +90,13 @@ function Weight({ screen, data }: Props) {
   const t = data.targets;
   const latest = data.weights[0];
   const goal = num(data.profile?.goal_weight_kg);
+  // Half the planned change is no longer close to it, however slow the plan.
+  const near = t && Math.abs(t.pace_kg_week) > 0.05 ? Math.min(0.3, Math.abs(t.pace_kg_week) / 2) : 0.3;
   const trend = !t || !latest ? null : t.pace_known <= 0
     ? copy(`A trend needs 4 weigh-ins spread over two weeks; the last 30 days have ${data.weighDays}. From one day to the next, water alone can move your weight by a kilo.`, `需要在两周内称重 4 次才能看出趋势，近 30 天有 ${data.weighDays} 次。每天之间仅水分就可能相差一公斤。`, `傾向を見るには、2週間にわたる4回の記録が必要です（過去30日では${data.weighDays}回）。日ごとの変化は、水分だけでも1kgほどあります。`)
-    : [copy(`Over the last 30 days: ${f.signed(t.trend_kg_week)} kg a week. The range below aims for ${f.signed(t.pace_kg_week)}.`, `近 30 天：每周 ${f.signed(t.trend_kg_week)} 公斤。当前范围的目标是每周 ${f.signed(t.pace_kg_week)} 公斤。`, `過去30日：週 ${f.signed(t.trend_kg_week)} kg。いまの範囲は週 ${f.signed(t.pace_kg_week)} kg を目指しています。`),
-      t.pace_gap < -0.3 ? copy("That's lower than planned. Eating nearer the top of your range is fine.", "低于计划。可以吃到范围的上限附近。", "計画より低めです。範囲の上のほうまで食べて大丈夫です。")
-        : t.pace_gap > 0.3 ? copy("That's higher than planned. The range adjusts as you keep logging; drinks and cooking oil are easy to miss.", "高于计划。继续记录，范围会随之调整；饮料和烹调油容易漏记。", "計画より高めです。記録を続けると範囲が調整されます。飲み物や調理油は記録から漏れがちです。")
+    : [copy(`Over the last 30 days: ${f.signed(t.trend_kg_week, 2)} kg a week. The range below aims for ${f.signed(t.pace_kg_week, 2)}.`, `近 30 天：每周 ${f.signed(t.trend_kg_week, 2)} 公斤。当前范围的目标是每周 ${f.signed(t.pace_kg_week, 2)} 公斤。`, `過去30日：週 ${f.signed(t.trend_kg_week, 2)} kg。いまの範囲は週 ${f.signed(t.pace_kg_week, 2)} kg を目指しています。`),
+      t.pace_gap < -near ? copy("That's lower than planned. Eating nearer the top of your range is fine.", "低于计划。可以吃到范围的上限附近。", "計画より低めです。範囲の上のほうまで食べて大丈夫です。")
+        : t.pace_gap > near ? copy("That's higher than planned. The range adjusts as you keep logging; drinks and cooking oil are easy to miss.", "高于计划。继续记录，范围会随之调整；饮料和烹调油容易漏记。", "計画より高めです。記録を続けると範囲が調整されます。飲み物や調理油は記録から漏れがちです。")
           : copy("That's close to plan.", "与计划接近。", "計画に近いペースです。")].join(copy(" ", "", ""));
   return (
     <section className={styles.card} aria-labelledby={id} data-tour="nutrition-weight">
@@ -101,7 +104,7 @@ function Weight({ screen, data }: Props) {
       {latest ? <p className={styles.bigNumber}><strong>{f.number(Number(latest.data.weight_kg), 1)}</strong> kg <span className={styles.sub}>{f.shortDay(String(latest.data.date))}</span></p> : null}
       {trend ? <p className={styles.sentence}>{trend}</p> : null}
       <WeighIn screen={screen} date={data.today} last={latest ? Number(latest.data.weight_kg) : null} pickDay />
-      <StatusLine actions={screen.actions} place="weight" />
+      <StatusLine screen={screen} place="weight" />
       {new Set(data.weights.map((r) => r.data.date)).size > 1 ? <WeightChart screen={screen} data={data} goal={goal} /> : null}
       {data.weights.length ? <ul>{data.weights.slice(0, all ? undefined : 5).map((row) => <WeighInRow key={row.id} row={row} screen={screen} today={data.today} />)}</ul>
         : <p className={styles.quiet}>{copy("No weigh-ins yet. They're optional: meals work without them.", "还没有体重记录。可以不记：不影响饮食记录。", "体重の記録はまだありません。なくても食事は記録できます。")}</p>}
@@ -126,15 +129,23 @@ function planNotes(t: Record<string, number>, profile: RecordData, screen: Scree
   const kg = (value: number) => `${f.number(value, 1)} kg`;
   if (wanted && !t.plan_rate) {
     if (wanted < 0 && t.weight_now <= t.healthy_min_kg) notes.push(copy(`${kg(t.weight_now)} is at or below the lower end of the usual healthy range for your height, so this range isn't for losing weight.`, `对你的身高来说，${kg(t.weight_now)} 已处于或低于通常健康范围的下限，因此这个范围不用于减重。`, `${kg(t.weight_now)} は、あなたの身長での一般的な健康範囲の下限以下のため、減量のための範囲にはしていません。`));
-    else notes.push(copy(`You're already ${wanted < 0 ? "at or below" : "at or above"} your goal weight, so this range keeps your weight steady.`, `你已达到${wanted < 0 ? "或低于" : "或超过"}目标体重，因此这个范围用于保持体重。`, `すでに目標体重${wanted < 0 ? "以下" : "以上"}なので、体重を保つ範囲にしています。`));
+    else {
+      const keeps = t.pace_kg_week <= 0.05;
+      notes.push(copy(`You're already ${wanted < 0 ? "at or below" : "at or above"} your goal weight${keeps ? ", so this range keeps your weight steady" : ""}.`, `你已达到${wanted < 0 ? "或低于" : "或超过"}目标体重${keeps ? "，因此这个范围用于保持体重" : ""}。`, `すでに目標体重${wanted < 0 ? "以下" : "以上"}${keeps ? "なので、体重を保つ範囲にしています" : "です"}。`));
+    }
   } else if (wanted < 0 && goal && goal < t.healthy_min_kg) {
     notes.push(copy(`Your goal is under the usual healthy range for your height, so the plan stops at ${kg(t.healthy_min_kg)}. A doctor or dietitian can help if you need to go lower.`, `你的目标低于该身高通常的健康范围，因此计划到 ${kg(t.healthy_min_kg)} 为止。如需更低，请咨询医生或营养师。`, `目標が身長に対する一般的な健康範囲を下回るため、計画は ${kg(t.healthy_min_kg)} までです。さらに下げる必要がある場合は、医師や管理栄養士に相談してください。`));
   }
-  if (t.plan_rate < 0 && t.pace_kg_week > 0.05) notes.push(copy(`The lowest amount suggested here is a little more than you use in a day, so expect to gain about ${f.number(t.pace_kg_week, 2)} kg a week rather than lose. To go lower, talk to a doctor or dietitian first.`, `这里建议的最低热量略高于你一天的消耗，因此预计每周会增加约 ${f.number(t.pace_kg_week, 2)} 公斤，而不是减少。如想更低，请先咨询医生或营养师。`, `ここで提案する最低量は1日に使う量より少し多いため、体重は減らず、週に約 ${f.number(t.pace_kg_week, 2)} kg 増える見込みです。さらに減らす場合は、先に医師や管理栄養士に相談してください。`));
-  else if (t.plan_rate < 0 && t.pace_kg_week >= -0.02) notes.push(copy(`The lowest amount suggested here is about what you use in a day, so your weight would hold steady. To go lower, talk to a doctor or dietitian first.`, "这里建议的最低热量大约等于你一天的消耗，因此体重会保持不变。如想更低，请先咨询医生或营养师。", "ここで提案する最低量は、1日に使う量とほぼ同じなので、体重は変わらない見込みです。さらに減らす場合は、先に医師や管理栄養士に相談してください。"));
+  // The floor can be more than someone uses in a day. Then the plan can't be kept, whatever it was.
+  const gains = t.plan_rate <= 0 && t.pace_kg_week > 0.05, steady = t.plan_rate < 0 && !gains && t.pace_kg_week >= -0.02;
+  if (gains) {
+    const [low, used, rate] = [f.number(t.kcal_low), f.number(Math.round(t.maintenance_kcal / 10) * 10), f.number(t.pace_kg_week, 2)];
+    notes.push([copy(`The lowest amount suggested here, ${low} kcal, is more than the ${used} kcal or so you use in a day, so expect to gain about ${rate} kg a week${t.plan_rate ? " rather than lose" : ""}.`, `这里建议的最低热量是 ${low} 千卡，高于你一天约 ${used} 千卡的消耗，因此预计每周会增加约 ${rate} 公斤${t.plan_rate ? "，而不是减少" : ""}。`, `ここで提案する最低量の ${low} kcal は、1日に使う約 ${used} kcal より多いため、${t.plan_rate ? "体重は減らず、" : ""}週に約 ${rate} kg 増える見込みです。`),
+      t.plan_rate ? copy("To go lower, talk to a doctor or dietitian first.", "如想更低，请先咨询医生或营养师。", "さらに減らす場合は、先に医師や管理栄養士に相談してください。") : ""].filter(Boolean).join(copy(" ", "", "")));
+  }
+  else if (steady) notes.push(copy(`The lowest amount suggested here is about what you use in a day, so your weight would hold steady. To go lower, talk to a doctor or dietitian first.`, "这里建议的最低热量大约等于你一天的消耗，因此体重会保持不变。如想更低，请先咨询医生或营养师。", "ここで提案する最低量は、1日に使う量とほぼ同じなので、体重は変わらない見込みです。さらに減らす場合は、先に医師や管理栄養士に相談してください。"));
   else if (t.plan_rate && Math.abs(t.plan_rate) - Math.abs(t.pace_kg_week) > 0.05) notes.push(copy(`Expect about ${f.signed(t.pace_kg_week, 2)} kg a week instead of ${f.signed(t.plan_rate, 2)}. A bigger change from what you use in a day isn't suggested here.`, `预计每周约 ${f.signed(t.pace_kg_week, 2)} 公斤，而不是 ${f.signed(t.plan_rate, 2)} 公斤。这里不建议与每日消耗相差更多。`, `見込みは週 ${f.signed(t.plan_rate, 2)} kg ではなく、約 ${f.signed(t.pace_kg_week, 2)} kg です。1日に使う量との差をこれ以上大きくすることは、ここでは提案しません。`));
-  if (!t.plan_rate && t.pace_kg_week > 0.05) notes.push(copy(`It starts at ${f.number(t.kcal_low)} kcal, the lowest amount suggested here, which is a little more than you use in a day.`, `它从 ${f.number(t.kcal_low)} 千卡开始，这是这里建议的最低量，略高于你一天的消耗。`, `範囲はここで提案する最低量の ${f.number(t.kcal_low)} kcal からで、1日に使う量より少し多めです。`));
-  if (t.weeks_to_goal > 0 && t.plan_goal_kg) notes.push(copy(`At this pace, ${kg(t.plan_goal_kg)} is ${duration(t.weeks_to_goal, screen)} away.`, `按这个速度，${duration(t.weeks_to_goal, screen)}后达到 ${kg(t.plan_goal_kg)}。`, `このペースなら、${duration(t.weeks_to_goal, screen)}で ${kg(t.plan_goal_kg)} に届く見込みです。`));
+  if (t.weeks_to_goal > 0 && t.plan_goal_kg && !steady) notes.push(copy(`At this pace, ${kg(t.plan_goal_kg)} is ${duration(t.weeks_to_goal, screen)} away.`, `按这个速度，${duration(t.weeks_to_goal, screen)}后达到 ${kg(t.plan_goal_kg)}。`, `このペースなら、${duration(t.weeks_to_goal, screen)}で ${kg(t.plan_goal_kg)} に届く見込みです。`));
   return notes;
 }
 function Targets({ screen, data, profile }: Props & { profile: RecordData }) {
@@ -146,7 +157,8 @@ function Targets({ screen, data, profile }: Props & { profile: RecordData }) {
   const activity = text(fieldOf(screen.manifest, "profile", "activity")?.optionLabels?.[String(profile.activity)], locale);
   // The target is a round number, so up to 5 kcal of the difference is only that.
   const raised = t.plan_rate <= 0 && t.kcal - t.maintenance_kcal > 5;
-  const change = t.plan_rate ? Math.round((t.kcal - t.maintenance_kcal) / 10) * 10 : 0;
+  const rounded = Math.round((t.kcal - t.maintenance_kcal) / 10) * 10;
+  const change = t.plan_rate < 0 ? Math.min(rounded, 0) : t.plan_rate > 0 ? Math.max(rounded, 0) : 0;
   const rows: [string, string][] = [
     [labelOf(screen, "food_entries", "protein_g"), copy(`${f.grams(t.protein_g)} or more`, `至少 ${f.grams(t.protein_g)}`, `${f.grams(t.protein_g)}以上`)],
     [labelOf(screen, "food_entries", "carbs_g"), `${f.range(t.carbs_low, t.carbs_high)} g`],
@@ -184,20 +196,22 @@ function ProfileForm({ screen, data, close }: Props & { close?: () => void }) {
     const start = draftOf(data.profile ?? undefined, fields.map((field) => field.name));
     return current !== null && data.profile ? { ...start, weight_kg: String(current) } : start;
   });
+  const [opened] = useState(draft.weight_kg);
   const [problems, setProblems] = useState<Record<string, string>>({});
+  const form = useForm(actions, draft);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const { data: values, problems: found } = readDraft(screen, "profile", draft);
     setProblems(found);
     if (Object.keys(found).length) return;
     const weight = Number(values.weight_kg);
-    // Targets follow the newest weigh-in, so a new weight typed here has to become one. One that was already here says nothing about today.
-    const weighed = weight !== (current ?? num(data.profile?.weight_kg));
+    // Targets follow the newest weigh-in, so a weight typed here has to become one. One that was in the form when it opened says nothing about today.
+    const weighed = weight !== readNumber(opened) && weight !== current;
     const done = weighed ? copy(`Saved. ${f.number(weight, 1)} kg is also logged as today's weight.`, `已保存，并将 ${f.number(weight, 1)} 公斤记为今天的体重。`, `保存しました。${f.number(weight, 1)} kg を今日の体重としても記録しました。`) : copy("Saved.", "已保存。", "保存しました。");
-    actions.save("profile", "profile", values, done, { also: weighed ? { collection: "body_stats", data: { date: data.today, weight_kg: weight } } : undefined, done: close });
+    actions.save("profile", "profile", values, done, { what: copy("Your details", "你的资料", "あなたの情報"), form: form.id, also: weighed ? { collection: "body_stats", items: [{ date: data.today, weight_kg: weight }] } : undefined, done: form.saved(() => close?.()) });
   };
   return (
-    <form className={styles.profileForm} onSubmit={submit} noValidate>
+    <form className={styles.profileForm} data-form={form.id} onSubmit={submit} noValidate>
       <div className={styles.fields}>
         {fields.map((field) => {
           const label = text(field.label, locale) || field.name;
@@ -209,8 +223,8 @@ function ProfileForm({ screen, data, close }: Props & { close?: () => void }) {
         })}
       </div>
       <div className={styles.actions}>
-        <button type="submit" className="om-button om-button-primary" aria-disabled={actions.busy("save:profile") || undefined}>{data.profile ? copy("Save", "保存", "保存") : copy("Work out my range", "计算我的范围", "目安を計算")}</button>
-        {close ? <button type="button" className="om-button om-button-quiet" onClick={close}>{copy("Cancel", "取消", "キャンセル")}</button> : null}
+        <button type="submit" className="om-button om-button-primary" aria-disabled={actions.busy(form.id) || undefined}>{data.profile ? copy("Save", "保存", "保存") : copy("Work out my range", "计算我的范围", "目安を計算")}</button>
+        {close ? <button type="button" className="om-button om-button-quiet" onClick={() => form.leave(close)}>{copy("Cancel", "取消", "キャンセル")}</button> : null}
       </div>
     </form>
   );
@@ -237,7 +251,7 @@ function Profile({ screen, data }: Props) {
       {!ready ? <p className={styles.sentence}>{copy("Six details give you a calorie range and a few minimums to compare your days with. You can log meals without any of this.", "填写六项信息，即可得到热量范围和几项最低量作为参考。不填也可以记录饮食。", "6つの項目から、カロリーの範囲といくつかの目安がわかります。入力しなくても食事は記録できます。")}</p> : null}
       {editing || !ready ? <ProfileForm screen={screen} data={data} close={ready ? () => { setEditing(false); back(); } : undefined} />
         : <dl className={styles.facts}>{parts.map((p) => <div key={p.name}><dt>{p.label}</dt><dd><strong>{p.value}</strong></dd></div>)}</dl>}
-      <StatusLine actions={screen.actions} place="profile" />
+      <StatusLine screen={screen} place="profile" />
     </section>
   );
 }
