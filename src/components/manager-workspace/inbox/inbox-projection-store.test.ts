@@ -90,6 +90,35 @@ describe("isCurrentInboxResponse", () => {
 });
 
 describe("InboxProjectionStore", () => {
+  it("limits query-wide read changes to the unread filter", async () => {
+    const query = { ...inbox, unread: true };
+    const { store, page, detach } = setup({ query });
+    await store.load();
+    await settle();
+    const options = { selection: { mode: "query" as const, excludedIds: new Set<string>() }, selectedCount: 1 };
+    await store.runBulkAction("mark_unread", options);
+    expect(page().unreadCounts).toMatchObject({ important: 1, fyi: 0 });
+    await store.runBulkAction("mark_read", options);
+    expect(page().unreadCounts).toMatchObject({ important: 0, fyi: 0 });
+    detach();
+  });
+
+  it("does not mark the rest of a cached Inbox when selecting all in a search", async () => {
+    const { store, transport, detach } = setup();
+    await store.load();
+    await settle();
+    const search = { ...inbox, q: "Newsletter" };
+    store.setActiveQuery(search);
+    await store.load();
+    await settle();
+    await store.runBulkAction("mark_unread", {
+      selection: { mode: "query", excludedIds: new Set() }, selectedCount: 1,
+    });
+    expect(transport.mailbox.get("b")?.isUnread).toBe(true);
+    expect(store.pages.getPage(inboxCacheKey(inbox))).toBeUndefined();
+    detach();
+  });
+
   it("loads the active query's rows, then its exact counts", async () => {
     const { store, page, detach } = setup();
     await store.load();

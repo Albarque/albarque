@@ -4,13 +4,14 @@ import { ChevronDown, RotateCcw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { EmailLabelWithCounts, InboxViewCounts, MailStatus } from "@/lib/types";
 import { MAX_INBOX_CATEGORIES, visibleMailStatuses } from "@/lib/inbox-query";
-import { useInboxFilterCounts, type InboxFilterCount } from "./use-inbox-filter-counts";
+import { useInboxFilterCounts, type CategoryCountScope, type InboxFilterCount } from "./use-inbox-filter-counts";
 import { cycleInboxChip } from "@/lib/inbox-view-selection";
 import styles from "./inbox-controls.module.css";
-export function InboxSelectionChips({ statuses, categories, labels, counts, openCounts, onStatus, onCategory, onClearStatus, onClearCategories, onIntent, onManage, onPin, pendingPinIds }: {
+export function InboxSelectionChips({ statuses, categories, labels, counts, openCounts, categoryScope, onStatus, onCategory, onClearStatus, onClearCategories, onIntent, onManage, onPin, pendingPinIds }: {
   statuses: string[];
   categories: string[];
   labels: EmailLabelWithCounts[];
+  categoryScope?: CategoryCountScope;
   counts: InboxViewCounts | null;
   openCounts?: InboxViewCounts | null;
   onStatus: (value: MailStatus) => void;
@@ -30,7 +31,6 @@ export function InboxSelectionChips({ statuses, categories, labels, counts, open
   const categoryChips = useRef<HTMLDivElement>(null);
   const interfaceLocale = useLocale(), zh = interfaceLocale === "zh-CN", ja = interfaceLocale === "ja";
   const descriptions = useId();
-  const filterCounts = useInboxFilterCounts(counts, openCounts);
   const statusCopy = useTranslations("inbox.classification.workflows");
   const filterCopy = useTranslations("inboxFilters");
   const categoryName = (interfaceLocale === "ja" ? "カテゴリ" : zh ? "分类" : "Categories");
@@ -72,10 +72,11 @@ export function InboxSelectionChips({ statuses, categories, labels, counts, open
     </button>;
   }
 
-  const categoryChip = (label: EmailLabelWithCounts) => chip(label.slug, label.name, filterCounts.category(label.counts.unread), categories, () => onCategory(label.slug),
+  const categoryChip = (label: EmailLabelWithCounts) => chip(label.slug, label.name, filterCounts.category(label), categories, () => onCategory(label.slug),
     () => onIntent(statuses, cycleInboxChip(categories, label.slug)), MAX_INBOX_CATEGORIES);
   const customLabels = labels.filter(label => label.kind === "custom");
   const visibleLabels = customLabels.filter(label => label.isPinned || categories.includes(label.slug) || categories.includes("!" + label.slug));
+  const filterCounts = useInboxFilterCounts(counts, openCounts, categoryScope, categoriesOpen ? customLabels : visibleLabels);
   useLayoutEffect(() => {
     const rail = categoryRail.current;
     const strip = categoryStrip.current;

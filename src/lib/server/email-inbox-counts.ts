@@ -21,7 +21,7 @@ export type InboxCountBundle = {
   hasPinned: boolean;
   hasUnpinned: boolean;
 };
-function emptyCounts(): InboxViewCounts {
+export function emptyCounts(): InboxViewCounts {
   return { suggestions: 0, important: 0, waiting: 0, fyi: 0, done: 0, spam: 0, trash: 0 };
 }
 function normalizeCounts(value: unknown): InboxViewCounts {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeInboxQuery, serializeInboxQuery, type InboxQuery } from "@/lib/inbox-query";
+import { inboxCountScopeKey, normalizeInboxQuery, serializeInboxQuery, type InboxQuery } from "@/lib/inbox-query";
 import { createMemoryTransport, memoryInboxMessage, MemoryTransportUnsupportedError, type MemoryTransportRequest } from "./memory";
 import type { ProductTransport } from "./types";
 
@@ -79,6 +79,11 @@ describe("createMemoryTransport", () => {
     await transport.mailMessages.runEmailMessageCommand("a", "mute", undefined);
     expect(transport.mailbox.get("a")).toMatchObject({ workflowState: "done" });
     expect(transport.mailbox.get("a")?.mutedAt).toBeTruthy();
+    const snoozeQuery = query({ snoozed: true });
+    const muteQuery = query({ muted: true });
+    expect(new Set([inbox, snoozeQuery, muteQuery].map(q => inboxCountScopeKey("u", q))).size).toBe(3);
+    expect((await transport.mailInbox.getInboxCountSnapshot(snoozeQuery)).counts).toMatchObject({ fyi: 1, done: 0 });
+    expect((await transport.mailInbox.getInboxCountSnapshot(muteQuery)).counts).toMatchObject({ fyi: 0, done: 1 });
   });
 
   it("runs bulk actions and reports messages it could not update", async () => {
