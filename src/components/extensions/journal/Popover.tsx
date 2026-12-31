@@ -33,8 +33,11 @@ export function useToolbar(ref: RefObject<HTMLDivElement | null>) {
   };
 }
 /** A button that opens a small panel next to it. The panel closes on Escape, on a press elsewhere, or by calling `close`. */
-export function Popover({ label, className, disabled, icon, kind = "dialog", keepFocus, children }: {
-  label: string; className?: string; disabled?: boolean; icon: ReactNode; kind?: "dialog" | "menu";
+export function Popover({ label, shown, className, disabled, icon, kind = "dialog", keepFocus, children }: {
+  label: string;
+  /** Written on the button itself, next to its icon. It has to contain the label. */
+  shown?: string;
+  className?: string; disabled?: boolean; icon: ReactNode; kind?: "dialog" | "menu";
   /** Leave the focus, and the caret, in the page being written. */
   keepFocus?: boolean; children: (close: () => void) => ReactNode;
 }) {
@@ -67,9 +70,9 @@ export function Popover({ label, className, disabled, icon, kind = "dialog", kee
   }, [open, keepFocus]);
   return (
     <span className={styles.popoverHost}>
-      <button ref={trigger} type="button" className={className ?? styles.tool} disabled={disabled} aria-label={label} title={label} aria-expanded={open} aria-haspopup={kind}
+      <button ref={trigger} type="button" className={className ?? styles.tool} disabled={disabled} data-wide={shown ? "" : undefined} aria-label={shown ?? label} title={label} aria-expanded={open} aria-haspopup={kind}
         onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined} onClick={() => setOpen((v) => !v)}
-        onKeyDown={(e) => { if (open && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>{icon}</button>
+        onKeyDown={(e) => { if (open && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>{icon}{shown ? <span>{shown}</span> : null}</button>
       {open ? (
         <div ref={panel} popover="manual" data-popover="" className={styles.popover} role={kind} aria-label={label}
           onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}

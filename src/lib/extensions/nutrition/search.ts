@@ -170,25 +170,14 @@ export function ownFoods({ recent, savedFoods }: Sources, locale: string): Own[]
   return [...once, ...recent.filter((f) => !names.has(f.key)).map((f) => recentChoice(f, locale))];
 }
 /**
- * One-click suggestions for a meal: what is most often eaten at it, then usual foods. Until there are
- * enough of those (`own`), a few common foods fill the gap.
+ * One-click suggestions: what the user most often eats around this time of day, then their usual foods.
+ * There are none until something has been logged; a built-in list would only guess at someone's diet.
  */
-export function suggestFoods(sources: Sources, meal: Meal, locale: string, limit = 8): { own: boolean; choices: FoodChoice[] } {
+export function suggestFoods(sources: Sources, meal: Meal, locale: string, limit = 8): Own[] {
   const atMeal = new Map(sources.recent.map((f) => [f.key, f.meals[meal] ?? 0]));
-  const own = ownFoods(sources, locale).map((choice) => ({ choice, here: atMeal.get(foodKey(choice.name)) ?? 0 }))
-    .filter(({ choice, here }) => here > 0 || choice.kind === "saved")
-    .sort((a, b) => b.here - a.here || b.choice.count - a.choice.count);
-  const mine = own.slice(0, limit).map((o) => o.choice);
-  if (mine.length >= 4) return { own: true, choices: mine };
-  const starters: Record<Meal, string[]> = {
-    breakfast: locale === "ja" ? ["rice", "natto", "miso-soup", "white-bread", "boiled-egg", "banana"] : ["oats", "white-bread", "boiled-egg", "banana", "yogurt", "black-coffee"],
-    lunch: ["rice", "pasta", "chicken-breast", "chicken-sandwich", "ramen", "apple"],
-    dinner: ["rice", "salmon", "chicken-breast", "tofu", "broccoli", "pasta"],
-    snack: ["banana", "apple", "almonds", "yogurt", "dark-chocolate", "cookies"],
-  };
-  const names = new Set(mine.map((c) => foodKey(c.name)));
-  const common = starters[meal].flatMap((id) => { const food = TYPICAL_FOODS.find((f) => f.id === id); return food ? [typicalChoice(food, locale)] : []; });
-  return { own: false, choices: [...mine, ...common.filter((c) => !names.has(foodKey(c.name)))].slice(0, 6) };
+  return ownFoods(sources, locale).map((choice) => ({ choice, here: atMeal.get(foodKey(choice.name)) ?? 0 }))
+    .sort((a, b) => b.here - a.here || Number(b.choice.kind === "saved") - Number(a.choice.kind === "saved") || b.choice.count - a.choice.count)
+    .slice(0, limit).map((o) => o.choice);
 }
 /** 1日分の野菜 is a name. */
 const GLUED_ONE = /^1(?=[^\s\d.])/;

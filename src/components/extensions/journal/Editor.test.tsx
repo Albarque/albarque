@@ -239,7 +239,7 @@ describe("photos", () => {
     // The toolbar stays in view, so the reason has to be there and not somewhere down a long page.
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("An entry holds up to 12 photos.");
-    expect(alert.parentElement).toContainElement(screen.getByRole("toolbar"));
+    expect(alert.parentElement).toContainElement(screen.getByRole("toolbar", { name: "Text style" }));
   });
   it("sends a photo again after the connection failed, even once the page was left", async () => {
     diary.api.upload.mockResolvedValueOnce(photo(1)).mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue(photo(2));
@@ -394,7 +394,7 @@ describe("speaking an entry", () => {
   const speak = async () => {
     fireEvent.click(button(/Speak/));
     await wait(10);
-    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Done" }));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "Text style" })).getByRole("button", { name: "Done" }));
     await wait(10);
   };
 
@@ -487,7 +487,7 @@ describe("one entry open in two places", () => {
 describe("what is on the page", () => {
   it("doesn't save a page style's questions that Undo brought back", async () => {
     render(<ComposerBlock ctx={ctx()} block={composer()} />);
-    const style = (name: string) => { fireEvent.click(button("Page style")); fireEvent.click(screen.getByRole("button", { name, hidden: true })); };
+    const style = (name: string) => { fireEvent.click(button(/^Template:/)); fireEvent.click(screen.getByRole("button", { name, hidden: true })); };
     style("Dream log");
     style("Travel day");
     fireEvent.keyDown(page(), { key: "z", ctrlKey: true });
@@ -497,7 +497,7 @@ describe("what is on the page", () => {
   });
   it("doesn't save a page style's questions for an empty line between them", async () => {
     render(<ComposerBlock ctx={ctx()} block={composer()} />);
-    fireEvent.click(button("Page style"));
+    fireEvent.click(button(/^Template:/));
     fireEvent.click(screen.getByRole("button", { name: "Dream log", hidden: true }));
     await wait(10);
     const lines = page().children.length;
@@ -517,8 +517,8 @@ describe("what is on the page", () => {
     const line = page().children[0].firstChild!;
     document.getSelection()!.setBaseAndExtent(line, 1, line, 1);
     fireEvent(document, new Event("selectionchange"));
-    act(() => button("Page style").focus());
-    fireEvent.click(button("Page style"));
+    act(() => button(/^Template:/).focus());
+    fireEvent.click(button(/^Template:/));
     fireEvent.click(screen.getByRole("button", { name: "Dream log", hidden: true }));
     await wait(10);
     expect(document.activeElement).toBe(page());
@@ -627,7 +627,7 @@ it("keeps the line being written above the page's own toolbar, an input method's
   try {
     diary.put("rec_1", { date: today, author: "you", body: words("A long day") });
     render(<ComposerBlock ctx={ctx()} block={composer()} />, { container: scroller });
-    const bar = screen.getByRole("toolbar").parentElement!;
+    const bar = screen.getByRole("toolbar", { name: "Text style" }).parentElement!;
     bar.getBoundingClientRect = () => box(560, 640);
     const follows = (change: () => void) => { scroller.scrollTop = 0; change(); expect(620 - scroller.scrollTop).toBeLessThanOrEqual(560); };
     const line = page().children[0].firstChild as Text;

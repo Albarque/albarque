@@ -45,8 +45,8 @@ describe("logging on Today", () => {
   it("logs a usual food with one click, at the meal the clock points to, and can undo it", async () => {
     await open(day());
     fireEvent.click(await screen.findByRole("button", { name: /Porridge/ }));
-    expect(await screen.findByText("Porridge logged for lunch, 320 kcal.")).toBeVisible();
-    expect(post).toHaveBeenCalledWith(nutritionExtension.id, "food_entries", [{ item: "Porridge", grams: 250, kcal: 320, protein_g: 11, source: "saved", meal: "lunch", date: today }], expect.stringMatching(/.{32,}/));
+    expect(await screen.findByText("Porridge logged, 320 kcal.")).toBeVisible();
+    expect(post).toHaveBeenCalledWith(nutritionExtension.id, "food_entries", [{ item: "Porridge", grams: 250, kcal: 320, protein_g: 11, source: "saved", meal: "lunch", meal_time: expect.stringMatching(/^\d\d:\d\d$/), meal_zone: expect.any(String), date: today }], expect.stringMatching(/.{32,}/));
     fireEvent.click(button("Undo"));
     await screen.findByText("Undone.");
     expect(del).toHaveBeenCalledWith(nutritionExtension.id, "food_entries", "new-0");
@@ -82,7 +82,7 @@ describe("logging on Today", () => {
     type("Energy", "2,092");
     fireEvent.click(button("Label shows sodium"));
     fireEvent.change(screen.getByRole("textbox", { name: "Sodium" }), { target: { value: "500" } });
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText(/Crisps logged/);
     expect(post.mock.calls[0][2]).toEqual([expect.objectContaining({ item: "Crisps", grams: 40, kcal: 200, salt_g: 0.51, protein_g: null, source: "label", confidence: "high", meal: "lunch", date: today })]);
   });
@@ -90,13 +90,13 @@ describe("logging on Today", () => {
     await open(day());
     fireEvent.change(await screen.findByRole("combobox"), { target: { value: "Aunt's stew" } });
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     expect(screen.getByLabelText("Calories")).toHaveAccessibleDescription("Add the calories, or the protein, fat and carbs.");
     expect(post).not.toHaveBeenCalled();
     fireEvent.click(button("Rough guess"));
     fireEvent.click(button(/^Large/));
-    fireEvent.click(button("Add to lunch"));
-    await screen.findByText("Aunt's stew logged for lunch, ≈ 600 kcal.");
+    fireEvent.click(button("Log it"));
+    await screen.findByText("Aunt's stew logged, ≈ 600 kcal.");
     expect(post.mock.calls[0][2]).toEqual([expect.objectContaining({ kcal: 600, confidence: "low" })]);
   });
   it("logs a whole past meal again on the chosen day only", async () => {
@@ -133,7 +133,7 @@ describe("logging on Today", () => {
   it("speaks the user's language", async () => {
     await open(day(), { locale: "ja" });
     fireEvent.click(await screen.findByRole("button", { name: /Porridge/ }));
-    expect(await screen.findByText("Porridgeを昼食に記録しました（320 kcal）。")).toBeVisible();
+    expect(await screen.findByText("Porridgeを記録しました（320 kcal）。")).toBeVisible();
   });
 });
 

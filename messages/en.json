@@ -3567,7 +3567,7 @@
       },
       "nutrition-log": {
         "title": "Keep a nutrition log",
-        "body": "On Today, pick a food you often have, or type its name and press Enter. If several foods fit, choose one from the list. Add an amount such as “150 g rice” or “2 eggs”; when it isn't clear what an amount means for a food, Nutrition asks before it logs anything. For something new, enter its calories, copy its label or make a rough guess; ≈ marks estimates. Select a logged food to change its amount, meal or day, and use Undo to take back a change. The arrows open earlier days. Report compares whole days and suggests one thing to try; a day under 800 kcal counts as logged in part. Keep usual foods and saved meals under Foods. A profile is optional. It adds a daily range, and Goals & weight shows how the range was worked out. When Workout is connected, review both logs under Training and nutrition."
+        "body": "On Today, pick a food you often have, or type its name and press Enter. If several foods fit, choose one from the list. Add an amount such as “150 g rice” or “2 eggs”; when it isn't clear what an amount means for a food, Nutrition asks before it logs anything. For something new, enter its calories, copy its label or make a rough guess; ≈ marks estimates. Today lists what you ate by the time you logged it, so there is no meal to pick. Select a logged food to change its amount, time or day, and use Undo to take back a change. The arrows open earlier days. Report compares whole days and suggests one thing to try; a day under 800 kcal counts as logged in part. Keep usual foods and saved meals under Foods. A profile is optional. Say whether you want to lose weight, keep it, lean bulk or bulk, and it adds a daily range, and Goals & weight shows how the range was worked out. When Workout is connected, review both logs under Training and nutrition."
       },
       "extension-guide": {
         "title": "Take a short tour of an extension",
@@ -3603,7 +3603,7 @@
       },
       "diary-writing": {
         "title": "Write in the diary",
-        "body": "Open Diary and type on today's page, or tap a mood. It saves as you write, and the line under the page says when something isn't saved yet. The arrows next to the date open earlier days. At the start of a line, type \"- \" for a list, \"[] \" for a checklist, \"# \" for a heading or \"> \" for a quote. Tick a checklist item with its box, or press Ctrl+Enter (⌘+Enter on a Mac) while you write in it. Page style changes the paper and can add questions to answer. After you delete an entry, Undo brings it back for 10 seconds."
+        "body": "Open Diary and type on today's page, or tap a mood. It saves as you write, and the line under the page says when something isn't saved yet. The arrows next to the date open earlier days. At the start of a line, type \"- \" for a list, \"[] \" for a checklist, \"# \" for a heading or \"> \" for a quote. Tick a checklist item with its box, or press Ctrl+Enter (⌘+Enter on a Mac) while you write in it. Template, above the page, changes the paper and can add questions to answer. After you delete an entry, Undo brings it back for 10 seconds."
       },
       "diary-entries": {
         "title": "Read and search diary entries",
@@ -3611,7 +3611,7 @@
       },
       "diary-media": {
         "title": "Add photos and drawings to a diary entry",
-        "body": "On a diary page, choose Photos, paste or drop pictures, or choose Draw. An entry holds up to 12, and with two or more you can choose a layout. Review any external photo permissions before adding the media. After you remove a photo, Undo brings it back for 10 seconds. Removing a photo from a recap keeps the photo in any other entry that uses it."
+        "body": "Above a diary page, choose Photos, Take photo or Draw. You can also paste or drop pictures. The camera is on only while its window is open. An entry holds up to 12, and with two or more you can choose a layout. Review any external photo permissions before adding the media. After you remove a photo, Undo brings it back for 10 seconds. Removing a photo from a recap keeps the photo in any other entry that uses it."
       },
       "inbox-shortcuts": {
         "title": "Look up Inbox shortcuts",

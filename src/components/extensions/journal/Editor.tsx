@@ -3,6 +3,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
 import { CalendarDays, Check, Heading2, ImagePlus, LayoutTemplate, List, ListChecks, Lock, LockOpen, Paintbrush, Quote, RotateCcw, Smile, Trash2, Undo2, Zap } from "lucide-react";
 import { hasAssistant } from "@/lib/extensions/edition";
+import { CameraButton } from "../Camera";
 import { googlePhotosAvailable } from "@/lib/google-photos-availability";
 import { emptyDoc, MEDIA_LIMIT, mediaIds, parseRichText, serializeRichText, type RichBlockType, type RichDoc } from "@/lib/extensions/journal";
 import { PHOTO_LAYOUTS } from "@/lib/extensions/manifest";
@@ -88,6 +89,8 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
   const undo = useRef<HTMLButtonElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const toolbar = useToolbar(bar);
+  const top = useRef<HTMLDivElement>(null);
+  const pageTools = useToolbar(top);
   const marks = markOptions(config, locale);
 
   const { collection } = config;
@@ -270,6 +273,33 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
         </div>
       ) : null}
 
+      <div ref={top} className={styles.pageTools} role="toolbar" aria-label={copy("Add to the page", "添加到页面", "ページに追加")} data-tour="diary-page-tools" {...pageTools}>
+        {fields.template && manifest.templates?.length ? (
+          <Popover label={copy("Template", "模板", "テンプレート")} shown={copy(`Template: ${text(look?.label, locale) || "Plain page"}`, `模板：${text(look?.label, locale) || "空白页"}`, `テンプレート：${text(look?.label, locale) || "無地"}`)} icon={<LayoutTemplate size={16} aria-hidden="true" />}>
+            {(close) => (
+              <div className={styles.looks}>
+                {manifest.templates!.map((t) => (
+                  <button key={t.id} type="button" className={styles.look} aria-label={text(t.label, locale)} aria-pressed={look?.id === t.id} onClick={() => { close(); chooseTemplate(t.id); }}>
+                    <span className={styles.swatch} data-paper={t.paper} data-accent={t.accent} aria-hidden="true" />
+                    <span className={styles.lookText}><span>{text(t.label, locale)}</span>{t.sections?.length ? <span className={styles.lookAbout} aria-hidden="true">{t.sections.map((s) => text(s, locale)).join(" · ")}</span> : null}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </Popover>
+        ) : null}
+        {media ? (
+          <>
+            <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={onFiles} />
+            <button type="button" className={styles.tool} data-wide="" data-photos="" onClick={() => fileInput.current?.click()}><ImagePlus size={16} aria-hidden="true" /><span>{copy("Photos", "照片", "写真")}</span></button>
+            {googlePhotosAvailable() ? <GooglePhotosButton extensionId={manifest.id} slug={manifest.toolPrefix} room={draft.room} copy={copy} beforeLeave={() => draft.flush()}
+              onPicked={(ids) => { const over = ids.length - draft.addPhotos(ids); if (over) setProblem(leftOut(over)); }} /> : null}
+            <CameraButton copy={copy} className={styles.tool} onPhoto={(photo) => void addPhotos([photo])} />
+            <button type="button" className={styles.tool} data-wide="" onClick={() => { if (draft.room > 0) setDrawing(true); else setProblem(full); }}><Paintbrush size={16} aria-hidden="true" /><span>{copy("Draw", "画画", "絵を描く")}</span></button>
+          </>
+        ) : null}
+      </div>
+
       <Paper config={config} template={template} alba={data[fields.author ?? "author"] === "alba"}>
         <RichTextEditor ref={editor} cover={bottom} emptyItem={copy("Empty item", "空白项", "空の項目")} value={doc} onChange={(next) => { if ([tooLong, wentOn].includes(draft.getState().note ?? "")) setProblem(null); writeDoc(next); }} onType={setType} onRefused={() => setProblem(tooLong)} onLeftOver={addAnother} autoFocus={autoFocus}
           label={copy("Your entry", "日记正文", "日記の本文")} placeholder={copy("Write about your day…", "写写今天…", "今日のことを書く…")} />
@@ -290,18 +320,8 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
 
       <div ref={bottom} className={styles.bar}>
         {problem ? <p className={styles.barNote} role="alert">{problem}</p> : null}
-        <div ref={bar} className={styles.tools} role="toolbar" aria-label={copy("Page tools", "页面工具", "ページのツール")} {...toolbar}>
-          {media ? (
-            <>
-              <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={onFiles} />
-              <button type="button" className={styles.tool} data-wide="" data-photos="" onClick={() => fileInput.current?.click()}><ImagePlus size={16} aria-hidden="true" /><span>{copy("Photos", "照片", "写真")}</span></button>
-              {googlePhotosAvailable() ? <GooglePhotosButton extensionId={manifest.id} slug={manifest.toolPrefix} room={draft.room} copy={copy} beforeLeave={() => draft.flush()}
-                onPicked={(ids) => { const over = ids.length - draft.addPhotos(ids); if (over) setProblem(leftOut(over)); }} /> : null}
-              <button type="button" className={styles.tool} title={copy("Draw", "画画", "絵を描く")} aria-label={copy("Draw", "画画", "絵を描く")} onClick={() => { if (draft.room > 0) setDrawing(true); else setProblem(full); }}><Paintbrush size={16} aria-hidden="true" /></button>
-            </>
-          ) : null}
+        <div ref={bar} className={styles.tools} role="toolbar" aria-label={copy("Text style", "文字样式", "文字のスタイル")} {...toolbar}>
           {assistant && manifest.permissions.includes("ai") ? <VoiceButton extensionId={manifest.id} locale={locale} copy={copy} onText={addSpoken} /> : null}
-          <span className={styles.rule} />
           {styleButton("h", copy("Heading", "标题", "見出し"), Heading2)}
           {styleButton("li", copy("List", "列表", "リスト"), List)}
           {styleButton("todo", copy("Checklist", "清单", "チェックリスト"), ListChecks)}
@@ -309,19 +329,6 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
           <Popover label={copy("Emoji", "表情", "絵文字")} keepFocus icon={<Smile size={16} aria-hidden="true" />}>
             {(close) => <div className={styles.emoji}>{EMOJI.map((e) => <button key={e} type="button" onClick={() => { editor.current?.insert(e); close(); }}>{e}</button>)}</div>}
           </Popover>
-          {fields.template && manifest.templates?.length ? (
-            <Popover label={copy("Page style", "页面样式", "ページのスタイル")} icon={<LayoutTemplate size={16} aria-hidden="true" />}>
-              {(close) => (
-                <div className={styles.looks}>
-                  {manifest.templates!.map((t) => (
-                    <button key={t.id} type="button" className={styles.look} aria-pressed={look?.id === t.id} onClick={() => { close(); chooseTemplate(t.id); }}>
-                      <span className={styles.swatch} data-paper={t.paper} data-accent={t.accent} aria-hidden="true" />{text(t.label, locale)}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </Popover>
-          ) : null}
         </div>
         {type === "todo" ? <span className={styles.keyHint}>{keys(copy)}</span> : null}
         <span className={styles.space} />

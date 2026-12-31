@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { groupKey, kindOf, summarise, type EntryKind } from "@/lib/extensions/expense-book";
 import { monthEnd, monthStart } from "@/lib/extensions/records";
 import type { MonthData } from "@/lib/server/extensions/expense-book";
+import { ExtensionAgent } from "../ExtensionAgent";
 import { useReveal, useScreen, type Ctx } from "./client";
 import { Coming } from "./Coming";
 import { EntryList } from "./EntryList";
@@ -70,7 +71,7 @@ export function MonthScreen({ initial, ctx }: { initial: MonthData; ctx: Ctx }) 
         {search ? <button type="button" aria-label={copy("Clear search", "清除搜索", "検索をクリア")} onClick={() => setSearch("")}><X size={14} aria-hidden="true" /></button> : null}</label>
     </div>
     {failed ? <Stale copy={copy} retry={() => void load()} /> : null}
-    <QuickAdd ctx={ctx} choices={choices} shops={shops} today={today} month={month} />
+    <ExtensionAgent manifest={ctx.manifest} locale={locale} copy={copy} reload={ctx.reload}><QuickAdd ctx={ctx} choices={choices} shops={shops} today={today} month={month} /></ExtensionAgent>
     {search.trim() ? <Found query={{ q: search.trim() }} title={copy("Search results", "搜索结果", "検索結果")} clear={() => setSearch("")} clearLabel={copy("Close search", "关闭搜索", "検索を閉じる")} today={today} ctx={ctx} choices={choices} shops={shops} years />
       : <>
         {home && data.unconverted.length ? <Unconverted rows={data.unconverted} home={home} ctx={ctx} /> : null}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { addDays } from "@/lib/extensions/records";
 import type { NutritionData } from "@/lib/extensions/nutrition/model";
+import { ExtensionAgent } from "../ExtensionAgent";
 import { Composer } from "./Composer";
 import { DayExtras } from "./DayExtras";
 import { DayLine, DaySummary } from "./DaySummary";
@@ -72,7 +73,7 @@ export function Today({ screen, data, day, ask, failed }: { screen: Screen; data
       {other ? null : <DayLine screen={screen} data={data} />}
       <div className={styles.columns} aria-busy={(day !== data.date && !failed) || undefined}>
         <div className={styles.main}>
-          <Composer key={visit} screen={screen} data={data} day={day} />
+          <ExtensionAgent manifest={screen.manifest} locale={locale} copy={copy} day={isToday ? undefined : day} reload={screen.reload}><Composer key={visit} screen={screen} data={data} day={day} /></ExtensionAgent>
           {other ? null : <MealList key={`meals-${data.date}`} screen={screen} data={data} />}
         </div>
         <div className={styles.aside}>

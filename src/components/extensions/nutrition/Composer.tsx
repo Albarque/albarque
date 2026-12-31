@@ -7,21 +7,20 @@ import { foodKey, isEstimate, likelyMeal, num, scaleFood, sumFoods, type Meal, t
 import { mealChoices, searchFoods, shareOf, suggestFoods, type FoodChoice, type Found } from "@/lib/extensions/nutrition/search";
 import { AskAmount } from "./AskAmount";
 import { useFocusBack } from "./use-nutrition";
-import { asUsualFood, Choices, NewFood, type Saving } from "./FoodForm";
-import { clock, deviceHour, foodValues, formats, mealLabel, mealOptions, type Screen } from "./fields";
+import { asUsualFood, NewFood, type Saving } from "./FoodForm";
+import { deviceTimeZone } from "../extensions-client";
+import { deviceHour, deviceTime, foodValues, formats, type Screen } from "./fields";
 import { StatusLine } from "./StatusLine";
 import styles from "./nutrition.module.css";
 type Today = Extract<NutritionData, { view: "today" }>;
 const NOTHING: Found = { amount: null, choices: [], sure: false, fresh: { name: "", grams: null } };
-/** How long a meal someone chose stays chosen after they last used it, whatever the clock says. */
-const PICKED_MS = 60 * 60 * 1000;
 /** The place in the list of "Add as a new food". */
 const NEW = "new";
 /** Fingers have a keyboard that covers half the page, so it closes once something is logged. */
 const touch = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 /**
- * The place to log food: pick a meal, then one click on something usually eaten at it, or type its
- * name and Enter. Enter only takes a food that was named, in an amount that food can tell
+ * The place to log food without the assistant: one click on something the user often eats, or its
+ * name and Enter. When it was eaten comes from the clock, so nobody has to file it under a meal. Enter only takes a food that was named, in an amount that food can tell
  * (docs/nutrition-amounts.md). A food nobody has logged yet opens a short form. `day` is where it goes:
  * the day someone asked for, which can still be loading.
  */
@@ -35,8 +34,6 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
   const [, tick] = useState(0);
   useEffect(() => { const timer = setInterval(() => tick((n) => n + 1), 60_000); return () => clearInterval(timer); }, []);
   const guess = data.date === data.today ? likelyMeal(data.date, data.today, deviceHour(), data.entries) : gap.meal;
-  // A chosen meal holds until the clock would suggest another one and it hasn't been used for a while, so a page left open moves on.
-  const [picked, setPicked] = useState<{ meal: Meal; guess: Meal; at: number; day: string } | null>(null);
   const [query, setQuery] = useState("");
   /** The option the arrow keys went to, by its id: the list can change under it. Until then it is the one food that was named, if there is one. */
   const [moved, setMoved] = useState<string | null>(null);
@@ -44,14 +41,13 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
   const [refused, setRefused] = useState<string | null>(null);
   const [asking, setAsking] = useState<FoodChoice | null>(null);
   const [creating, setCreating] = useState<Found["fresh"] | null>(null);
-  // While something is being typed, the meal it is for doesn't change by itself.
+  // Suggestions follow the time of day, but not while something is being typed.
   const typing = Boolean(creating || asking || query.trim());
   const [during, setDuring] = useState<Meal | null>(null);
-  const meal = during ?? (picked && picked.day === day && (picked.guess === guess || data.date !== data.today || clock() - picked.at < PICKED_MS) ? picked.meal : guess);
+  const meal = during ?? guess;
   if (typing !== (during !== null)) setDuring(typing ? meal : null);
   const { hold } = actions;
   useEffect(() => (typing ? hold() : undefined), [typing, hold]);
-  const pick = (next: Meal) => { setPicked({ meal: next, guess, at: clock(), day }); if (typing) setDuring(next); };
   const { ref: input, back: toSearch } = useFocusBack<HTMLInputElement>();
   const listId = useId();
   const { amount, choices: results, sure, fresh } = query.trim() ? searchFoods(data, query, locale) : NOTHING;
@@ -59,20 +55,18 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
   const count = results.length + (canCreate ? 1 : 0);
   const went = moved === NEW ? (canCreate ? results.length : -1) : moved === null ? -1 : results.findIndex((c) => c.id === moved);
   const at = went >= 0 ? went : (sure || !results.length) && count ? 0 : -1;
-  const { own, choices } = suggestFoods(data, meal, locale);
-  const here = data.entries.filter((r) => r.data.meal === meal);
-  const logged = new Set(here.map((r) => foodKey(r.data.item)));
+  const choices = suggestFoods(data, meal, locale);
+  const logged = new Set(data.entries.filter((r) => r.data.meal === meal).map((r) => foodKey(r.data.item)));
   const past = data.past.find((p) => p.meal === meal && p.items.length > 1);
   const savedMeals = mealChoices(data.savedMeals);
-  const name = mealLabel(screen, meal), lower = name.toLowerCase();
+  /** Today's food was eaten about now. An earlier day has no clock to go by. */
+  const when = (): RecordData => (day === data.today ? { meal_time: deviceTime(), meal_zone: deviceTimeZone() ?? null } : {});
   const items = (foods: RecordData[], source?: string): RecordData[] => foods.map((food) => ({
-    item: food.item, ...foodValues(food), ...(food.confidence ? { confidence: food.confidence } : {}), source: source ?? food.source ?? "manual", meal, date: day,
+    item: food.item, ...foodValues(food), ...(food.confidence ? { confidence: food.confidence } : {}), source: source ?? food.source ?? "manual", meal, ...when(), date: day,
   }));
-  const used = () => setPicked((p) => p && { ...p, at: clock() });
   const log = (key: string, foods: RecordData[], what: string, source?: string, saving?: Saving) => {
-    used();
     const kcal = f.kcal(sumFoods(foods.map((d) => ({ data: d }))).sums.kcal, foods.some(isEstimate));
-    actions.add("log", "food_entries", items(foods, source), copy(`${what} logged for ${lower}, ${kcal}.`, `已将${what}记入${name}，${kcal}。`, `${what}を${name}に記録しました（${kcal}）。`), { key, what, on: day, ...saving });
+    actions.add("log", "food_entries", items(foods, source), copy(`${what} logged, ${kcal}.`, `已记录${what}，${kcal}。`, `${what}を記録しました（${kcal}）。`), { key, what, on: day, ...saving });
   };
   const logChoice = (choice: FoodChoice, share = 1, key = choice.id) =>
     choice.kind === "meal" ? log(key, choice.items.map((i) => scaleFood(i, share)), choice.name, "saved") : log(key, [scaleFood(choice.data, share)], choice.name);
@@ -104,9 +98,8 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
   const addNew = (food: RecordData, keep: boolean, saving: Saving) => {
     const what = String(food.item);
     if (!keep) return log("new-food", [food], what, undefined, saving);
-    used();
-    if (data.savedFoods.some((r) => foodKey(r.data.name) === foodKey(what))) actions.add("log", "food_entries", items([food]), copy(`${what} logged for ${lower}. You already have a usual food with this name, which keeps its values.`, `已将${what}记入${name}。已有同名的常吃食物，其数值保持不变。`, `${what}を${name}に記録しました。同じ名前のいつもの食品があるため、そちらの値はそのままです。`), { what, on: day, ...saving });
-    else actions.add("log", "food_entries", items([food]), copy(`${what} logged for ${lower} and kept as a usual food.`, `已将${what}记入${name}，并保存为常吃食物。`, `${what}を${name}に記録し、いつもの食品に保存しました。`), { what, on: day, also: { collection: "saved_foods", items: [asUsualFood(food)] }, ...saving });
+    if (data.savedFoods.some((r) => foodKey(r.data.name) === foodKey(what))) actions.add("log", "food_entries", items([food]), copy(`${what} logged. You already have a usual food with this name, which keeps its values.`, `已记录${what}。已有同名的常吃食物，其数值保持不变。`, `${what}を記録しました。同じ名前のいつもの食品があるため、そちらの値はそのままです。`), { what, on: day, ...saving });
+    else actions.add("log", "food_entries", items([food]), copy(`${what} logged and kept as a usual food.`, `已记录${what}，并保存为常吃食物。`, `${what}を記録し、いつもの食品に保存しました。`), { what, on: day, also: { collection: "saved_foods", items: [asUsualFood(food)] }, ...saving });
   };
   /** What logging a choice would add: its amount, and how that was worked out when a number was typed. */
   const portion = (choice: FoodChoice, share: number | null) => {
@@ -118,23 +111,22 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
     return amount?.kind === "count" && amount.count > 1 ? `${f.number(amount.count, 2)} × ${f.grams(grams / amount.count)} · ${f.grams(grams)}` : f.grams(grams);
   };
   const kcalOf = (choice: FoodChoice, share: number) => (choice.kind === "meal" ? choice.kcal : num(choice.data.kcal) ?? 0) * share;
-  const addTo = copy(`Add to ${lower}`, `记入${name}`, `${name}に追加`);
+  const submit = copy("Log it", "记录", "記録する");
   const unsure = results.length > 0 && at < 0;
-  const when = (date: string) => (date === addDays(data.today, -1) && data.date === data.today ? copy("yesterday", "昨天", "昨日") : f.day(date));
+  const dayOf = (date: string) => (date === addDays(data.today, -1) && data.date === data.today ? copy("yesterday", "昨天", "昨日") : f.day(date));
   return (
     <section className={styles.card} aria-label={copy("Log food", "记录饮食", "食事を記録")} data-tour="nutrition-log">
-      <Choices label={copy("Meal", "餐次", "食事")} value={meal} onChange={pick} options={mealOptions(screen).map((o) => ({ value: o.meal, label: o.label }))} />
       {creating !== null ? (
-        <NewFood screen={screen} name={creating.name} grams={creating.grams} keep submit={addTo} onAdd={addNew} onCancel={() => { setCreating(null); toSearch(); }} />
+        <NewFood screen={screen} name={creating.name} grams={creating.grams} keep submit={submit} onAdd={addNew} onCancel={() => { setCreating(null); toSearch(); }} />
       ) : asking ? (
-        <AskAmount screen={screen} choice={asking} amount={amount} typed={query.trim()} submit={addTo} onPick={(share) => logTyped(asking, share)}
+        <AskAmount screen={screen} choice={asking} amount={amount} typed={query.trim()} submit={submit} onPick={(share) => logTyped(asking, share)}
           onValues={screen.canAddFood && asking.kind !== "meal" ? (grams) => create({ name: asking.name, grams }) : undefined} onCancel={() => { setAsking(null); toSearch(); }} />
       ) : <>
         <div className={styles.searchRow}>
           <div className={styles.search}>
             <Search size={16} aria-hidden="true" />
             <input ref={input} type="text" role="combobox" aria-expanded={count > 0} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={at >= 0 ? `${listId}-${at}` : undefined} autoComplete="off" enterKeyHint="done"
-              aria-label={copy(`Add a food to ${lower}`, `向${name}添加食物`, `${name}に食品を追加`)} placeholder={copy("What did you eat? Try “150 g rice”", "吃了什么？例如“150克米饭”", "例：ご飯 150g")}
+              aria-label={copy("What did you eat?", "吃了什么？", "何を食べましたか？")} placeholder={copy("What did you eat? Try “150 g rice”", "吃了什么？例如“150克米饭”", "例：ご飯 150g")}
               value={query} onChange={(e) => search(e.target.value)} onKeyDown={onKeyDown} />
           </div>
           {screen.canAddFood ? <button type="button" className="om-button om-button-secondary" onClick={() => create(fresh)}><Plus size={14} aria-hidden="true" />{copy("New food", "新食物", "新しい食品")}</button> : null}
@@ -155,9 +147,10 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
           ? copy("Nothing is logged yet. Choose a food with ↓ and Enter, or click it.", "尚未记录。请用 ↓ 和 Enter 选择食物，或直接点击。", "まだ記録していません。↓ と Enter で食品を選ぶか、クリックしてください。")
           : copy("Which one? Choose with ↓ and Enter, or click.", "是哪一种？用 ↓ 和 Enter 选择，或直接点击。", "どれですか？ ↓ と Enter で選ぶか、クリックしてください。")}</p>
         {!query.trim() ? <div className={styles.suggestions}>
-          <p className={styles.label}>{own ? copy("Your foods", "你的食物", "あなたの食品") : copy(`Quick picks for ${lower}. ≈ marks typical values.`, `${name}快捷选择，≈ 表示常见数值`, `${name}の候補（≈ は一般的な値）`)}</p>
+          {choices.length ? <p className={styles.label}>{copy("You often have", "你常吃的", "よく食べるもの")}</p>
+            : <p className={styles.hint}>{copy("What you log shows up here, one click away next time.", "记录过的食物会出现在这里，下次一键即可。", "記録した食品がここに並び、次からワンクリックで記録できます。")}</p>}
           <div className={styles.chips} data-short="">
-            {choices.map((choice) => choice.kind === "meal" ? null : (
+            {choices.map((choice) => (
               <button key={choice.id} type="button" className={styles.chip} data-done={logged.has(foodKey(choice.name)) || undefined} aria-disabled={actions.busy(choice.id) || undefined} onClick={() => logChoice(choice)} title={choice.portion || undefined}>
                 {logged.has(foodKey(choice.name)) ? <Check size={14} aria-label={copy("Logged", "已记录", "記録済み")} /> : <Plus size={14} aria-hidden="true" />}
                 <span>{choice.name}</span><span className={styles.amount}>{f.kcal(num(choice.data.kcal) ?? 0, isEstimate(choice.data))}</span>
@@ -165,9 +158,9 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
             ))}
           </div>
           {past || savedMeals.length ? <div className={styles.whole}>
-            {past ? <button type="button" className={styles.wholeMeal} aria-disabled={actions.busy(`past:${meal}`) || undefined} onClick={() => log(`past:${meal}`, past.items.map((r) => r.data), copy(`The meal from ${when(past.date)}`, `${when(past.date)}的餐食`, `${when(past.date)}の食事`))}>
+            {past ? <button type="button" className={styles.wholeMeal} aria-disabled={actions.busy(`past:${meal}`) || undefined} onClick={() => log(`past:${meal}`, past.items.map((r) => r.data), copy(`The meal from ${dayOf(past.date)}`, `${dayOf(past.date)}的餐食`, `${dayOf(past.date)}の食事`))}>
               <History size={15} aria-hidden="true" />
-              <span><strong>{copy(`Same as ${when(past.date)}`, `和${when(past.date)}一样`, `${when(past.date)}と同じ`)}</strong><span className={styles.sub}>{past.items.map((r) => String(r.data.item)).join(copy(", ", "、", "、"))}</span></span>
+              <span><strong>{copy(`Same as ${dayOf(past.date)}`, `和${dayOf(past.date)}一样`, `${dayOf(past.date)}と同じ`)}</strong><span className={styles.sub}>{past.items.map((r) => String(r.data.item)).join(copy(", ", "、", "、"))}</span></span>
               <span className={styles.amount}>{f.kcal(sumFoods(past.items).sums.kcal, past.items.some((r) => isEstimate(r.data)))}</span>
             </button> : null}
             {savedMeals.map((m) => (

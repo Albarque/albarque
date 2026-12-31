@@ -45,7 +45,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("writing an entry", () => {
   // jsdom has no popovers, so an open one still counts as hidden.
-  const choose = (style: string) => { fireEvent.click(screen.getByRole("button", { name: "Page style" })); fireEvent.click(screen.getByRole("button", { name: style, hidden: true })); };
+  const choose = (style: string) => { fireEvent.click(screen.getByRole("button", { name: /^Template:/ })); fireEvent.click(screen.getByRole("button", { name: style, hidden: true })); };
   it("previews page styles without saving and keeps what was written when switching", async () => {
     const first = render(<EntryEditor ctx={ctx()} config={config()} draft={newDraft()} />);
     choose("Travel day");
@@ -99,12 +99,12 @@ describe("writing an entry", () => {
   });
   it("reaches the tools with one Tab stop and the arrow keys", () => {
     render(<EntryEditor ctx={ctx()} config={config()} draft={newDraft()} />);
-    const bar = screen.getByRole("toolbar");
+    const bar = screen.getByRole("toolbar", { name: "Add to the page" });
     const stops = () => [...bar.querySelectorAll<HTMLElement>("button, input")].filter((e) => e.tabIndex === 0 && !e.hidden);
-    expect(stops()).toEqual([screen.getByRole("button", { name: "Photos" })]);
+    expect(stops()).toEqual([screen.getByRole("button", { name: /^Template:/ })]);
     act(() => stops()[0].focus());
     fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
-    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Photos" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Photos" }));
     expect(stops()).toEqual([document.activeElement]);
   });
   it("offers what needs the assistant only where there is one", () => {

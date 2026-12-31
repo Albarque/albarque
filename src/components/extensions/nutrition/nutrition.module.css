@@ -37,6 +37,10 @@
 .icon:hover:not(:disabled) { background: var(--panel-soft); color: var(--ink); }
 .icon:disabled { opacity: 0.4; cursor: default; }
 
+/* What someone is after */
+.goal { display: grid; gap: var(--space-2); }
+.goalLabel { color: var(--ink); font-size: var(--text-sm); font-weight: 700; }
+
 /* Choices, chips and small buttons */
 .choices { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .choices button, .small button:not(.link), .portions button, .chip {

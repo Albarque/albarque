@@ -51,7 +51,7 @@ export function NutritionView({ data: latest, saves, failed, blocks, manifest, l
   const day = data.view !== "today" ? null : asked?.from === data.date ? asked.day : data.date;
   const actions = useNutrition({ id: manifest.id, copy, saves, scope: data.view === "today" ? (failed && day ? day : data.date) : data.view });
   const hasForm = (collection: string) => manifest.views.some((v) => v.blocks.some((b) => b.type === "form" && b.collection === collection));
-  const screen: Screen = { manifest, locale, copy, actions, today: data.today, openDay, selectView, canAddFood: hasForm("food_entries") };
+  const screen: Screen = { manifest, locale, copy, actions, today: data.today, openDay, selectView, reload, canAddFood: hasForm("food_entries") };
   // A page left open overnight moves on to the new day.
   useEffect(() => {
     const now = new Date();

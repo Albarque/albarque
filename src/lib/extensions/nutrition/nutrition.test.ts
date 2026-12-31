@@ -57,12 +57,10 @@ describe("finding a food", () => {
   };
   const none = { recent: [], savedFoods: [], savedMeals: [] };
   const names = (list: { name: string }[]) => list.map((c) => c.name);
-  it("puts what is eaten at the meal first, shows a duplicate once, and fills up with common foods", () => {
-    const { own, choices } = suggestFoods(sources, "breakfast", "en");
-    expect(own).toBe(false);
-    expect(names(choices).slice(0, 3)).toEqual(["Porridge", "Banana", "Banana"]);
-    expect(choices.length).toBeGreaterThan(3);
-    expect(choices.filter((c) => c.kind === "typical").every((c) => c.name !== "Banana")).toBe(true);
+  it("suggests only the user's own foods, those of this time of day first, each once", () => {
+    expect(names(suggestFoods(sources, "breakfast", "en"))).toEqual(["Porridge", "Banana", "Banana", "Rice bowl"]);
+    expect(names(suggestFoods(sources, "dinner", "en"))[0]).toBe("Rice bowl");
+    expect(suggestFoods(none, "lunch", "en")).toEqual([]);
   });
   it("lists the user's own foods and meals before common ones", () => {
     const { choices, sure } = searchFoods(sources, "rice", "en");

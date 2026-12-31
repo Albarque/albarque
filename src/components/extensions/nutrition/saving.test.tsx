@@ -44,7 +44,6 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 /** The input with this label. A section can carry the same name, as Weight does. */
 const input = (label: string) => screen.getAllByLabelText(label).find((e) => e.tagName === "INPUT") as HTMLInputElement;
 const type = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
-const pressed = () => within(screen.getByRole("group", { name: "Meal" })).getAllByRole("button").find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
 /** Type into the search box and press Enter. */
 async function enter(text: string) {
   const box = await screen.findByRole("combobox");
@@ -146,7 +145,7 @@ describe("when the text doesn't say which food, or how much", () => {
     await open();
     await enter("3 mangoes");
     const ask = screen.getByRole("group", { name: "How much Mango?" });
-    expect(within(ask).getAllByRole("button").map((b) => b.textContent)).toEqual(["Add to lunch", "1 cup, sliced · 165 g · ≈ 99 kcal", "Cancel"]);
+    expect(within(ask).getAllByRole("button").map((b) => b.textContent)).toEqual(["Log it", "1 cup, sliced · 165 g · ≈ 99 kcal", "Cancel"]);
     const grams = within(ask).getByRole("textbox");
     expect(grams).toHaveFocus();
     for (const wrong of ["", "0", "6000", "x"]) { fireEvent.change(grams, { target: { value: wrong } }); fireEvent.submit(grams); expect(grams).toHaveAccessibleDescription("Use a number from 1 to 5,000."); }
@@ -220,7 +219,7 @@ describe("saving once", () => {
     expect(eaten().filter((e) => e.date === today)).toHaveLength(1);
   });
   it.each([
-    ["a new food", async () => { fireEvent.click(await screen.findByRole("button", { name: "New food" })); type("What was it?", "Crisps"); type("Calories", "210"); fireEvent.click(button("Add to lunch")); }, "What was it?", "food_entries"],
+    ["a new food", async () => { fireEvent.click(await screen.findByRole("button", { name: "New food" })); type("What was it?", "Crisps"); type("Calories", "210"); fireEvent.click(button("Log it")); }, "What was it?", "food_entries"],
     ["exercise", async () => { fireEvent.click(await screen.findByRole("button", { name: "Add exercise" })); type("Activity", "Run"); type("Minutes", "30"); fireEvent.click(button("Add")); }, "Activity", "exercise"],
     ["a weigh-in", async () => { fireEvent.click(await screen.findByRole("button", { name: "Log weight" })); type("Weight", "66"); fireEvent.click(button("Save")); }, "Weight", "body_stats"],
   ] as const)("closes the form of %s once Try again has worked", async (_what, fill, field, collection) => {
@@ -249,7 +248,7 @@ describe("saving once", () => {
     fireEvent.click(screen.getByLabelText("Keep as a usual food"));
     const works = post.getMockImplementation()!;
     post.mockImplementationOnce(works).mockRejectedValueOnce(Object.assign(new Error(), { status: 503 }));
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText("Only part of Stew was saved.");
     fireEvent.click(button("Try again"));
     await screen.findByText(/kept as a usual food/);
@@ -278,8 +277,8 @@ describe("saving once", () => {
     await enter("Stew");
     type("Calories", "600");
     fireEvent.click(screen.getByLabelText("Keep as a usual food"));
-    fireEvent.click(button("Add to lunch"));
-    await screen.findByText(/Stew logged for lunch and kept as a usual food/);
+    fireEvent.click(button("Log it"));
+    await screen.findByText(/Stew logged and kept as a usual food/);
     expect([eaten().length, rows("saved_foods").length]).toEqual([1, 1]);
     fireEvent.click(button("Undo"));
     await screen.findByText("Undone.");
@@ -291,10 +290,10 @@ describe("filling in an earlier day", () => {
   it("keeps the meal while several foods are added", async () => {
     put("saved_foods", { name: "Toast", kcal: 200 }, { name: "Coffee", kcal: 5 });
     await open("today", { at: "2026-12-29" });
-    expect(pressed()).toBe("Breakfast");
     for (const name of [/^Toast/, /^Coffee/]) { fireEvent.click(button(name)); await screen.findByText(name.source.includes("Toast") ? /Toast logged/ : /Coffee logged/); }
     expect(eaten().map((e) => e.meal)).toEqual(["breakfast", "breakfast"]);
-    expect(pressed()).toBe("Breakfast");
+    // Nobody said when, so it isn't made up.
+    expect(eaten().every((e) => !e.meal_time)).toBe(true);
   });
   it("opens the typed day only when it is finished", async () => {
     await open();
@@ -457,7 +456,7 @@ describe("a save that fails", () => {
     await screen.findByRole("heading", { name: /Usual foods/ });
     expect(screen.getByText("Wed, Dec 30: Boiled egg didn't save.")).toBeVisible();
     fireEvent.click(button("Try again"));
-    await screen.findByText(/^Wed, Dec 30: Boiled egg logged for lunch/);
+    await screen.findByText(/^Wed, Dec 30: Boiled egg logged/);
     expect(eaten()).toEqual([expect.objectContaining({ item: "Boiled egg", grams: 100, date: today })]);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
@@ -510,7 +509,7 @@ describe("one form, one record", () => {
     await newFood("Stew", "600");
     fireEvent.click(screen.getByLabelText("Keep as a usual food"));
     post.mockImplementationOnce(post.getMockImplementation()!).mockRejectedValueOnce(down());
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText("Only part of Stew was saved.");
   };
   it.each([
@@ -521,7 +520,7 @@ describe("one form, one record", () => {
     await open();
     await half();
     await change();
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await waitFor(() => expect(screen.queryByLabelText("What was it?")).toBeNull());
     expect(eaten().map((e) => [e.item, e.kcal])).toEqual([["Stew", kcal]]);
     expect(rows("saved_foods").map((r) => r.data.kcal)).toEqual(usual ? [kcal] : []);
@@ -530,11 +529,11 @@ describe("one form, one record", () => {
     await open();
     offline();
     await newFood("Stew", "600");
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText("Stew didn't save.");
     type("Calories", "650");
-    fireEvent.click(button("Add to lunch"));
-    await screen.findByText(/Stew logged for lunch, 650 kcal/);
+    fireEvent.click(button("Log it"));
+    await screen.findByText(/Stew logged, 650 kcal/);
     expect(eaten()).toEqual([expect.objectContaining({ item: "Stew", kcal: 650 })]);
     fireEvent.click(button("Undo"));
     await screen.findByText("Undone.");
@@ -544,10 +543,10 @@ describe("one form, one record", () => {
     await open();
     lost();
     await newFood("Stew", "600");
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText("Stew didn't save.");
     type("Calories", "650");
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText(/^Stew had been saved by the first try after all/);
     expect(eaten()).toEqual([expect.objectContaining({ item: "Stew", kcal: 600 })]);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -568,7 +567,7 @@ describe("one form, one record", () => {
     await open();
     offline();
     await newFood("Stew", "600");
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText("Stew didn't save.");
     fireEvent.click(button("Cancel"));
     expect(screen.queryByText("Stew didn't save.")).toBeNull();
@@ -599,13 +598,13 @@ describe("one form, one record", () => {
     slow = 30;
     await open();
     await newFood("Stew", "600");
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     fireEvent.click(button("Cancel"));
     await newFood("Moussaka", "450");
     await screen.findByText(/Stew logged/);
     await settle();
     expect(input("What was it?")).toHaveValue("Moussaka");
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText(/Moussaka logged/);
     expect(eaten()).toHaveLength(2);
   });
@@ -666,7 +665,7 @@ describe("one form, one record", () => {
     await open();
     await newFood("Stew", "600");
     fireEvent.click(screen.getByLabelText("Keep as a usual food"));
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText(/You already have a usual food with this name, which keeps its values/);
     expect(rows("saved_foods").map((r) => r.data.kcal)).toEqual([500]);
   });
@@ -806,7 +805,7 @@ describe("while another day is opening", () => {
     fireEvent(window, new Event("focus"));
     await screen.findByRole("button", { name: "Back to today" });
     expect(input("What was it?")).toHaveValue("Stew");
-    fireEvent.click(button(/^Add to/));
+    fireEvent.click(button("Log it"));
     await screen.findByText(/Stew logged/);
     expect(eaten()).toEqual([expect.objectContaining({ date: "2026-12-30", meal: "lunch" })]);
     fireEvent.click(button("Back to today"));
@@ -817,33 +816,34 @@ describe("while another day is opening", () => {
   });
 });
 
-describe("the chosen meal on today", () => {
+describe("the time of day", () => {
   const time = (hour: number, minute: number) => { vi.setSystemTime(new Date(2026, 11, 30, hour, minute)); fireEvent(window, new Event("focus")); return settle(); };
-  it("holds while it is being used, and moves on later", async () => {
-    vi.setSystemTime(new Date(2026, 11, 30, 14, 58));
+  it("files food by the clock, without asking for a meal", async () => {
     put("saved_foods", { name: "Toast", kcal: 200 });
     await open();
     await screen.findByRole("combobox");
-    expect(pressed()).toBe("Lunch");
-    fireEvent.click(button("Breakfast"));
-    await time(15, 1);
-    expect(pressed()).toBe("Breakfast");
+    expect(screen.queryByRole("group", { name: "Meal" })).toBeNull();
+    await time(18, 5);
     fireEvent.click(button(/^Toast/));
-    await screen.findByText(/Toast logged for breakfast/);
-    await time(15, 58);
-    expect(pressed()).toBe("Breakfast");
-    await time(17, 5);
-    expect(pressed()).toBe("Dinner");
+    await screen.findByText(/Toast logged/);
+    expect(eaten()).toEqual([expect.objectContaining({ item: "Toast", meal: "dinner", meal_time: "18:05", date: today })]);
   });
-  it("doesn't change under a form", async () => {
-    vi.setSystemTime(new Date(2026, 11, 30, 14, 58));
+  it("shows the day as it was eaten, and keeps older entries under their meal", async () => {
+    put("food_entries", { date: today, meal: "dinner", meal_time: "19:10", item: "Curry", kcal: 700 }, { date: today, meal: "dinner", meal_time: "19:40", item: "Lassi", kcal: 150 },
+      { date: today, meal: "lunch", item: "Rice", kcal: 195 }, { date: today, meal: "breakfast", meal_time: "07:30", item: "Toast", kcal: 200 });
     await open();
-    await newFood("Porridge", "3");
-    await time(15, 1);
-    type("Calories", "300");
-    expect(button("Add to lunch")).toBeVisible();
-    fireEvent.click(button("Cancel"));
-    await waitFor(() => expect(pressed()).toBe("Snack"));
+    const meals = within(await screen.findByRole("region", { name: "Meals today" }));
+    expect(meals.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["07:30", "Lunch", "19:10"]);
+    expect(within(meals.getByRole("region", { name: "19:10" })).getAllByRole("listitem")).toHaveLength(2);
+  });
+  it("corrects the part of the day along with the time", async () => {
+    put("food_entries", { date: today, meal: "lunch", meal_time: "12:30", item: "Rice", kcal: 195 });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: /^Rice/ }));
+    type("Time optional", "19:15");
+    fireEvent.click(button("Save"));
+    await screen.findByText("Rice updated.");
+    expect(patch).toHaveBeenCalledWith(nutritionExtension.id, "food_entries", expect.any(String), expect.objectContaining({ meal_time: "19:15", meal: "dinner" }));
   });
 });
 
@@ -871,11 +871,11 @@ describe("dates and amounts in the forms", () => {
 });
 
 describe("where the keyboard goes", () => {
-  it("follows a food that moved to another meal", async () => {
+  it("follows a food that moved to another time", async () => {
     put("food_entries", { date: today, meal: "lunch", item: "Rice", kcal: 195 });
     await open();
     fireEvent.click(await screen.findByRole("button", { name: /^Rice/ }));
-    fireEvent.change(screen.getAllByLabelText("Meal").find((e) => e.tagName === "SELECT")!, { target: { value: "dinner" } });
+    type("Time optional", "19:00");
     fireEvent.click(button("Save"));
     await screen.findByText("Rice updated.");
     await settle();
@@ -909,7 +909,7 @@ describe("a second try after something else changed", () => {
     await newFood("Stew", "600");
     fireEvent.click(screen.getByLabelText("Keep as a usual food"));
     post.mockImplementationOnce(post.getMockImplementation()!).mockRejectedValueOnce(down());
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     fireEvent.click(button("Cancel"));
     await screen.findByText("Only part of Stew was saved.");
     again();
@@ -1006,13 +1006,13 @@ describe("a second try after something else changed", () => {
     slow = 30;
     await open();
     await newFood("Stew", "600");
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     type("Calories", "650");
-    await screen.findByText(/^Stew logged for lunch, 600 kcal/);
+    await screen.findByText(/^Stew logged, 600 kcal/);
     // Longer than the second half of a double click.
     await settle(600);
-    fireEvent.click(button("Add to lunch"));
-    await screen.findByText(/^Stew logged for lunch, 650 kcal/);
+    fireEvent.click(button("Log it"));
+    await screen.findByText(/^Stew logged, 650 kcal/);
     expect(eaten().map((e) => e.kcal)).toEqual([650]);
   });
   it("logs a food again when it was removed before its form was finished", async () => {
@@ -1020,11 +1020,11 @@ describe("a second try after something else changed", () => {
     await newFood("Stew", "600");
     fireEvent.click(screen.getByLabelText("Keep as a usual food"));
     post.mockImplementationOnce(post.getMockImplementation()!).mockRejectedValueOnce(down());
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText("Only part of Stew was saved.");
     fireEvent.click(await screen.findByRole("button", { name: "Remove Stew" }));
     await screen.findByText("Stew removed.");
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText(/kept as a usual food/);
     expect([eaten().length, rows("saved_foods").length]).toEqual([1, 1]);
   });
@@ -1033,10 +1033,10 @@ describe("a second try after something else changed", () => {
     lost();
     await newFood("Stew", "600");
     fireEvent.click(screen.getByLabelText("Keep as a usual food"));
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText("Stew didn't save.");
     type("What was it?", "Moussaka");
-    fireEvent.click(button("Add to lunch"));
+    fireEvent.click(button("Log it"));
     await screen.findByText("Stew had been saved by the first try after all, with the values from then. The rest was saved now.");
   });
   it("answers an Undo pressed for another day", async () => {
@@ -1243,13 +1243,15 @@ describe("going to another day", () => {
     expect(input("What was it?")).toHaveValue("Stew");
     expect(screen.queryByText("Loading…")).toBeNull();
   });
-  it("moves on to the next meal while nobody touches the page", async () => {
+  it("moves on to the next part of the day while nobody touches the page", async () => {
     vi.useRealTimers();
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 11, 30, 14, 58) });
+    put("saved_foods", { name: "Toast", kcal: 200 });
     await open();
-    await screen.findByRole("combobox");
-    expect(pressed()).toBe("Lunch");
+    await screen.findByRole("button", { name: /^Toast/ });
     await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60_000); });
-    expect(pressed()).toBe("Snack");
+    fireEvent.click(button(/^Toast/));
+    await screen.findByText(/Toast logged/);
+    expect(eaten()).toEqual([expect.objectContaining({ item: "Toast", meal: "snack" })]);
   });
 });

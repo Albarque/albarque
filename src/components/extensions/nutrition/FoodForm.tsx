@@ -2,7 +2,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import type { RecordData } from "@/lib/extensions/records";
 import { foodKey, isEstimate, kcalFromMacros, KJ_PER_KCAL, NUTRIENTS, num, saltFromSodium, scaleFood, tidyAmount, type Nutrient, type Row } from "@/lib/extensions/nutrition/model";
-import { draftOf, fieldOf, foodValues, formats, labelOf, mealOptions, readDraft, readNumber, type Draft, type Screen } from "./fields";
+import { draftOf, fieldOf, foodValues, formats, labelOf, readDraft, readNumber, type Draft, type Screen } from "./fields";
 import { useChanges, useForm } from "./use-nutrition";
 import styles from "./nutrition.module.css";
 const EXTRA = ["protein_g", "fat_g", "carbs_g", "fibre_g", "salt_g"] as const;
@@ -46,8 +46,8 @@ const readAmounts = (draft: Draft): RecordData => Object.fromEntries(AMOUNTS.map
  */
 export function FoodEditor({ screen, collection, row, title, extra, onSave, onCancel, onRemove }: {
   screen: Screen; collection: string; row: Row; title: "item" | "name";
-  /** More fields to edit, such as the meal and the day. */
-  extra?: readonly ("meal" | "date" | "meal_time" | "serving")[];
+  /** More fields to edit, such as the day and the time. */
+  extra?: readonly ("date" | "meal_time" | "serving")[];
   onSave: (data: RecordData, before: RecordData, saving: Saving) => void; onCancel: () => void; onRemove?: () => void;
 }) {
   const { copy, actions } = screen;
@@ -112,7 +112,6 @@ export function FoodEditor({ screen, collection, row, title, extra, onSave, onCa
         {extra?.includes("serving") ? <Field label={labelOf(screen, collection, "serving")} placeholder={copy("1 bowl", "1 碗", "1杯")} value={draft.serving} problem={problems.serving} onChange={(v) => set("serving", v)} /> : null}
         <Field number label={labelOf(screen, collection, "grams")} unit="g" value={draft.grams} problem={problems.grams} onChange={setGrams} />
         <Nutrients screen={screen} collection={collection} draft={draft} problems={problems} set={setNutrient} names={NUTRIENTS} />
-        {extra?.includes("meal") ? <Select label={labelOf(screen, "food_entries", "meal")} value={draft.meal} onChange={(v) => set("meal", v)} options={mealOptions(screen).map((o) => ({ value: o.meal, label: o.label }))} /> : null}
         {extra?.includes("date") ? <Field type="date" max={screen.today} label={labelOf(screen, collection, "date")} value={draft.date} problem={problems.date} onChange={(v) => set("date", v)} /> : null}
         {extra?.includes("meal_time") ? <Field type="time" label={copy("Time", "时间", "時刻")} optional={copy("optional", "可不填", "任意")} value={draft.meal_time} problem={problems.meal_time} onChange={(v) => set("meal_time", v)} /> : null}
       </div>

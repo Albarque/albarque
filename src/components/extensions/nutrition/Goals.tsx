@@ -4,7 +4,8 @@ import { Trash2 } from "lucide-react";
 import { addDays, type RecordData } from "@/lib/extensions/records";
 import { num, type NutritionData, type Row } from "@/lib/extensions/nutrition/model";
 import { text } from "../copy";
-import { Field, Select } from "./FoodForm";
+import { hasAssistant } from "@/lib/extensions/edition";
+import { Choices, Field, Select } from "./FoodForm";
 import { WeighIn } from "./DayExtras";
 import { draftOf, fieldOf, fieldsOf, formats, labelOf, readDraft, readNumber, type Draft, type Screen } from "./fields";
 import { StatusLine } from "./StatusLine";
@@ -196,11 +197,45 @@ function Targets({ screen, data, profile }: Props & { profile: RecordData }) {
     </section>
   );
 }
+/** What people set out to do. The pace is a detail of losing weight, so it is asked second. */
+const PACES = ["lose_slow", "lose", "lose_fast"];
+/** Older names for two of the goals, which records can still hold. */
+const SAME: Record<string, string> = { cut: "lose_slow", bulk: "gain_slow" };
+function GoalChoice({ screen, value, problem, onChange }: { screen: Screen; value: string; problem?: string; onChange: (value: string) => void }) {
+  const { copy, locale } = screen;
+  const id = useId();
+  const field = fieldOf(screen.manifest, "profile", "goal");
+  const goal = SAME[value] ?? value;
+  const losing = PACES.includes(goal);
+  const name = (option: string) => text(field?.optionLabels?.[option], locale) || option;
+  const about: Record<string, string> = {
+    lose: copy("Eat less than you use, with enough protein to keep muscle.", "摄入少于消耗，同时保证蛋白质以保留肌肉。", "消費より少なく食べ、筋肉を保てるだけのたんぱく質をとります。"),
+    maintain: copy("Hold your weight steady.", "保持体重稳定。", "体重を保ちます。"),
+    gain_slow: copy("Build muscle with a small surplus and little added fat.", "小幅热量盈余，增肌并尽量少长脂肪。", "少しだけ多く食べ、脂肪を抑えて筋肉をつけます。"),
+    gain: copy("Gain size faster, with some added fat.", "更快增重，也会增加一些脂肪。", "より早く体を大きくします。脂肪も少し増えます。"),
+  };
+  return (
+    <div className={styles.goal} role="group" aria-labelledby={id} aria-describedby={problem ? `${id}-problem` : undefined}>
+      <span id={id} className={styles.goalLabel}>{copy("What are you after?", "你的目标是什么？", "目標は？")}</span>
+      <Choices label={text(field?.label, locale)} value={losing ? "lose" : goal || null} onChange={(next) => { if (next !== "lose" || !losing) onChange(next); }}
+        options={["lose", "maintain", "gain_slow", "gain"].map((o) => ({ value: o, label: name(o) }))} />
+      {losing ? <>
+        <Choices label={copy("Pace", "速度", "ペース")} value={goal} onChange={onChange} options={[
+          { value: "lose_slow", label: copy("Gently", "慢一点", "ゆっくり") }, { value: "lose", label: copy("Steadily", "稳步", "ふつう") }, { value: "lose_fast", label: copy("Faster", "快一点", "速め") }]} />
+      </> : null}
+      {goal ? <span className={styles.hint}>{about[losing ? "lose" : goal]}</span> : null}
+      {problem ? <span id={`${id}-problem`} className={styles.problem}>{problem}</span> : null}
+    </div>
+  );
+}
+/** Details only the assistant makes use of. Without one they would be questions for nothing. */
+const FOR_ASSISTANT = ["region", "diet_notes"];
 /** The profile's own fields, so anything another edition adds to them still shows. */
 function ProfileForm({ screen, data, close }: Props & { close?: () => void }) {
   const { copy, locale, actions } = screen;
   const f = formats(locale);
-  const fields = fieldsOf(screen.manifest, "profile");
+  const assistant = hasAssistant(screen.manifest);
+  const fields = fieldsOf(screen.manifest, "profile").filter((field) => assistant || !FOR_ASSISTANT.includes(field.name) || data.profile?.[field.name]);
   const current = num(data.weights[0]?.data.weight_kg);
   const [draft, setDraft] = useState<Draft>(() => {
     const start = draftOf(data.profile ?? undefined, fields.map((field) => field.name));
@@ -222,8 +257,9 @@ function ProfileForm({ screen, data, close }: Props & { close?: () => void }) {
   };
   return (
     <form className={styles.profileForm} data-form={form.id} onSubmit={submit} noValidate>
+      <GoalChoice screen={screen} value={draft.goal} problem={problems.goal} onChange={(goal) => setDraft((d) => ({ ...d, goal }))} />
       <div className={styles.fields}>
-        {fields.map((field) => {
+        {fields.filter((field) => field.name !== "goal").map((field) => {
           const label = text(field.label, locale) || field.name;
           const set = (value: string) => setDraft((d) => ({ ...d, [field.name]: value }));
           const optional = field.required ? undefined : copy("optional", "可不填", "任意");
@@ -258,7 +294,7 @@ function Profile({ screen, data }: Props) {
         <h2 id={id} className={styles.title}>{ready ? copy("About you", "关于你", "あなたについて") : copy("Work out your daily range", "计算你的每日范围", "1日の目安を計算する")}</h2>
         {ready && !editing ? <button ref={opener} type="button" className="om-button om-button-secondary" onClick={() => setEditing(true)}>{copy("Edit", "编辑", "編集")}</button> : null}
       </div>
-      {!ready ? <p className={styles.sentence}>{copy("Six details give you a calorie range and a few minimums to compare your days with. You can log meals without any of this.", "填写六项信息，即可得到热量范围和几项最低量作为参考。不填也可以记录饮食。", "6つの項目から、カロリーの範囲といくつかの目安がわかります。入力しなくても食事は記録できます。")}</p> : null}
+      {!ready ? <p className={styles.sentence}>{copy("Your goal and five details give you a calorie range and a few minimums to compare your days with. You can log food without any of this.", "填写目标和五项信息，即可得到热量范围和几项最低量作为参考。不填也可以记录饮食。", "目標と5つの項目から、カロリーの範囲といくつかの目安がわかります。入力しなくても食事は記録できます。")}</p> : null}
       {editing || !ready ? <ProfileForm screen={screen} data={data} close={ready ? () => { setEditing(false); back(); } : undefined} />
         : <dl className={styles.facts}>{parts.map((p) => <div key={p.name}><dt>{p.label}</dt><dd><strong>{p.value}</strong></dd></div>)}</dl>}
       <StatusLine screen={screen} place="profile" />

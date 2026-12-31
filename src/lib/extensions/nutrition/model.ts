@@ -81,7 +81,7 @@ export function sumFoods(rows: { data: RecordData }[]) {
   return { sums, unknown };
 }
 /** The meal a time of day points to. Late nights are a snack rather than an early breakfast. */
-function mealAt(hour: number): Meal {
+export function mealAt(hour: number): Meal {
   if (hour >= 4 && hour < 11) return "breakfast";
   if (hour >= 11 && hour < 15) return "lunch";
   if (hour >= 17 && hour < 22) return "dinner";
@@ -91,6 +91,34 @@ function mealAt(hour: number): Meal {
 export function likelyMeal(date: string, today: string, hour: number, entries: Row[]): Meal {
   if (date === today) return mealAt(hour);
   return MEALS.find((meal) => !entries.some((r) => r.data.meal === meal)) ?? "snack";
+}
+/** Foods logged this many minutes apart were eaten together. */
+const TOGETHER_MINUTES = 45;
+const USUAL_MINUTES: Record<Meal, number> = { breakfast: 8 * 60, lunch: 12 * 60 + 30, dinner: 19 * 60, snack: 24 * 60 };
+const minutesOf = (time: unknown) => {
+  const [, hours, minutes] = /^(\d{1,2}):(\d{2})$/.exec(String(time ?? "")) ?? [];
+  return hours === undefined ? null : Number(hours) * 60 + Number(minutes);
+};
+export type Sitting = { key: string; time: string | null; meal: Meal | null; rows: Row[] };
+/**
+ * A day as it was eaten: foods with a time are put together when they are close, in order. Older
+ * entries without one stay under the meal they were logged for, at the hour that meal usually is.
+ */
+export function sittings(rows: Row[]): Sitting[] {
+  const known = (row: Row) => (MEALS.includes(row.data.meal as Meal) ? row.data.meal as Meal : null);
+  const timed = rows.flatMap((row) => { const at = minutesOf(row.data.meal_time); return at === null ? [] : [{ row, at }]; }).sort((a, b) => a.at - b.at);
+  const groups: { at: number; last: number; sitting: Sitting }[] = [];
+  for (const { row, at } of timed) {
+    const open = groups.at(-1);
+    if (open && at - open.last <= TOGETHER_MINUTES) { open.sitting.rows.push(row); open.last = at; }
+    else groups.push({ at, last: at, sitting: { key: `at-${row.id}`, time: String(row.data.meal_time), meal: known(row), rows: [row] } });
+  }
+  const untimed = rows.filter((row) => minutesOf(row.data.meal_time) === null);
+  for (const meal of [...MEALS, null]) {
+    const own = untimed.filter((row) => known(row) === meal);
+    if (own.length) groups.push({ at: meal ? USUAL_MINUTES[meal] : 25 * 60, last: 0, sitting: { key: meal ?? "other", time: null, meal, rows: own } });
+  }
+  return groups.sort((a, b) => a.at - b.at).map((g) => g.sitting);
 }
 export const foodKey = (name: unknown) => matchText(name) || String(name ?? "").trim().toLowerCase();
 /**

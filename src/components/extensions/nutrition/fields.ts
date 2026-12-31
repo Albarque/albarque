@@ -1,7 +1,7 @@
 import type { ExtensionField, ExtensionManifest } from "@/lib/extensions/manifest";
 import type { RecordData } from "@/lib/extensions/records";
 import { toNumber } from "@/lib/extensions/nutrition/amount";
-import { MEALS, NUTRIENTS, type Meal } from "@/lib/extensions/nutrition/model";
+import { NUTRIENTS, type Meal } from "@/lib/extensions/nutrition/model";
 import { text, type Copy } from "../copy";
 import { formatNumber } from "../format";
 import type { Actions } from "./use-nutrition";
@@ -15,6 +15,8 @@ export type Screen = {
   /** Show another day on Today, or today itself. */
   openDay: (date?: string) => void;
   selectView: (view: string) => void;
+  /** Read the page again. */
+  reload: () => void;
   /** Whether this edition offers typing in a food's values itself. */
   canAddFood: boolean;
 };
@@ -25,7 +27,6 @@ export const fieldsOf = (manifest: ExtensionManifest, collection: string) => man
 export const fieldOf = (manifest: ExtensionManifest, collection: string, name: string) => fieldsOf(manifest, collection).find((f) => f.name === name);
 export const labelOf = (screen: Screen, collection: string, name: string) => text(fieldOf(screen.manifest, collection, name)?.label, screen.locale) || name;
 export const mealLabel = (screen: Screen, meal: Meal) => text(fieldOf(screen.manifest, "food_entries", "meal")?.optionLabels?.[meal], screen.locale) || meal;
-export const mealOptions = (screen: Screen) => MEALS.map((meal) => ({ meal, label: mealLabel(screen, meal) }));
 /** A typed number, or null when nothing was typed. Undefined when it isn't a number. */
 export function readNumber(raw: string | undefined): number | null | undefined {
   if (!raw?.trim()) return null;
@@ -78,8 +79,10 @@ export function foodValues(data: RecordData): RecordData {
 export function deviceHour() {
   return new Date().getHours();
 }
-export function clock() {
-  return Date.now();
+/** The time now as records keep it, HH:MM. */
+export function deviceTime() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 }
 /** Numbers and days in the user's language. Estimates carry "≈". */
 export function formats(locale: string) {
