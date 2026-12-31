@@ -48,6 +48,8 @@ export function DaySummary({ screen, data, children }: { screen: Screen; data: T
     { name: "fibre_g", aim: t && copy(`${f.grams(t.fibre_g)} or more`, `至少 ${f.grams(t.fibre_g)}`, `${f.grams(t.fibre_g)}以上`), low: t?.fibre_g ?? 0 },
     { name: "salt_g", aim: t && copy(`up to ${f.grams(t.salt_max_g)}`, `不超过 ${f.grams(t.salt_max_g)}`, `${f.grams(t.salt_max_g)}まで`), low: 0, high: t?.salt_max_g ?? 0 },
   ];
+  // Nothing eaten so far says how much, which is not the same as none.
+  const missing = (name: Nutrient) => Boolean(unknown[name]) && !sums[name];
   const gaps = rows.filter((r) => unknown[r.name]).map((r) => labelOf(screen, "food_entries", r.name));
   return (
     <section className={styles.card} aria-label={copy("The day so far", "当天概况", "この日のまとめ")} data-tour="nutrition-day">
@@ -59,8 +61,8 @@ export function DaySummary({ screen, data, children }: { screen: Screen; data: T
       <dl className={styles.nutrients}>
         {rows.map((r) => <div key={r.name}>
           <dt>{labelOf(screen, "food_entries", r.name)}</dt>
-          <dd><strong>{f.grams(sums[r.name])}</strong>{r.aim ? <span className={styles.sub}> / {r.aim}</span> : null}</dd>
-          {t ? <RangeBar value={sums[r.name]} low={r.low} high={r.high} /> : null}
+          <dd><strong>{missing(r.name) ? copy("Unknown", "未知", "不明") : f.grams(sums[r.name])}</strong>{r.aim ? <span className={styles.sub}> / {r.aim}</span> : null}</dd>
+          {t && !missing(r.name) ? <RangeBar value={sums[r.name]} low={r.low} high={r.high} /> : null}
         </div>)}
       </dl>
       {gaps.length ? <p className={styles.hint}>{gaps.length === rows.length ? copy("Some foods have only calories, so the other totals are really higher.", "部分食物只有热量，其他各项的实际总量会更高。", "カロリーだけの食品があるため、ほかの合計は実際にはもっと多くなります。") : copy(`Some foods have no value for ${gaps.join(", ").toLowerCase()}, so the real totals are higher.`, `部分食物没有${gaps.join("、")}的数值，实际总量会更高。`, `${gaps.join("、")}の値がない食品があるため、実際の合計はもっと多くなります。`)}</p> : null}

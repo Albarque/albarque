@@ -123,6 +123,8 @@ describe("logging on Today", () => {
     expect(summary).toHaveTextContent("2,300 kcal including estimates");
     expect(summary).toHaveTextContent("About 320 above your range. One day makes little difference.");
     expect(summary).toHaveTextContent("Some foods have only calories");
+    expect(summary).toHaveTextContent("FatUnknown");
+    expect(summary).not.toHaveTextContent("0 g /");
   });
   it("asks the server for another day, and offers no later one than today", async () => {
     await open(day());

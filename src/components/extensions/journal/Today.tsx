@@ -6,6 +6,7 @@ import type { Block, JournalCtx } from "./context";
 import { configOf } from "./context";
 import { DayPages, dayName, DaySteps, focusNext, LoadedDay, useDay } from "./Day";
 import { ExtensionAgent } from "../ExtensionAgent";
+import { useGuideOpen } from "../walkthrough/open";
 import { formatDay, journalApi, localToday, markOptions } from "./journal-client";
 import { useRemovals } from "./removals";
 import styles from "./journal.module.css";
@@ -28,6 +29,9 @@ export function ComposerBlock({ block, ctx }: { block: Block<"composer">; ctx: J
   const [reread, setReread] = useState(false);
   const [write, setWrite] = useState(false);
   const [focus] = useState(mayFocus);
+  // An empty page folds away beside a conversation. Once a day has writing it stays, also after a deletion, for Undo.
+  const [filled, setFilled] = useState<string>();
+  const onFilled = useCallback(() => setFilled(date), [date]);
   const go = useCallback((next: string) => { setDate(next); setReread(true); setWrite(false); }, []);
 
   // Left open past midnight, the page says so rather than filing new words under yesterday.
@@ -43,7 +47,10 @@ export function ComposerBlock({ block, ctx }: { block: Block<"composer">; ctx: J
   const today = now === opened ? block.date : now;
   const title = useRef<HTMLHeadingElement>(null);
   const goToday = () => { go(today); focusNext(() => title.current); };
-  const props = { ctx, config, date, onGo: go };
+  const props = { ctx, config, date, onGo: go, onFilled };
+  const first = date === block.date && !reread;
+  const guided = useGuideOpen();
+  const page = guided || write || filled === date || (first && block.entries.length > 0);
   return (
     <section className={styles.today} data-tour="diary-write">
       <header className={styles.dayHead}>
@@ -52,8 +59,8 @@ export function ComposerBlock({ block, ctx }: { block: Block<"composer">; ctx: J
         {date !== today ? <button type="button" className={styles.link} onClick={goToday}>{now !== opened && date === block.date ? copy(`It's ${formatDay(today, locale, { weekday: "long" })} now. Go to today`, `已经是${formatDay(today, locale, { weekday: "long" })}了，前往今天`, `${formatDay(today, locale, { weekday: "long" })}になりました。今日を開く`) : copy("Today", "今天", "今日")}</button>
           : block.missed && !reread ? <button type="button" className={styles.link} onClick={() => { go(block.missed!); setWrite(true); }}>{copy("Add yesterday", "补写昨天", "昨日の分を書く")}</button> : null}
       </header>
-      <ExtensionAgent manifest={ctx.manifest} locale={locale} copy={copy} day={date === today ? undefined : date} place="beside" reload={ctx.reload}>
-        {date === block.date && !reread ? <DayPages key="first" {...props} entries={block.entries} companion={block.companion} start="write" autoFocus={focus} />
+      <ExtensionAgent manifest={ctx.manifest} locale={locale} copy={copy} day={date === today ? undefined : date} place={page ? "beside" : "lead"} reload={ctx.reload}>
+        {first ? <DayPages key="first" {...props} entries={block.entries} companion={block.companion} start="write" autoFocus={focus} />
           : <LoadedDay key={date} {...props} start={date === today ? "write" : "read"} autoFocus={write} />}
       </ExtensionAgent>
     </section>

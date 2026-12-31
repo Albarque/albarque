@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Compass, X } from "lucide-react";
 import { copyFor, text } from "../copy";
+import { guideOpened } from "./open";
 import { NARROW, placeCard, visiblePart } from "./placement";
 import { markGuideSeen, type Walkthrough } from "./use-walkthrough";
 import styles from "./walkthrough.module.css";
@@ -52,6 +53,7 @@ const target = (selector: string | undefined) => selector
 const typing = (element: EventTarget | null) => element instanceof HTMLElement && (element.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName));
 
 function Player({ tour, locale, view, selectView, guide, index }: PlayerProps & { guide: NonNullable<Walkthrough["guide"]>; index: number }) {
+  useEffect(() => guideOpened(), []);
   const copy = copyFor(locale);
   const step = guide.steps[index];
   const last = index === guide.steps.length - 1;

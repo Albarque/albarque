@@ -143,8 +143,10 @@ type DayProps = {
   /** "write" opens on the page to write on. "read" shows what is there and writes only on an empty day. */
   start: "write" | "read"; autoFocus?: boolean; terms?: string[];
   onGo: (date: string) => void;
+  /** The day has something to show: writing, or a problem reading it. */
+  onFilled?: () => void;
 };
-export function DayPages({ ctx, config, date, entries, companion, start, autoFocus, terms, onGo }: DayProps & { entries: JournalEntry[] }) {
+export function DayPages({ ctx, config, date, entries, companion, start, autoFocus, terms, onGo, onFilled }: DayProps & { entries: JournalEntry[] }) {
   const { copy } = ctx;
   const { hidden } = useRemovals();
   const [first] = useState(() => {
@@ -173,6 +175,8 @@ export function DayPages({ ctx, config, date, entries, companion, start, autoFoc
   const actions = useEntryActions({ ctx, config, onRemoved: (item) => { setDeleted(item.key === editing ? item.key : null); if (item.key === editing) after(); }, onMoved: (item, to) => { if (item.key === editing) after(); setMoved(to); } });
   const shown = useShown(items, hidden, editing).filter((i) => i.draft.target.date === date);
   const writing = shown.find((i) => i.key === editing);
+  const filled = shown.some((i) => !i.draft.blank || i.draft.pending);
+  useEffect(() => { if (filled) onFilled?.(); }, [filled, onFilled]);
   // Undo opens the page again if it was deleted while being written, unless another one has been started since.
   const reopen = (id: string) => {
     const item = items.find((i) => i.draft.entryId === id);
@@ -210,7 +214,7 @@ export function DayPages({ ctx, config, date, entries, companion, start, autoFoc
 }
 /** A day fetched when it is opened. */
 export function LoadedDay(props: DayProps) {
-  const { ctx, config, date } = props;
+  const { ctx, config, date, onFilled } = props;
   const { copy } = ctx;
   const [day, setDay] = useState<{ entries: JournalEntry[]; companion?: Privacy } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -225,6 +229,7 @@ export function LoadedDay(props: DayProps) {
     });
     return () => request.abort();
   }, [id, date, tries, reload]);
+  useEffect(() => { if (failed) onFilled?.(); }, [failed, onFilled]);
   if (day) return <DayPages {...props} entries={day.entries} companion={day.companion} />;
   if (failed) return (
     <p className={styles.note} role="alert" data-tone="bad">{copy("This day couldn't be opened.", "无法打开这一天。", "この日を開けませんでした。")}
