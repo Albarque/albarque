@@ -849,7 +849,10 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   const matchingMessageCount = displayedInboxPage
     ? inboxMatchingCount(activeInboxQuery, displayedInboxPage)
     : visibleMessages.length;
-  const categoryScope = active ? { query: activeInboxQuery, mailInbox: transport.mailInbox, userId: manager.userId } : undefined;
+  const categoryScope = active ? {
+    query: activeInboxQuery, mailInbox: transport.mailInbox, userId: manager.userId,
+    messages: displayedInboxPage?.messages, savingReadState: Array.from(readState.mutations.values()).some(change => change.settledRevision === undefined),
+  } : undefined;
   const trashCount = displayedInboxPage?.counts.trash ?? 0;
   const selectedBulkCount =
     bulkSelection.mode === "query"
