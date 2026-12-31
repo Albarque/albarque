@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { expect, it, vi } from "vitest";
 import messages from "../../../../messages/en.json";
+import { memoryInboxMessage } from "@/lib/product-transport/memory";
 import { inboxMatchingCount } from "@/lib/inbox-queues";
 import type { InboxQuery } from "@/lib/inbox-query";
 import type { EmailLabelWithCounts } from "@/lib/types";
@@ -69,10 +70,11 @@ it.each(["sidebar", "chips"])("counts filtered conversations in %s and ignores s
   const counts = snapshot.unreadCounts;
   const getInboxCountSnapshot = vi.fn(async (_query: InboxQuery, _signal?: AbortSignal) => snapshot);
   const mailInbox = { getInboxCountSnapshot };
-  const view = (query: InboxQuery) => {
+  const row = memoryInboxMessage({ id: "one", isUnread: true, triage: { labels: [labels[1]] } });
+  const view = (query: InboxQuery, isUnread = true, savingReadState = false) => {
     const props = {
       statuses: ["fyi"], categories: query.category, labels, counts, openCounts: snapshot.counts,
-      categoryScope: { userId: "u1", query, mailInbox }, onIntent: vi.fn(), onManage: vi.fn(),
+      categoryScope: { userId: "u1", query, mailInbox, messages: [{ ...row, isUnread }], savingReadState }, onIntent: vi.fn(), onManage: vi.fn(),
     };
     return <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
       {layout === "sidebar"
@@ -90,10 +92,16 @@ it.each(["sidebar", "chips"])("counts filtered conversations in %s and ignores s
   expect(screen.queryByText("748")).toBeNull();
   await waitFor(() => expect(getInboxCountSnapshot).toHaveBeenCalledOnce());
   expect(getInboxCountSnapshot.mock.calls[0][0]).toEqual({ ...filtered, category: ["news", "!hidden"] });
-  app.rerender(view({ ...filtered, q: "revised", category: ["work", "news", "!hidden"] }));
+  const revised = { ...filtered, q: "revised", category: ["work", "news", "!hidden"] };
+  app.rerender(view(revised));
   expect(getInboxCountSnapshot.mock.calls[0][1]?.aborted).toBe(true);
   late.resolve({ ...snapshot, unreadCounts: { ...counts, fyi: 65 } });
   await waitFor(() => expect(badge("news").getByText("1")).toBeVisible());
   expect(badge("work").getByText("1")).toBeVisible();
   expect(getInboxCountSnapshot.mock.calls.slice(1).map(([query]) => query.category)).toEqual([["work", "!hidden"], ["news", "!hidden"]]);
+  app.rerender(view(revised, false, true));
+  expect(badge("news").getByText("0")).toBeVisible();
+  expect(badge("work").getByText("1")).toBeVisible();
+  app.rerender(view(revised));
+  expect(badge("news").getByText("1")).toBeVisible();
 });
