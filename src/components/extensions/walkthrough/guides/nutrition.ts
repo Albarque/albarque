@@ -12,9 +12,9 @@ export const nutritionGuide: WalkthroughGuide | null = {
       id: "log", view: "today", anchor: '[data-tour="nutrition-log"]',
       title: { en: "Log what you ate", "zh-CN": "记录吃了什么", ja: "食べたものを記録" },
       body: {
-        en: "Pick a food below the search box, or type its name and press Enter. You can add an amount, such as “150 g rice” or “2 eggs”.",
-        "zh-CN": "点选搜索框下方的食物，或输入名称后按回车。也可以带上分量，例如“150克米饭”或“2个鸡蛋”。",
-        ja: "検索欄の下から食品を選ぶか、名前を入力して Enter を押します。「ご飯 150g」や「卵2個」のように量も入力できます。",
+        en: "Type what you ate. An amount helps, such as “150 g rice” or “2 eggs”.",
+        "zh-CN": "输入吃了什么。最好带上分量，例如“150克米饭”或“2个鸡蛋”。",
+        ja: "食べたものを入力します。「ご飯 150g」や「卵2個」のように量もあると正確です。",
       },
     },
     {
@@ -48,9 +48,9 @@ export const nutritionGuide: WalkthroughGuide | null = {
       id: "goals", view: "goals", anchor: '[data-tour="nutrition-profile"], [data-tour="nutrition-range"]',
       title: { en: "Set a range if you want one", "zh-CN": "需要时设置范围", ja: "必要なら目安を設定" },
       body: {
-        en: "Six details give you a daily calorie range. You can skip this and still log meals. Weigh-ins go here too.",
-        "zh-CN": "填写六项信息即可得到每日热量范围。跳过也能记录饮食。体重也在这里记录。",
-        ja: "6つの項目を入力すると、1日のカロリーの目安がわかります。省いても食事は記録できます。体重もここで記録します。",
+        en: "A goal and five details give you a daily calorie range. You can skip this and still log meals. Weigh-ins go here too.",
+        "zh-CN": "选择目标并填写五项信息，即可得到每日热量范围。跳过也能记录饮食。体重也在这里记录。",
+        ja: "目標と5つの項目を入力すると、1日のカロリーの目安がわかります。省いても食事は記録できます。体重もここで記録します。",
       },
     },
   ],

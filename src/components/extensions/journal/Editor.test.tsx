@@ -122,6 +122,55 @@ describe("an entry left with nothing on it", () => {
   });
 });
 
+describe("a save that is slow or fails", () => {
+  it("leaves the entry being written alone when an earlier one's save comes back", async () => {
+    diary.put("rec_slow_a", { date: today, author: "you", body: words("First entry") });
+    diary.put("rec_slow_b", { date: today, author: "you", body: words("Second entry") });
+    render(<ComposerBlock ctx={ctx()} block={composer()} />);
+    const opened = page().textContent!, other = opened === "First entry" ? "Second entry" : "First entry";
+    let finish = () => {};
+    const store = diary.api.update.getMockImplementation()!;
+    diary.api.update.mockImplementationOnce((...args) => new Promise((resolve) => { finish = () => resolve(store(...args)); }));
+    type("Changed");
+    await wait(2000);
+    fireEvent.click(button("Edit"));
+    expect(page()).toHaveTextContent(other);
+    finish();
+    await wait(2000);
+    expect(page()).toHaveTextContent(other);
+    expect(screen.getByText("Changed")).toBeInTheDocument();
+    expect([...diary.records.keys()].map(diary.text).sort()).toEqual(["Changed", other].sort());
+  });
+  it("keeps words typed while a new entry is first saved, in that same entry", async () => {
+    render(<ComposerBlock ctx={ctx()} block={composer()} />);
+    let finish = () => {};
+    const store = diary.api.add.getMockImplementation()!;
+    diary.api.add.mockImplementationOnce((...args) => new Promise((resolve) => { finish = () => resolve(store(...args)); }));
+    type("Started");
+    await wait(2000);
+    expect(diary.api.add).toHaveBeenCalledTimes(1);
+    type("Still writing");
+    finish();
+    await wait(3000);
+    expect(page()).toHaveTextContent("Still writing");
+    expect(diary.api.add).toHaveBeenCalledTimes(1);
+    expect([...diary.records.keys()].map(diary.text)).toEqual(["Still writing"]);
+  });
+  it("brings an entry back that couldn't be deleted, and deletes it on the next try", async () => {
+    diary.put("rec_stuck", { date: yesterday, author: "you", body: words("Still here") });
+    diary.api.remove.mockRejectedValueOnce(failure(503));
+    render(dayToRead());
+    fireEvent.click(button("More"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete", hidden: true }));
+    await wait(UNDO_TIME + 100);
+    expect(screen.getByText("Still here")).toBeVisible();
+    fireEvent.click(button("Try again"));
+    await wait(UNDO_TIME + 100);
+    expect(diary.records.size).toBe(0);
+    expect(screen.queryByText("Still here")).toBeNull();
+  });
+});
+
 describe("photos", () => {
   it("keeps a photo that was still being added when an empty page was left", async () => {
     const ends = slowUploads();

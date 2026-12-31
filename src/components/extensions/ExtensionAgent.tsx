@@ -15,8 +15,10 @@ export type ExtensionAgentProps = {
   copy: Copy;
   /** The day on the page, when it isn't today. */
   day?: string;
-  /** Reads the page again, after the assistant has changed something. */
-  reload: () => void;
+  /** "lead" goes before `children`, the form it can stand in for. "beside" goes after them and leaves them as they are. */
+  place?: "lead" | "beside";
+  /** Reads the page again, after the assistant has changed something. `true` keeps what is being typed. */
+  reload: (keep?: boolean) => void;
   children: ReactNode;
 };
 export function ExtensionAgent({ children }: ExtensionAgentProps) {

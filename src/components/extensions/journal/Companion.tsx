@@ -85,12 +85,12 @@ function Proposal({ ctx, block, entry, first, onDone }: { ctx: JournalCtx; block
   );
 }
 export function CompanionBlock({ block, ctx }: { block: Block<"companion">; ctx: JournalCtx }) {
-  if (block.settings.learning === null) return <FirstRun ctx={ctx} onDone={ctx.reload} />;
-  if (!block.settings.learning || (!block.prompt && !block.proposals.length)) return null;
+  if (block.settings.learning === null && !block.proposals.length) return <FirstRun ctx={ctx} onDone={ctx.reload} />;
+  if (!block.prompt && !block.proposals.length) return null;
   return (
     <div className={styles.stack}>
       {block.prompt ? <Question ctx={ctx} prompt={block.prompt} onDone={ctx.reload} /> : null}
-      {block.proposals.map((entry, i) => <Proposal key={entry.id} ctx={ctx} block={block} entry={entry} first={i === 0 && block.settings.mode === "propose"} onDone={ctx.reload} />)}
+      {block.proposals.map((entry, i) => <Proposal key={entry.id} ctx={ctx} block={block} entry={entry} first={i === 0 && !entry.asked && Boolean(block.settings.learning) && block.settings.mode === "propose"} onDone={ctx.reload} />)}
     </div>
   );
 }

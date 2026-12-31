@@ -13,9 +13,9 @@ export const expensesGuide: WalkthroughGuide | null = {
       id: "add", view: "month", anchor: '[data-tour="expense-add"]',
       title: { en: "Record a purchase", "zh-CN": "记一笔支出", ja: "支出を記録する" },
       body: {
-        en: "On This month, type the amount and where you spent it, then press Enter. A shop you've used before fills in its own category.",
-        "zh-CN": "在「本月」中输入金额和商家，然后按回车。以前记过的商家会自动填上类别。",
-        ja: "「今月」で金額と店名を入力し、Enter を押します。前に使った店なら、カテゴリは自動で入ります。",
+        en: "On This month, type the amount and where you spent it. A shop you've used before fills in its own category.",
+        "zh-CN": "在「本月」中输入金额和商家。以前记过的商家会自动填上类别。",
+        ja: "「今月」で金額と店名を入力します。前に使った店なら、カテゴリは自動で入ります。",
       },
     },
     {

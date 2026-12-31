@@ -14,6 +14,15 @@ export const diaryGuide: WalkthroughGuide | null = {
       },
     },
     {
+      id: "page", view: "today", anchor: '[data-tour="diary-page-tools"]',
+      title: { en: "Choose a page, add photos or draw", "zh-CN": "选择页面样式、添加照片或手绘", ja: "ページを選ぶ、写真や絵を足す" },
+      body: {
+        en: "Pick a template such as Gratitude or Travel day. Add photos, take one, or draw by hand. They stay with the entry.",
+        "zh-CN": "可以选择“感恩”“旅行日”等模板，添加照片、拍照或手绘。它们会和这篇日记一起保存。",
+        ja: "「感謝」や「旅の日」などのテンプレートを選べます。写真の追加や撮影、手描きもでき、その日記に残ります。",
+      },
+    },
+    {
       id: "read", view: "month", anchor: '[data-tour="diary-search"]',
       title: { en: "Read back, or find a day", "zh-CN": "重读，或找到某一天", ja: "読み返す、日を探す" },
       body: {

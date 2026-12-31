@@ -5,6 +5,7 @@ import { lookBack } from "@/lib/extensions/journal";
 import type { Block, JournalCtx } from "./context";
 import { configOf } from "./context";
 import { DayPages, dayName, DaySteps, focusNext, LoadedDay, useDay } from "./Day";
+import { ExtensionAgent } from "../ExtensionAgent";
 import { formatDay, journalApi, localToday, markOptions } from "./journal-client";
 import { useRemovals } from "./removals";
 import styles from "./journal.module.css";
@@ -51,8 +52,10 @@ export function ComposerBlock({ block, ctx }: { block: Block<"composer">; ctx: J
         {date !== today ? <button type="button" className={styles.link} onClick={goToday}>{now !== opened && date === block.date ? copy(`It's ${formatDay(today, locale, { weekday: "long" })} now. Go to today`, `已经是${formatDay(today, locale, { weekday: "long" })}了，前往今天`, `${formatDay(today, locale, { weekday: "long" })}になりました。今日を開く`) : copy("Today", "今天", "今日")}</button>
           : block.missed && !reread ? <button type="button" className={styles.link} onClick={() => { go(block.missed!); setWrite(true); }}>{copy("Add yesterday", "补写昨天", "昨日の分を書く")}</button> : null}
       </header>
-      {date === block.date && !reread ? <DayPages key="first" {...props} entries={block.entries} companion={block.companion} start="write" autoFocus={focus} />
-        : <LoadedDay key={date} {...props} start={date === today ? "write" : "read"} autoFocus={write} />}
+      <ExtensionAgent manifest={ctx.manifest} locale={locale} copy={copy} day={date === today ? undefined : date} place="beside" reload={ctx.reload}>
+        {date === block.date && !reread ? <DayPages key="first" {...props} entries={block.entries} companion={block.companion} start="write" autoFocus={focus} />
+          : <LoadedDay key={date} {...props} start={date === today ? "write" : "read"} autoFocus={write} />}
+      </ExtensionAgent>
     </section>
   );
 }

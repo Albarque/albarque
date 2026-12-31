@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") { sent.push(JSON.parse(String(init.body)) as Record<string, unknown>); return Response.json({ undo: "u", count: 3, record: {} }); }
     const query = new URL(url, "http://localhost").searchParams, at = query.get("at");
-    asked.push(at);
+    if (query.has("screen")) asked.push(at);
     if (wait) await new Promise(done => setTimeout(done, wait));
     if (query.get("find")) {
       if (fails) return Response.json({}, { status: 500 });

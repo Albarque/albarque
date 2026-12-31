@@ -4,7 +4,7 @@ import type { ExtensionManifest, JournalFields } from "../manifest";
  * views, all on this computer. Alba joins only when the user turns it on
  * (companion settings): it never reads entries marked private, writes at most
  * one entry a day of its own, and everything it finds is a chip or a proposal.
- * Interactive search requires separate chat consent and exposes no photos or write tools.
+ * Interactive search requires separate chat consent and exposes no photos. From a conversation Alba can only add a draft, which waits until it is kept.
  */
 const fields: JournalFields = { text: "body", mark: "mood", energy: "energy", media: "photos", template: "template", layout: "layout", author: "author", private: "private", status: "status", recap: "recap" };
 const l = (en: string, zh: string, ja: string) => ({ en, "zh-CN": zh, ja });

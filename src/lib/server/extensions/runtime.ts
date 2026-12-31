@@ -390,6 +390,8 @@ export type JournalEntry = {
   earlier?: true;
   /** A recap Alba wrote of the week that ends that day, or of the year. */
   recap?: "week" | "year";
+  /** Alba wrote it because someone asked in a conversation. */
+  asked?: true;
   data?: RecordData;
   /** When it was written and last changed, with `data`. */
   createdAt?: string;
@@ -415,6 +417,7 @@ export function journalEntry(context: ExtensionContext, collection: string, fiel
     ...(full ? { data: record.data, createdAt: record.createdAt, updatedAt: record.updatedAt, ...(!withinReadingScope(context.install.settings.companion, record) ? { earlier: true as const } : {}) } : {}),
   };
 }
+const askedFor = (r: StoredRecord) => r.source?.kind === "chat";
 export const mentionOf = (m: StoredRecord): JournalMention => ({ id: m.id, kind: String(m.data.kind), label: String(m.data.label), ref: typeof m.data.ref === "string" ? m.data.ref : null, state: String(m.data.state ?? "auto") });
 /**
  * Entries that belong in the diary's pages. Alba's entries the user hasn't kept yet appear only on
@@ -747,14 +750,13 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
         const settings = companionSettings(context.install.settings.companion);
         const from = addDays(context.today, -PROPOSAL_DAYS + 1);
         const dateField = context.manifest.collections.find((c) => c.id === companion.collection)?.dateField ?? "date";
-        const pending = settings.learning
-          ? (await context.records.list(companion.collection, { from: addDays(context.today, -PROPOSAL_LOOKBACK), to: context.today }))
-            .filter((r) => isPendingAlba(companion, r.data) && proposalDay(r, dateField) >= from)
-          : [];
+        // Drafts someone asked for wait here whether or not Alba reads the diary.
+        const pending = (await context.records.list(companion.collection, { from: addDays(context.today, -PROPOSAL_LOOKBACK), to: context.today }))
+          .filter((r) => isPendingAlba(companion, r.data) && proposalDay(r, dateField) >= from && (settings.learning || askedFor(r)));
         const prompts = settings.learning ? await context.records.list(companion.prompts, { from: addDays(context.today, -1), to: context.today }) : [];
         const open = prompts.find((p) => p.data.state === "asked");
         return { type: "companion", label: text(block.label), collection: companion.collection, fields: companion.fields, settings,
-          proposals: pending.map((r) => journalEntry(context, companion.collection, companion.fields, r, true)),
+          proposals: pending.map((r) => ({ ...journalEntry(context, companion.collection, companion.fields, r, true), ...(askedFor(r) ? { asked: true as const } : {}) })),
           prompt: open ? { id: open.id, date: String(open.data.date), question: String(open.data.question) } : null };
       }
       case "bills": return { type: "bills", overview: await billOverview(context) };
