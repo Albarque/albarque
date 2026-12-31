@@ -4,6 +4,7 @@ import { Pencil, Plus } from "lucide-react";
 import { digitsOf, parseAmount, parseRate } from "@/lib/extensions/expense-book";
 import type { BudgetsData, EditableOption } from "@/lib/server/extensions/expense-book";
 import { announceExtensionsChanged, extensionsApi } from "../extensions-client";
+import { currencyLabel } from "../format";
 import { CurrencyInput } from "../MoneyBlocks";
 import { ConfirmDialog } from "@/components/primitives/ConfirmDialog";
 import { book, useScreen, type Ctx } from "./client";
@@ -219,13 +220,13 @@ function CurrencyChange({ data, ctx }: { data: BudgetsData; ctx: Ctx }) {
       ctx.reload();
     } catch { setFailed(true); } finally { setBusy(false); }
   };
-  return <span className={styles.currencyNow}>{home ?? copy("No currency yet", "尚未设置货币", "通貨は未設定")}
+  return <span className={styles.currencyNow}>{home ? currencyLabel(home, locale) : copy("No currency yet", "尚未设置货币", "通貨は未設定")}
     <button type="button" className={styles.link} onClick={() => setOpen(true)}>{home ? copy("Change currency", "更改货币", "通貨を変更") : copy("Choose a currency", "选择货币", "通貨を選ぶ")}</button>
     <ConfirmDialog open={open} title={copy("Change your home currency", "更改本币", "基準通貨を変更")} onClose={() => { if (!busy) setOpen(false); }} actions={<>
       <button type="button" className="om-button om-button-quiet" disabled={busy} onClick={() => setOpen(false)}>{copy("Cancel", "取消", "キャンセル")}</button>
       <button type="button" className="om-button om-button-primary" disabled={!ready || busy} onClick={() => void apply()}>{busy ? copy("Changing…", "更改中…", "変更中…") : copy("Change currency", "更改货币", "通貨を変更")}</button></>}>
       <div className={styles.currencyForm}>
-        <label htmlFor={`${id}-to`}>{copy("New currency", "新货币", "新しい通貨")}</label><CurrencyInput id={`${id}-to`} value={to} onChange={setTo} />
+        <label htmlFor={`${id}-to`}>{copy("New currency", "新货币", "新しい通貨")}</label><CurrencyInput id={`${id}-to`} value={to} locale={locale} empty={copy("Choose…", "请选择…", "選択…")} onChange={setTo} />
         {plain || !valid ? null : <fieldset><legend>{!data.entries ? copy("What should happen to your budget, limits and bills?", "预算、上限和账单如何处理？", "予算・上限・定期支払いをどうしますか？") : copy(data.entries === 1 ? "What should happen to your entry?" : `What should happen to your ${data.entries} entries?`, `已有的 ${data.entries} 条记录如何处理？`, `これまでの ${data.entries} 件の記録をどうしますか？`)}</legend>
           <label className={styles.check}><input type="radio" name={`${id}-mode`} checked={mode === "convert"} onChange={() => setMode("convert")} />{copy(`Convert the amounts from ${home} to ${to}`, `从 ${home} 换算为 ${to}`, `${home} から ${to} に換算する`)}</label>
           {mode === "convert" ? <div className={styles.rate}><RateField id={`${id}-rate`} from={home!} to={to} text={rate} set={setRate} copy={copy} preview={preview} hint={copy("Budget and limits are converted too.", "预算和上限也会一并换算。", "予算と上限も換算します。")} /></div> : null}

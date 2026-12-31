@@ -26,7 +26,7 @@ const MapBlock = dynamic(() => import("./journal/PlacesMap").then((m) => m.MapBl
 // Loaded with Expense book, so the other extensions don't download it.
 const ExpenseScreen = dynamic(() => import("./expenses/ExpenseScreen").then(m => m.ExpenseScreen));
 const RecurringBills = dynamic(() => import("./RecurringBills").then(m => m.RecurringBills));
-type Ctx = { manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void; setAt?: (date: string) => void };
+type Ctx = { manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void; setAt?: (date: string) => void; open?: (view: string) => void };
 function collectionOf(manifest: ExtensionManifest, id: string) {
   return manifest.collections.find((c) => c.id === id)!;
 }
@@ -348,7 +348,7 @@ function Form({ block, ctx }: { block: Extract<ResolvedBlock, { type: "form" }>;
               {field.type === "boolean" ? (
                 <input id={id} type="checkbox" className={styles.checkbox} checked={values[name] === "true"} onChange={(e) => setValues({ ...values, [name]: String(e.target.checked) })} />
               ) : field.format === "currency" ? (
-                <CurrencyInput id={id} value={values[name]} required={field.required} onChange={(v) => setValues({ ...values, [name]: v })} />
+                <CurrencyInput id={id} value={values[name]} locale={ctx.locale} required={field.required} empty={field.required ? undefined : "—"} onChange={(v) => setValues({ ...values, [name]: v })} />
               ) : field.type === "enum" ? (
                 <select id={id} value={values[name]} required={field.required} onChange={(e) => setValues({ ...values, [name]: e.target.value })}>
                   <option value="">{ctx.copy("Choose…", "请选择…", "選択…")}</option>

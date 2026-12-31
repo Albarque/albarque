@@ -1,5 +1,6 @@
 "use client";
 import { useId, type ReactNode, type Ref } from "react";
+import { ChevronDown } from "lucide-react";
 import { categoryOf, parseAmount, type Option, type Readings } from "@/lib/extensions/expense-book";
 import type { Copy } from "../copy";
 import { CurrencyInput } from "../MoneyBlocks";
@@ -46,7 +47,7 @@ export function Reading({ readings, show, choose }: { readings: Readings; show: 
 }
 
 /** Type, amount, where, category and date. `suggested` is the category used unless another is chosen. */
-export function MainFields({ id, draft, set, choices, problem, copy, suggested = "", shops = [], amountRef, merchantRef }: Props & {
+export function MainFields({ id, draft, set, choices, problem, copy, locale, suggested = "", shops = [], amountRef, merchantRef }: Props & {
   suggested?: string; shops?: string[]; amountRef?: Ref<HTMLInputElement>; merchantRef?: Ref<HTMLInputElement>;
 }) {
   const unit = draftUnit(draft, choices.home);
@@ -68,7 +69,10 @@ export function MainFields({ id, draft, set, choices, problem, copy, suggested =
       <span className={styles.amountInput}>
         <input id={`${id}-amount`} ref={amountRef} inputMode="decimal" autoComplete="off" enterKeyHint="next" value={draft.amount} {...wrong("amount")}
           placeholder={unit.digits ? "0.00" : "0"} onChange={e => set({ amount: e.target.value })} />
-        <span aria-hidden="true">{unit.currency}</span>
+        {/* The code is what shows. The whole list, by name, lies over it. */}
+        <span className={styles.unit}><span aria-hidden="true">{unit.currency ?? "—"}<ChevronDown size={12} /></span>
+          <CurrencyInput id={`${id}-currency`} label={copy("Currency of this entry", "这条记录的货币", "この記録の通貨")} className={styles.unitSelect} value={unit.currency ?? ""} locale={locale}
+            onChange={value => set({ currency: value === choices.home ? "" : value })} /></span>
       </span>
     </Field>
     <Field id={`${id}-merchant`} wide label={draft.kind === "income" ? copy("From", "来自", "入金元") : draft.kind === "transfer" ? copy("To", "转至", "振替先") : copy("Where", "商家", "店舗")}>
@@ -111,9 +115,6 @@ export function MoreFields({ id, draft, set, choices, problem, copy, locale }: P
     <Field id={`${id}-card`} label={copy("Paid with", "支付方式", "支払い方法")}>
       <input id={`${id}-card`} list={`${id}-cards`} maxLength={40} autoComplete="off" value={draft.card} onChange={e => set({ card: e.target.value })} />
       <datalist id={`${id}-cards`}>{choices.cards.map(card => <option key={card} value={card} />)}</datalist>
-    </Field>
-    <Field id={`${id}-currency`} label={copy("Currency", "货币", "通貨")}>
-      <CurrencyInput id={`${id}-currency`} value={draft.currency} placeholder={choices.home ?? undefined} onChange={value => set({ currency: value === choices.home ? "" : value })} />
     </Field>
     <Field id={`${id}-note`} wide label={copy("Note", "备注", "メモ")}><input id={`${id}-note`} maxLength={200} autoComplete="off" value={draft.note} onChange={e => set({ note: e.target.value })} /></Field>
     {draft.kind === "spend" ? <div className={styles.shared}>

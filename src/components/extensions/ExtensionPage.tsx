@@ -222,7 +222,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
           ) : null}
           {failed ? <div className={styles.banner} role="alert"><p>{copy("This view could not load. Try again in a moment.", "视图加载失败，请稍后再试。", "表示を読み込めませんでした。しばらくしてからもう一度お試しください。")}</p><button type="button" className="om-button om-button-secondary" onClick={() => void load()}>{copy("Try again", "重试", "再試行")}</button></div> : null}
           {shown?.nutrition ? <><NutritionView data={shown.nutrition} saves={saves} failed={failed} blocks={visible(shown.blocks)} manifest={manifest} locale={locale} copy={copy} reload={load} openDay={openDay} selectView={selectView} />{training}</>
-            : view && view.view === viewId ? <div className={styles.blocks}><Blocks key={viewId === "bills" ? viewId : loads} blocks={visible(view.blocks)} ctx={{ manifest, locale, copy, reload: load, setAt }} /></div>
+            : view && view.view === viewId ? <div className={styles.blocks}><Blocks key={viewId === "bills" ? viewId : loads} blocks={visible(view.blocks)} ctx={{ manifest, locale, copy, reload: load, setAt, open: selectView }} /></div>
             : !failed ? <p className={styles.muted}>{copy("Loading…", "加载中…", "読み込み中…")}</p> : null}
         </>
       )}

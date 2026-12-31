@@ -5,7 +5,7 @@ import { amountOf, digitsOf, kindOf, parseAmount, sumMoney, type EntryRow } from
 import { needsConversion, transactionCurrency } from "@/lib/extensions/ledger";
 import { monthStart } from "@/lib/extensions/records";
 import type { ComingBill, MonthData } from "@/lib/server/extensions/expense-book";
-import { announceExtensionsChanged, extensionsApi, useGo } from "../extensions-client";
+import { announceExtensionsChanged, extensionsApi } from "../extensions-client";
 import { book, newKey, openView, type Ctx } from "./client";
 import type { DraftProblem } from "./draft";
 import { NumberProblem } from "./EntryFields";
@@ -29,7 +29,6 @@ export function useSaved(ctx: Ctx) {
 
 export function Coming({ data, ctx }: { data: MonthData; ctx: Ctx }) {
   const { copy, locale } = ctx;
-  const go = useGo();
   const saved = useSaved(ctx);
   const { home, digits, today } = data;
   const current = data.month === monthStart(today);
@@ -68,7 +67,7 @@ export function Coming({ data, ctx }: { data: MonthData; ctx: Ctx }) {
       <ul className={styles.coming}>{settled.map(bill => <li key={`${bill.bill}:${bill.due}`}><span className={styles.when}>{shortDay(bill.due, locale)}</span>
         <span className={styles.what}><b>{bill.name}</b><small>{bill.state === "paid" ? copy("Paid", "已付", "支払い済み") : copy("Skipped", "已跳过", "見送り")}</small></span>
         <span className={styles.sum}>{bill.amount === null ? "" : money(bill.amount, bill.currency, locale)}</span></li>)}</ul></details> : null}
-    <button type="button" className={styles.link} onClick={() => openView("bills", go)}>{copy("Manage recurring bills", "管理固定账单", "定期支払いを管理")}</button>
+    <button type="button" className={styles.link} onClick={() => openView("bills", ctx)}>{copy("Manage recurring bills", "管理固定账单", "定期支払いを管理")}</button>
     {owed.length ? <div className={styles.owed}>
       <h3><span>{copy("Owed to you", "别人欠你", "立て替え中")}</span><span>{money(owedTotal, home, locale)}</span></h3>
       <ul className={styles.coming}>{owedShown.map(row => <li key={row.id}><span className={styles.when}>{day(String(row.data.date))}</span>

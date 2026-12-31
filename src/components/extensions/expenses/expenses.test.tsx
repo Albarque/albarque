@@ -71,6 +71,14 @@ it("asks before saving an amount that names another currency", async () => {
   expect(screen.getByRole("alert").textContent).toContain("This names another currency. Write it in USD");
 });
 
+it("saves a purchase in the currency chosen beside its amount, and the next one in the home currency", async () => {
+  quick(); fill("Currency of this entry", "JPY"); fill("Amount", "1200"); fill("Where", "Ramen"); await save();
+  expect(sent[0].data).toMatchObject({ amount: 1200, currency: "JPY" });
+  expect(screen.getByLabelText("Currency of this entry")).toHaveProperty("value", "USD");
+  fill("Currency of this entry", "JPY"); fill("Currency of this entry", "USD"); fill("Amount", "5"); fill("Where", "Tea"); await save();
+  expect(sent[1].data).not.toHaveProperty("currency");
+});
+
 it("sends the same purchase under the same id after a lost reply", async () => {
   answers = ["lost"]; quick(); fill("Amount", "3"); fill("Where", "Cafe"); await save();
   expect(screen.getByRole("alert").textContent).toMatch(/won't be added twice/);

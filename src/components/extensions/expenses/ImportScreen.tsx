@@ -4,7 +4,7 @@ import { FileUp } from "lucide-react";
 import { useOptionalManagerWorkspace } from "@/components/manager-workspace/manager-workspace-context";
 import { fileProblem, STATEMENT_ROWS, type Encoding, type FileProblem } from "@/lib/extensions/statement";
 import type { ImportData } from "@/lib/server/extensions/expense-book";
-import { announceExtensionsChanged, useGo } from "../extensions-client";
+import { announceExtensionsChanged } from "../extensions-client";
 import { book, openView, useScreen, type Ctx } from "./client";
 import { useDelete } from "./EntryList";
 import { fullDay, money } from "./format";
@@ -17,7 +17,6 @@ const always = () => undefined;
 
 export function ImportScreen({ initial, ctx }: { initial: ImportData; ctx: Ctx }) {
   const { copy, locale } = ctx;
-  const go = useGo();
   const { data, failed, load } = useScreen<ImportData>(ctx, initial, always);
   const { offer } = useDelete(ctx);
   const owner = useOptionalManagerWorkspace()?.userId ?? "";
@@ -72,7 +71,7 @@ export function ImportScreen({ initial, ctx }: { initial: ImportData; ctx: Ctx }
       {problem ? <p role="alert" className={styles.problem}>{fileText(problem, copy)}</p> : null}
     </section>
     {data.imports.length ? <section className={styles.panel}>
-      <header><h2>{copy("Imported statements", "已导入的账单", "取り込んだ明細")}</h2><button type="button" className={styles.link} onClick={() => openView("month", go)}>{copy("See the entries by month", "按月查看记录", "月ごとの記録を見る")}</button></header>
+      <header><h2>{copy("Imported statements", "已导入的账单", "取り込んだ明細")}</h2><button type="button" className={styles.link} onClick={() => openView("month", ctx)}>{copy("See the entries by month", "按月查看记录", "月ごとの記録を見る")}</button></header>
       <ul className={styles.coming}>{data.imports.map(item => <li key={item.id}>
         <span className={styles.what}><b>{item.file || copy("Statement", "账单", "明細")}</b><small>{[
           copy(item.count === 1 ? "1 entry" : `${item.count} entries`, `${item.count} 条记录`, `${item.count} 件`), item.from === item.to ? fullDay(item.from, locale) : `${fullDay(item.from, locale)} – ${fullDay(item.to, locale)}`,

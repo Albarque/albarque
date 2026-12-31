@@ -316,7 +316,7 @@ form.callout p { margin: 0; }
 .setupField { display: grid; gap: 4px; font-size: var(--text-sm); color: var(--muted); }
 .setupField input, .currencyInput { min-block-size: 36px; padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font: inherit; }
 .setupField input { inline-size: 9rem; }
-.currencyInput { inline-size: 7rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.currencyInput { inline-size: 15rem; max-inline-size: 100%; text-overflow: ellipsis; }
 .checkbox { inline-size: 18px; block-size: 18px; justify-self: start; accent-color: var(--green); }
 .limitWarnings { display: grid; gap: var(--space-2); }
 .iconButton[data-active] { opacity: 1; color: var(--blue); }

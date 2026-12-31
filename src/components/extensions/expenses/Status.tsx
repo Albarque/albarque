@@ -3,7 +3,6 @@ import { Check, CircleAlert, TriangleAlert } from "lucide-react";
 import { breakdown, roundMoney } from "@/lib/extensions/expense-book";
 import { monthEnd, monthStart } from "@/lib/extensions/records";
 import type { MonthData } from "@/lib/server/extensions/expense-book";
-import { useGo } from "../extensions-client";
 import { openView, type Ctx } from "./client";
 import { money, monthOnly, sentence, shortDay } from "./format";
 import styles from "./expenses.module.css";
@@ -11,7 +10,6 @@ import styles from "./expenses.module.css";
 /** Where a month stands: what was spent, how that compares with the plan, and where it is heading. */
 export function Status({ data, ctx }: { data: MonthData; ctx: Ctx }) {
   const { copy, locale } = ctx;
-  const go = useGo();
   const { summary, home, digits, budget, forecast, before, today, month } = data;
   const show = (value: number) => money(value, home, locale);
   const about = (value: number) => money(value, home, locale, true);
@@ -64,6 +62,9 @@ export function Status({ data, ctx }: { data: MonthData; ctx: Ctx }) {
         `これまでの支出に、過去${forecast.months}か月のこの日以降の平均支出を足しています${known ? `（すでに分かっている支払い ${show(known)} のほうが多ければそちらを使います）` : ""}。`)
         : copy("What you have spent so far, plus bills still due and planned entries. After a full month of entries it also counts your usual spending.", "目前已支出的金额，加上待付账单和计划中的记录。有一整个月的记录后，还会计入平时的支出。", "これまでの支出に、未払いの請求と予定の記録を足しています。1か月分の記録がたまると、ふだんの支出も加えます。")}
     </p></details> : null}
-    {budget === null && !ahead ? <button type="button" className={styles.link} onClick={() => openView("budgets", go)}>{copy("Set a monthly budget", "设置每月预算", "月の予算を設定")}</button> : null}
+    <div className={styles.under}>
+      {budget === null && !ahead ? <button type="button" className={styles.link} onClick={() => openView("budgets", ctx)}>{copy("Set a monthly budget", "设置每月预算", "月の予算を設定")}</button> : null}
+      {home ? <button type="button" className={`${styles.link} ${styles.homeCurrency}`} onClick={() => openView("budgets", ctx)}>{copy(`Currency: ${home}`, `货币：${home}`, `通貨：${home}`)}</button> : null}
+    </div>
   </section>;
 }

@@ -4,7 +4,8 @@ import { accessKey, canLink, chatRead, linked, NUTRITION, WORKOUT, type SetupCho
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
 import { hasAssistant } from "@/lib/extensions/edition";
 import { companionSettings } from "@/lib/extensions/companion";
-import { guessCurrency, COMMON_CURRENCIES } from "./format";
+import { guessCurrency } from "./format";
+import { CurrencyInput } from "./MoneyBlocks";
 import { text, type Copy } from "./copy";
 import type { ExtensionListing } from "./extensions-client";
 import styles from "./extensions.module.css";
@@ -106,8 +107,7 @@ export function SetupChoices({ listing, partner, setup, copy: c, locale }: {
         return <label key={field}>{title}
           {f.type === "enum" ? <select required value={String(value ?? "")} onChange={e => update(e.target.value)}>
             <option value="">—</option>{f.options?.map(o => <option key={o} value={o}>{text(f.optionLabels?.[o], locale) || o}</option>)}</select>
-          : f.format === "currency" ? <><input required list="setup-currencies" maxLength={3} pattern="[A-Z]{3}" value={String(value ?? "")} onChange={e => update(e.target.value.toUpperCase())}/>
-            <datalist id="setup-currencies">{COMMON_CURRENCIES.map(o => <option key={o}>{o}</option>)}</datalist></>
+          : f.format === "currency" ? <CurrencyInput required value={String(value ?? "")} locale={locale} className="" onChange={update} />
           : <input type="number" required={f.required} min={f.min} max={f.max} step={f.type === "integer" ? 1 : "any"} value={String(value ?? "")}
               onChange={e => update(e.target.value === "" ? null : Number(e.target.value))} />}
         </label>;

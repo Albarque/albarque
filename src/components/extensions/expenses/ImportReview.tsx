@@ -95,7 +95,7 @@ export function ImportReview({ review, encode, data, ctx, done, cancel }: { revi
       <header><h2>{review.name}</h2><button type="button" className={styles.link} disabled={saving} onClick={cancel}>{copy("Choose another file", "选择其他文件", "別のファイルを選ぶ")}</button></header>
       <Settings review={review} encode={encode} data={data} ctx={ctx} disabled={settled} ask={doubts.length > 0 || (lines !== null && !lines.length)} />
       <div className={`${styles.rate} ${styles.statementUnit}`}><label htmlFor={unitId}>{columns.currency >= 0 ? copy("Currency when a line has none", "未注明货币的行使用", "通貨の記載がない行の通貨") : copy("Statement currency", "账单货币", "明細の通貨")}</label>
-        <CurrencyInput id={unitId} value={review.currency} disabled={settled} placeholder={home ?? undefined} onChange={currency => change(now => rereadStatement(now, { currency }, data))} /></div>
+        <CurrencyInput id={unitId} value={review.currency || home || ""} locale={locale} disabled={settled} onChange={code => { const currency = code === home ? "" : code; change(now => rereadStatement(now, { currency }, data)); }} /></div>
       {lines === null ? <div className={styles.actions}>
         <button type="button" className="om-button om-button-primary" disabled={checking || !ready} onClick={() => void check()}>{checking ? copy("Checking…", "检查中…", "確認中…") : copy("Check the entries", "检查记录", "内容を確認")}</button>
         <span className={styles.hint}>{doubts.length ? copy("Answer what is marked above first. Nothing is saved yet.", "请先回答上方标出的问题。此时尚未保存任何内容。", "先に上の印のついた項目を選んでください。まだ何も保存されません。") : copy("Nothing is saved yet.", "此时尚未保存任何内容。", "まだ何も保存されません。")}</span></div> : null}

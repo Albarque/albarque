@@ -69,7 +69,7 @@ export function QuickAdd({ ctx, choices, shops, today, month }: { ctx: Ctx; choi
     const next = draftData({ ...draft, ...joined || {}, date: day, category: draft.category || suggested }, choices.home);
     if (!next.ok) {
       setProblem(next.problem);
-      if (next.problem.field === "currency" || next.problem.problem === "unit" || next.problem.field === "share") setMore(true);
+      if (next.problem.field === "share") setMore(true);
       requestAnimationFrame(() => form.current?.querySelector<HTMLElement>(`[id="${id}-${next.problem.field}"]`)?.focus());
       return;
     }

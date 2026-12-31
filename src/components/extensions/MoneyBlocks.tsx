@@ -5,19 +5,26 @@ import type { ExtensionManifest } from "@/lib/extensions/manifest";
 import type { RecordData } from "@/lib/extensions/records";
 import type { ResolvedBlock, SourceGroup } from "@/lib/server/extensions/runtime";
 import { announceExtensionsChanged, extensionsApi, type SenderSuggestion } from "./extensions-client";
-import { text, type Copy } from "./copy";
-import { COMMON_CURRENCIES, formatNumber, formatValue, guessCurrency } from "./format";
+import { copyFor, text, type Copy } from "./copy";
+import { currencyChoices, currencyLabel, formatNumber, formatValue, guessCurrency } from "./format";
 import styles from "./extensions.module.css";
 type Ctx = { manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void };
 const fieldIn = (manifest: ExtensionManifest, collection: string, name: string) => manifest.collections.find((c) => c.id === collection)?.fields.find((f) => f.name === name);
-/** A text input for an ISO currency code, with common codes offered. */
-export function CurrencyInput({ id, value, onChange, required, disabled, placeholder }: { id: string; value: string; onChange: (value: string) => void; required?: boolean; disabled?: boolean; placeholder?: string }) {
+/** The currencies to choose from, by name. */
+export function CurrencyOptions({ value, locale }: { value: string; locale: string }) {
+  const { common, others } = currencyChoices(value), copy = copyFor(locale);
+  const list = (codes: readonly string[]) => codes.map((code) => <option key={code} value={code} suppressHydrationWarning>{currencyLabel(code, locale)}</option>);
+  return <><optgroup label={copy("Common", "常用", "よく使う通貨")}>{list(common)}</optgroup><optgroup label={copy("All others", "其他", "その他")}>{list(others)}</optgroup></>;
+}
+/** Chooses a currency. `empty` names what no choice means, where that is possible. */
+export function CurrencyInput({ id, value, onChange, locale, required, disabled, empty, className, label }: {
+  id?: string; value: string; onChange: (value: string) => void; locale: string; required?: boolean; disabled?: boolean; empty?: string; className?: string; label?: string;
+}) {
   return (
-    <>
-      <input id={id} value={value} required={required} disabled={disabled} placeholder={placeholder} list={`${id}-codes`} maxLength={3} autoComplete="off" spellCheck={false} className={styles.currencyInput}
-        pattern="[A-Za-z]{3}" onChange={(e) => onChange(e.target.value.toUpperCase())} />
-      <datalist id={`${id}-codes`}>{COMMON_CURRENCIES.map((c) => <option key={c} value={c} />)}</datalist>
-    </>
+    <select id={id} value={value} required={required} disabled={disabled} aria-label={label} className={className ?? styles.currencyInput} onChange={(e) => onChange(e.target.value)}>
+      {!value || empty !== undefined ? <option value="">{empty ?? "—"}</option> : null}
+      <CurrencyOptions value={value} locale={locale} />
+    </select>
   );
 }
 /** Asks for values the extension needs first, such as the home currency. */
@@ -40,7 +47,7 @@ export function SetupCard({ block, ctx }: { block: Extract<ResolvedBlock, { type
       // Only the fields asked here: the store keeps the rest as saved now, not as this card saw them.
       await extensionsApi.addRecord(ctx.manifest.id, block.collection, values);
     } catch {
-      setProblem(ctx.copy("That couldn't be saved. Use a three-letter code such as EUR.", "保存失败，请使用三个字母的代码，例如 CNY。", "保存できませんでした。JPY のような3文字のコードを入力してください。"));
+      setProblem(ctx.copy("That couldn't be saved. Try again.", "保存失败，请重试。", "保存できませんでした。もう一度お試しください。"));
       setBusy(false);
       return;
     }
@@ -60,7 +67,7 @@ export function SetupCard({ block, ctx }: { block: Extract<ResolvedBlock, { type
             <label key={name} htmlFor={id} className={styles.setupField}>
               <span>{text(field.label, ctx.locale)}</span>
               {field.format === "currency"
-                ? <CurrencyInput id={id} value={values[name]} required onChange={(v) => setValues({ ...values, [name]: v })} />
+                ? <CurrencyInput id={id} value={values[name]} locale={ctx.locale} required onChange={(v) => setValues({ ...values, [name]: v })} />
                 : <input id={id} value={values[name]} required onChange={(e) => setValues({ ...values, [name]: e.target.value })} />}
             </label>
           );

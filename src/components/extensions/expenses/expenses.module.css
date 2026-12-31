@@ -63,7 +63,7 @@
   .quickFields > .field[data-wide] { grid-column: span 2; }
 }
 @container expenses (min-width: 900px) {
-  .quickFields { grid-template-columns: 100px minmax(120px, 0.8fr) minmax(150px, 1.5fr) minmax(130px, 1fr) 140px auto; }
+  .quickFields { grid-template-columns: 100px minmax(150px, 1fr) minmax(150px, 1.4fr) minmax(130px, 1fr) 140px auto; }
   .quickFields > .field, .quickFields > .field[data-wide], .quickActions { grid-column: auto; }
 }
 .field { display: grid; gap: 4px; min-inline-size: 0; }
@@ -75,7 +75,14 @@ fieldset.fields { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .amountInput { position: relative; display: flex; align-items: center; min-inline-size: 0; }
 .amountInput > input { inline-size: 100%; box-sizing: border-box; font-variant-numeric: tabular-nums; }
 .screen .amountInput > input { padding-inline-end: 3rem; }
-.amountInput > span { position: absolute; inset-inline-end: 10px; color: var(--muted); font-size: var(--text-xs); pointer-events: none; }
+.screen .amountInput:has(> .unit) > input { padding-inline-end: 4rem; }
+.amountInput > span:not(.unit) { position: absolute; inset-inline-end: 10px; color: var(--muted); font-size: var(--text-xs); pointer-events: none; }
+.unit { position: absolute; inset-block: 1px; inset-inline-end: 1px; display: grid; place-items: center; inline-size: 3.75rem; border-radius: calc(var(--radius-sm) - 1px); color: var(--ink); font-size: var(--text-xs); font-weight: 600; }
+.unit > * { grid-area: 1 / 1; }
+.unit > span { display: flex; align-items: center; gap: 2px; }
+.unit:hover { background: var(--panel-soft); }
+.unit:focus-within { outline: 2px solid var(--green); outline-offset: -1px; }
+.screen .unit > .unitSelect { inline-size: 100%; block-size: 100%; min-block-size: 0; opacity: 0; cursor: pointer; }
 .selectWithDot { position: relative; display: flex; align-items: center; min-inline-size: 0; }
 .selectWithDot > .dot { position: absolute; inset-inline-start: 10px; pointer-events: none; }
 .screen .selectWithDot > select { inline-size: 100%; padding-inline-start: 26px; text-overflow: ellipsis; }
@@ -86,6 +93,8 @@ fieldset.fields { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .end { margin-inline-start: auto; }
 
 /* Where the month stands */
+.under { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); }
+.under > .homeCurrency { margin-inline-start: auto; }
 .hero { margin: 0; color: var(--ink); font-family: var(--font-display); font-size: 2rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .verdict { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--ink); font-size: var(--text-md); font-weight: 600; }
 .verdict > svg { flex: none; margin-block-start: 2px; }

@@ -5,6 +5,7 @@ import messages from "../../../../messages/en.json";
 import { expensesExtension } from "@/lib/extensions/bundled/expenses";
 import type { BudgetsData, EntriesData, ImportData, MonthData, YearData } from "@/lib/server/extensions/expense-book";
 import { BudgetsScreen } from "./BudgetsScreen";
+import { Status } from "./Status";
 import { Found } from "./Found";
 import { ImportScreen } from "./ImportScreen";
 import { MonthScreen } from "./MonthScreen";
@@ -199,4 +200,13 @@ it("asks before undoing an import whose entries were changed since", async () =>
   expect(screen.queryByRole("alert")).toBeNull();
   await press("Undo import, b.csv");
   expect(sent).toMatchObject([{ action: "undo-import", import: "two" }]);
+});
+
+it("opens the budgets from the month, for a first budget or another currency", () => {
+  const open = vi.fn();
+  render(<Status ctx={{ ...ctx, open }} data={{ month: "2026-12-01", today: "2026-12-16", home: "JPY", digits: 0, budget: null, forecast: null, before: null, limits: {}, categories: [], rows: [],
+    summary: { spent: 0, purchases: 0, refunds: 0, income: 0, later: 0 } } as never} />);
+  fireEvent.click(screen.getByRole("button", { name: "Set a monthly budget" }));
+  fireEvent.click(screen.getByRole("button", { name: "Currency: JPY" }));
+  expect(open.mock.calls).toEqual([["budgets"], ["budgets"]]);
 });

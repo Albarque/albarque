@@ -113,6 +113,16 @@ describe("the install dialog without an assistant", () => {
     expect(setup).toMatchObject({ read: false, log: false });
     expect(setup.chat ?? false).toBe(false);
   });
+  it.each([["en", "Currency", "USD"], ["ja", "通貨", "JPY"], ["zh-CN", "货币", "CNY"]] as const)("starts a new Expense book in the currency of %s", async (locale, label, currency) => {
+    await open(expensesExtension, locale);
+    expect(screen.getByLabelText(label)).toHaveProperty("value", currency);
+    expect(await save()).toMatchObject({ initial: { currency } });
+  });
+  it("starts it in the currency someone chose instead", async () => {
+    await open(expensesExtension, "ja");
+    fireEvent.change(screen.getByLabelText("通貨"), { target: { value: "VND" } });
+    expect(await save()).toMatchObject({ initial: { currency: "VND" } });
+  });
   it("stores Diary's reading, chat and reminder as off", async () => {
     await open(diaryExtension, "en");
     const setup = await save() as { read: boolean; companion: Record<string, unknown> };

@@ -10,6 +10,7 @@ import { extensionsApi } from "./extensions-client";
 import { text, type Copy } from "./copy";
 import { BillPayment, LinkPayment } from "./expenses/BillPayment";
 import { useSaved } from "./expenses/Coming";
+import { CurrencyOptions } from "./MoneyBlocks";
 import { money } from "./expenses/format";
 import styles from "./extensions.module.css";
 type Props = { view: BillOverview; manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void };
@@ -58,7 +59,7 @@ function BillForm({ bill, accept, view, manifest, locale, copy: t, busy, save, b
       <label>{label("service")}<input name="service" required maxLength={100} defaultValue={value("service")} /></label>
       <label>{label("biller")}<input name="biller" maxLength={100} defaultValue={value("biller")} /></label>
       <label>{label("amount")}<input type="number" name="amount" step=".001" min="0" max="100000000000" defaultValue={value("amount")} /></label>
-      <label>{label("currency")}<input name="currency" pattern="[A-Za-z]{3}" maxLength={3} defaultValue={value("currency", view.currency)} /></label>
+      <label>{label("currency")}<select name="currency" defaultValue={value("currency", view.currency)}>{value("currency", view.currency) ? null : <option value="">—</option>}<CurrencyOptions value={value("currency", view.currency)} locale={locale} /></select></label>
       <label>{label("cycle")}<select name="cycle" defaultValue={value("cycle", bill ? "" : "monthly")} required={tracking}><option value="">—</option>{cycles.map(c => <option value={c} key={c}>{text(cycleLabels[c], locale)}</option>)}</select></label>
       <label>{label("anchor")}<input type="date" name="anchor" required={tracking} defaultValue={value("anchor")} /></label>
       <label>{label("trial_end")}<input type="date" name="trial_end" defaultValue={value("trial_end")} /></label>

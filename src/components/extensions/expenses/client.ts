@@ -8,7 +8,7 @@ import type { EntryRow } from "@/lib/extensions/expense-book";
 import type { Copy } from "../copy";
 import { deviceTimeZone, onExtensionsChanged } from "../extensions-client";
 
-export type Ctx = { manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void; setAt?: (date: string) => void };
+export type Ctx = { manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void; setAt?: (date: string) => void; open?: (view: string) => void };
 
 async function json<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({})) as { error?: string };
@@ -95,11 +95,5 @@ export function useReveal(chosen: string | undefined) {
   return panel;
 }
 
-/**
- * Opens another view of this extension. The page keeps the chosen view to itself, so this presses
- * its tab. Where an edition has moved the view elsewhere there is no tab, and the address finds it.
- */
-export function openView(view: string, go: (href: string) => void) {
-  const tab = document.querySelector<HTMLButtonElement>(`[data-tour="view-${view}"]`);
-  if (tab) tab.click(); else go(`/extensions/expenses?view=${view}`);
-}
+/** Opens another view. The page does it, since some editions keep a view in Settings, where there is no tab to press. */
+export function openView(view: string, ctx: Ctx) { ctx.open?.(view); }
