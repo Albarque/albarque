@@ -31,10 +31,10 @@ describe("Diary's privacy settings", () => {
 });
 
 type Companion = Extract<ResolvedBlock, { type: "companion" }>;
-const showDrafts = (learning: boolean | null, asked: boolean) => render(<CompanionBlock ctx={{ manifest: diaryExtension, locale: "en", copy: copyFor("en"), reload: vi.fn() }} block={{
+const showDrafts = (learning: boolean | null, asked: boolean, id = "draft") => render(<CompanionBlock ctx={{ manifest: diaryExtension, locale: "en", copy: copyFor("en"), reload: vi.fn() }} block={{
   type: "companion", label: "Alba", collection: "entries", fields: diaryExtension.companion!.fields, prompt: null,
   settings: { ...COMPANION_DEFAULTS, learning },
-  proposals: [{ id: "draft", date: "2026-12-05", excerpt: "", mark: null, media: [], template: null, layout: null, alba: true,
+  proposals: [{ id, date: "2026-12-05", excerpt: "", mark: null, media: [], template: null, layout: null, alba: true,
     ...(asked ? { asked: true as const } : {}), data: { date: "2026-12-05", author: "alba", status: "proposed", body: "We walked to the river." } }],
 } satisfies Companion} />);
 
@@ -45,6 +45,18 @@ describe("entries waiting to be kept", () => {
     expect(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /from now on/ })).toBeNull();
+  });
+  it("brings a draft into view when it arrives, once", () => {
+    const scroll = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      showDrafts(false, true, "arrives");
+      expect(scroll).toHaveBeenCalledTimes(1);
+      showDrafts(false, true, "arrives");
+      showDrafts(true, false, "evening");
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally { Element.prototype.scrollIntoView = before; }
   });
   it("still offers to write each day under an evening entry", () => {
     showDrafts(true, false);

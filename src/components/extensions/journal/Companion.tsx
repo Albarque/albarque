@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookHeart, MessageCircleQuestion, Sparkles } from "lucide-react";
 import type { CompanionSettings } from "@/lib/extensions/companion";
 import { hasAssistant } from "@/lib/extensions/edition";
@@ -59,15 +59,24 @@ function Question({ ctx, prompt, onDone }: { ctx: JournalCtx; prompt: { id: stri
     </section>
   );
 }
+/** Drafts already brought into view, so that rereading the page never moves it again. */
+const brought = new Set<string>();
 function Proposal({ ctx, block, entry, first, onDone }: { ctx: JournalCtx; block: Block<"companion">; entry: Block<"companion">["proposals"][number]; first: boolean; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // It arrives above the conversation that asked for it, where the browser would keep it scrolled out of sight.
+    if (!entry.asked || brought.has(entry.id)) return;
+    brought.add(entry.id);
+    card.current?.scrollIntoView?.({ block: "nearest" });
+  }, [entry.asked, entry.id]);
   const decide = (decision: "keep" | "discard" | "always") => {
     setBusy(true);
     companionApi.decide(ctx.manifest.id, entry.id, decision).then(onDone).catch(() => { setFailed(true); setBusy(false); });
   };
   return (
-    <div className={styles.proposal}>
+    <div ref={card} className={styles.proposal}>
       <p className={styles.subhead}><BookHeart size={14} aria-hidden="true" />{entry.recap === "week"
         ? ctx.copy(`${ASSISTANT_NAME} looked back on your week. Keep it?`, `${ASSISTANT_NAME} 回顾了你的这一周，要保留吗？`, `${ASSISTANT_NAME} が今週をふりかえりました。残しますか？`)
         : entry.recap === "year"
