@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { onChange } from "@/lib/change-events";
 import { navigateClient } from "@/lib/client-navigation";
 import { useProductTransport } from "@/lib/product-transport/context";
@@ -8,8 +8,8 @@ import { getCachedInboxLabels, warmInboxLabels } from "../manager-workspace/inbo
 import { InboxFolderNav } from "../manager-workspace/inbox/inbox-folder-nav";
 import { ProviderFolderNav } from "../manager-workspace/inbox/provider-folder-nav";
 import { folderSearchQuery } from "@/lib/mail-folders-client";
-import { backFromOnlyInboxCategory, inboxOnlyViewScope, inboxSelectionTarget, readInboxChipSelections, recentPicksBeforeClick, saveInboxChipSelections, setPicksBeforeClick, showOnlyInboxCategory } from "@/lib/inbox-view-selection";
-import { useInboxOnlyView, useSidebarInboxAccounts, useSidebarMailbox } from "@/lib/use-inbox-view-selection";
+import { inboxEffectivePicks, inboxMailStatuses, inboxViewQuery, backFromOnlyInboxCategory, inboxOnlyViewScope, inboxSelectionTarget, readInboxChipSelections, recentPicksBeforeClick, saveInboxChipSelections, setPicksBeforeClick, showOnlyInboxCategory } from "@/lib/inbox-view-selection";
+import { useInboxLeftOut, useInboxOnlyView, useSidebarInboxAccounts, useSidebarMailbox } from "@/lib/use-inbox-view-selection";
 import { SidebarMailboxes } from "./SidebarMailboxes";
 /**
  * Mail status and categories in the sidebar while the Inbox page is not showing its own list.
@@ -26,6 +26,14 @@ export function SidebarInboxSections({ userId, counts, unreadCounts }: {
   // Picks belong to the Inbox page's account filter while it shows another mailbox, as on the Inbox
   // page itself; off it the Inbox opens on all accounts ("").
   const accountKey = useSidebarInboxAccounts();
+  const leftOut = useInboxLeftOut();
+  const query = useMemo(() => {
+    const picks = inboxEffectivePicks({ statuses: [], categories: [] }, leftOut, "");
+    return inboxViewQuery(inboxMailStatuses(null, picks), picks, {
+      accountIds: accountKey ? accountKey.split(",") : [], snoozed: false, muted: false,
+      flag: "all", flagged: false, unread: false, priority: "all", q: "", sort: "newest",
+    });
+  }, [accountKey, leftOut]);
   const [labels, setLabels] = useState<EmailLabelWithCounts[]>(() => getCachedInboxLabels(userId) ?? []);
 
   useEffect(() => {
@@ -81,6 +89,7 @@ export function SidebarInboxSections({ userId, counts, unreadCounts }: {
     statuses={[]}
     categories={[]}
     labels={labels}
+    categoryScope={{ query, userId, mailInbox: transport.mailInbox }}
     counts={unreadCounts}
     openCounts={counts}
     onStatuses={next => open(next, [])}

@@ -11,6 +11,7 @@ import { useInboxMailboxState } from "./inbox/use-inbox-mailbox-state";
 import { useMailAccounts } from "@/components/email/use-mail-accounts";
 import { MailAccountPicker } from "@/components/email/MailAccountPicker";
 import { EmailSearchTools, MailboxSearch } from "@/components/email/EmailSearchTools";
+import { inboxMatchingCount } from "@/lib/inbox-queues";
 import { InboxSelectionChips } from "./inbox/inbox-selection-chips";
 import { candidateInboxPrefetchQueries, inboxPrefetchQuery } from "./inbox/inbox-prefetch";
 import { InboxFolderNav, INBOX_MESSAGE_DRAG_TYPE } from "./inbox/inbox-folder-nav";
@@ -845,13 +846,13 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
   const unpinnedMessages = groupedVisibleMessages.filter(
     (message) => message.isPinned !== true,
   );
-  const effectiveMailStatuses = mailStatusFilter;
   const matchingMessageCount = displayedInboxPage
-    ? effectiveMailStatuses.reduce(
-        (total, workflow) => total + displayedInboxPage.counts[workflow],
-        0,
-      )
+    ? inboxMatchingCount(activeInboxQuery, displayedInboxPage)
     : visibleMessages.length;
+  const categoryScope = active ? {
+    query: activeInboxQuery, mailInbox: transport.mailInbox, userId: manager.userId,
+    messages: displayedInboxPage?.messages, savingReadState: Array.from(readState.mutations.values()).some(change => change.settledRevision === undefined),
+  } : undefined;
   const trashCount = displayedInboxPage?.counts.trash ?? 0;
   const selectedBulkCount =
     bulkSelection.mode === "query"
@@ -2114,6 +2115,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
                 statuses={statusSelection}
                 categories={categoryFilter}
                 labels={categoryLabels}
+                categoryScope={categoryScope}
                 counts={displayedInboxUnreadCounts}
                 openCounts={displayedInboxCounts}
                 onStatus={status => updateChipSelections(cycleInboxChip(withoutMailFolders(statusSelection), status), categoryFilter)}
@@ -2130,6 +2132,7 @@ function InboxListSurface({ active = true }: { active?: boolean } = {}) {
           statuses={statusSelection}
           categories={categoryFilter}
           labels={categoryLabels}
+          categoryScope={categoryScope}
           counts={displayedInboxUnreadCounts}
           openCounts={displayedInboxCounts}
           onStatuses={next => updateChipSelections(withoutMailFolders(next), categoryFilter)}

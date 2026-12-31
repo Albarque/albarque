@@ -127,9 +127,9 @@ export function normalizeTokens(values: unknown[]): string[] {
 export function inboxQueryKey(query: InboxQuery) {
   return [canonicalTokens(query.workflows).join(",") || "all-workflows", query.sort, query.priority, query.flag, query.flagged ? "flagged" : "all-markers", query.unread ? "unread" : "all-read-states", canonicalTokens(query.category).join(",") || "all", query.q, ...accountScopeKey(query), ...(query.includeOutgoing ? ["outgoing"] : []), ...(query.conversations ? ["conversations"] : []), ...(query.snoozed ? ["snoozed"] : []), ...(query.muted ? ["muted"] : [])].join("|");
 }
-/** The scope a count bundle depends on: the query without its workflows, read filter, sort or view. */
+/** The scope a count bundle depends on: the query without its workflows, read filter or sort. */
 export function inboxCountScopeKey(userId: string, query: InboxQuery) {
-  return [userId, query.priority, query.flag, query.flagged ? "flagged" : "all-markers", canonicalTokens(query.category).join(",") || "all", query.q, ...accountScopeKey(query), ...(query.includeOutgoing ? ["outgoing"] : []), ...(query.conversations ? ["conversations"] : [])].join("|");
+  return [userId, query.priority, query.flag, query.flagged ? "flagged" : "all-markers", canonicalTokens(query.category).join(",") || "all", query.q, ...accountScopeKey(query), ...(query.includeOutgoing ? ["outgoing"] : []), ...(query.conversations ? ["conversations"] : []), ...(query.snoozed ? ["snoozed"] : []), ...(query.muted ? ["muted"] : [])].join("|");
 }
 /**
  * The filters a server list, count or all-matching selection applies for a query. Every server path
@@ -166,7 +166,7 @@ export function inboxQueryFilters(query: InboxQuery): InboxQueryFilters {
     ...(query.muted ? { muted: true as const } : {}),
   };
 }
-/** The filters of a count bundle, the same scope as `inboxCountScopeKey`. */
+/** Ordinary Inbox count filters. Snoozed and Muted counts use the conversation list query. */
 export function inboxCountFilters(query: InboxQuery): Omit<InboxQueryFilters, "unread" | "snoozed" | "muted"> {
   const { unread: _unread, snoozed: _snoozed, muted: _muted, ...filters } = inboxQueryFilters(query);
   return filters;

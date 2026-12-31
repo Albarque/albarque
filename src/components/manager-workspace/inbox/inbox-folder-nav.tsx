@@ -4,7 +4,7 @@ import { Check, ChevronDown, Eye, EyeOff, MailMinus, Minus, Pin, PinOff, Plus, R
 import { useLocale, useTranslations } from "next-intl";
 import type { EmailLabelWithCounts, InboxViewCounts } from "@/lib/types";
 import { MAX_INBOX_CATEGORIES, visibleMailStatuses } from "@/lib/inbox-query";
-import { useInboxFilterCounts, type InboxFilterCount } from "./use-inbox-filter-counts";
+import { useInboxFilterCounts, type CategoryCountScope, type InboxFilterCount } from "./use-inbox-filter-counts";
 import { cycleInboxChip, recentPicksBeforeClick, setCategoryHidden, setLeftOutOfInbox, setPicksBeforeClick, setSortingHidden, sortingKey } from "@/lib/inbox-view-selection";
 import { useHiddenSorting, useInboxLeftOut, useInboxOnlyView } from "@/lib/use-inbox-view-selection";
 import { setSidebarSectionOpen, useSidebarSectionOpen } from "@/components/chrome/sidebar-inbox-slot";
@@ -58,10 +58,11 @@ function keyTakenElsewhere(event: KeyboardEvent) {
     .some(element => element.getClientRects().length > 0);
 }
 export type InboxPicks = { statuses: string[]; categories: string[] };
-export function InboxFolderNav({ statuses, categories, labels, counts, openCounts, onStatuses, onCategories, onIntent, onManage, onCreate, onPin, pendingPinIds, onDropMessages, onlyCategory = null, onOnly, onBack }: {
+export function InboxFolderNav({ statuses, categories, labels, counts, openCounts, categoryScope, onStatuses, onCategories, onIntent, onManage, onCreate, onPin, pendingPinIds, onDropMessages, onlyCategory = null, onOnly, onBack }: {
   statuses: string[];
   categories: string[];
   labels: EmailLabelWithCounts[];
+  categoryScope?: CategoryCountScope;
   counts: InboxViewCounts | null;
   openCounts?: InboxViewCounts | null;
   onStatuses: (next: string[]) => void;
@@ -145,7 +146,9 @@ export function InboxFolderNav({ statuses, categories, labels, counts, openCount
   // Leaving every status out of the Inbox would empty it, so the last one can't be.
   const statusesInInbox = visibleMailStatuses.filter(status => !leftOut.has(sortingKey("status", status)));
 
-  const filterCounts = useInboxFilterCounts(counts, openCounts);
+  const hiddenOpen = showHidden.category || hiddenLabels.some(label => chosen(categories, label.slug) || label.slug === onlyCategory || label.slug === lingering);
+  const visibleLabels = hiddenOpen ? [...shown, ...hiddenLabels] : shown;
+  const filterCounts = useInboxFilterCounts(counts, openCounts, categoryScope, categoriesOpen ? visibleLabels : []);
   const isCombine = (event: ReactMouseEvent) => event.metaKey || event.ctrlKey;
   const selectionsFor = (kind: FolderKind) => kind === "status" ? statuses : categories;
   const applyFor = (kind: FolderKind) => kind === "status" ? onStatuses : onCategories;
@@ -315,7 +318,7 @@ export function InboxFolderNav({ statuses, categories, labels, counts, openCount
   }
 
   function categoryEntry(label: EmailLabelWithCounts, trailing: ReactNode) {
-    return entry("category", label.slug, label.name, filterCounts.category(label.counts.unread),
+    return entry("category", label.slug, label.name, filterCounts.category(label),
       event => onCategories(nextFolderSelection(categories, label.slug, isCombine(event))),
       () => onIntent(statuses, nextFolderSelection(categories, label.slug, false)),
       { drop: label, atLimit: categoryAtLimit(label.slug), trailing });
@@ -325,7 +328,7 @@ export function InboxFolderNav({ statuses, categories, labels, counts, openCount
   function hiddenCategoryList() {
     if (!hiddenLabels.length) return null;
     // A picked hidden category keeps the group open, so what is shown is never out of sight.
-    const open = showHidden.category || hiddenLabels.some(label => chosen(categories, label.slug) || label.slug === onlyCategory || label.slug === lingering);
+    const open = hiddenOpen;
     return <>
       <button type="button" className="om-inbox-folder-more" aria-expanded={open} aria-controls={`${idPrefix}-hidden-category`}
         title={copy("hiddenCategoriesHint")}
