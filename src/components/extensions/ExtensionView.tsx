@@ -34,7 +34,8 @@ function fieldOf(collection: ExtensionCollection, name: string) {
   return collection.fields.find((f) => f.name === name)!;
 }
 export function Blocks({ blocks, ctx }: { blocks: ResolvedBlock[]; ctx: Ctx }) {
-  return <>{blocks.map((block, index) => <Block key={index} block={block} ctx={ctx} />)}</>;
+  // By kind, not place: a block that appears above another must not rebuild the page someone is typing on.
+  return <>{blocks.map((block, index) => <Block key={`${block.type}-${blocks.slice(0, index).filter(other => other.type === block.type).length}`} block={block} ctx={ctx} />)}</>;
 }
 function Block({ block, ctx }: { block: ResolvedBlock; ctx: Ctx }) {
   switch (block.type) {

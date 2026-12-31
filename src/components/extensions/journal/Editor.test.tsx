@@ -1,9 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { diaryExtension } from "@/lib/extensions/bundled/diary";
+import { COMPANION_DEFAULTS } from "@/lib/extensions/companion";
 import { RICH_LIMITS } from "@/lib/extensions/journal";
 import type { ExtensionManifest } from "@/lib/extensions/manifest";
+import type { ResolvedBlock } from "@/lib/server/extensions/runtime";
 import { copyFor } from "../copy";
+import { Blocks } from "../ExtensionView";
 import type { Block } from "./context";
 import { DayPages, useDay } from "./Day";
 import { failure, fakeDialogs, fakeDiary, fields, photo, png, putAway, words, type FakeDiary } from "./diary-test-support";
@@ -123,6 +126,22 @@ describe("an entry left with nothing on it", () => {
 });
 
 describe("a save that is slow or fails", () => {
+  it("leaves the page alone when a draft appears above it", async () => {
+    const view = (drafts: boolean) => <Blocks ctx={ctx()} blocks={[
+      ...(drafts ? [{ type: "companion", label: "", collection: "entries", fields: diaryExtension.companion!.fields, settings: { ...COMPANION_DEFAULTS, learning: false }, prompt: null,
+        proposals: [{ id: "draft", date: today, excerpt: "", mark: null, media: [], template: null, layout: null, alba: true, asked: true, data: { date: today, author: "alba", status: "proposed", body: "A draft" } }] }] : []),
+      composer(),
+    ] as ResolvedBlock[]} />;
+    const { rerender } = render(view(false));
+    await act(() => vi.dynamicImportSettled());
+    const typing = page();
+    type("Half a sentence");
+    rerender(view(true));
+    await act(() => vi.dynamicImportSettled());
+    expect(screen.getByText("A draft")).toBeInTheDocument();
+    expect(page()).toBe(typing);
+    expect(typing).toHaveTextContent("Half a sentence");
+  });
   it("leaves the entry being written alone when an earlier one's save comes back", async () => {
     diary.put("rec_slow_a", { date: today, author: "you", body: words("First entry") });
     diary.put("rec_slow_b", { date: today, author: "you", body: words("Second entry") });
