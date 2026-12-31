@@ -40,6 +40,8 @@ export type NutritionData = {
   | { view: "week"; days: DayTotals[]; before: DayTotals[]; foods: FoodShare[]; weight: { from: number; to: number } | null }
   | { view: "foods"; recent: KnownFood[]; savedFoods: Row[]; savedMeals: Row[] }
   | { view: "goals"; weights: Row[]; profile: RecordData | null; logged: number; weighDays: number }
+  /** `readings` are newest first, by collection. `sharing` holds the settings that let an assistant read them, as `collection.field`. */
+  | { view: "measurements"; readings: Record<string, Row[]>; own: Row[]; sharing: Record<string, boolean>; profile: RecordData | null; weighDays: number }
 );
 export const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;

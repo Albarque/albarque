@@ -513,13 +513,23 @@ export class ExtensionRecords {
   async remove(collectionId: string, id: string) {
     this.collection(collectionId);
     const owners = optionCollections(this.base).get(collectionId);
-    const current = owners ? await this.get(collectionId, id) : undefined;
+    const owned = recordRules(this.manifest.id)?.owns?.[collectionId];
+    const current = owners || owned ? await this.get(collectionId, id) : undefined;
+    // First, so a delete that stops half way can be tried again.
+    if (owned && typeof current?.data[owned.key] === "string") await this.removeOwned(owned.collection, owned.field, String(current.data[owned.key]));
     const { data, error } = await this.scoped().delete().eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId).eq("id", id).select("data");
     if (error) throw new ExtensionError("unavailable");
     if (!data?.length) throw new ExtensionError("not_found");
     await this.dropMedia(recordMedia(this.manifest, collectionId, data[0].data));
     await this.afterWrite(collectionId);
     if (owners && typeof current?.data.key === "string") await this.retireOption(owners, current.data.key);
+  }
+
+  private async removeOwned(collectionId: string, field: string, key: string) {
+    for (;;) {
+      const rows = await this.list(collectionId, { match: { field, values: [key] } });
+      if (!rows.length || !(await this.removeMany(collectionId, rows.map((r) => r.id))).length) return;
+    }
   }
 
   /** Replace a record's source note (the host's own bookkeeping), leaving its data and updated time alone. */

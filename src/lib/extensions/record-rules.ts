@@ -1,5 +1,7 @@
 import { billProblems, EXPENSE_BOOK, paymentLinkProblem } from "./bills";
+import { NUTRITION } from "./access";
 import { transactionCurrency } from "./ledger";
+import { measureProblems, MEASURES, READINGS } from "./nutrition/measures";
 import type { RecordData } from "./records";
 type Lookup = (collection: string, id: string) => Promise<{ id: string; data: RecordData } | undefined>;
 /**
@@ -14,6 +16,8 @@ export type RecordRules = {
   check?(collection: string, data: RecordData): string[];
   /** Problems with a patch, given the current record and a way to read others. */
   checkPatch?(collection: string, current: RecordData, patch: RecordData, get: Lookup): Promise<string[]>;
+  /** Records that go when the one they belong to is deleted. Their `field` holds its `key`. */
+  owns?: Record<string, { collection: string; field: string; key: string }>;
 };
 /** Fields added after 0.1.7, per Expense book collection. */
 const NEWER_FIELDS: Record<string, string[]> = {
@@ -23,6 +27,7 @@ const NEWER_FIELDS: Record<string, string[]> = {
   category_rules: ["field"],
 };
 const rules: Record<string, RecordRules> = {
+  [NUTRITION]: { check: measureProblems, owns: { [MEASURES]: { collection: READINGS, field: "measure", key: "key" } } },
   [EXPENSE_BOOK]: {
     // Older versions reject an edit to a record that holds a field they don't know, so empty
     // newer fields (an unlinked payment's bill_id, an entry that isn't income or shared) are

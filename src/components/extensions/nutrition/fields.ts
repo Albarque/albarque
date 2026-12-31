@@ -2,6 +2,8 @@ import type { ExtensionField, ExtensionManifest } from "@/lib/extensions/manifes
 import type { RecordData } from "@/lib/extensions/records";
 import { toNumber } from "@/lib/extensions/nutrition/amount";
 import { NUTRIENTS, type Meal } from "@/lib/extensions/nutrition/model";
+import type { Metric } from "@/lib/extensions/nutrition/review";
+import { standing, type DayRange } from "@/lib/extensions/nutrition/ranges";
 import { text, type Copy } from "../copy";
 import { formatNumber } from "../format";
 import type { Actions } from "./use-nutrition";
@@ -99,4 +101,35 @@ export function formats(locale: string) {
     weekday: (day: string) => date(day, { weekday: "short" }),
     signed: (value: number, decimals = 1) => formatNumber(value, locale, decimals, true),
   };
+}
+/** What an amount is called: a food value, water, or minutes of exercise. */
+export function metricLabel(screen: Screen, metric: Metric) {
+  const collection = metric === "water" ? "water" : metric === "minutes" ? "exercise" : null;
+  return collection ? text(screen.manifest.collections.find((c) => c.id === collection)?.label, screen.locale) || metric : labelOf(screen, "food_entries", metric);
+}
+export function amountText({ copy, locale }: Pick<Screen, "copy" | "locale">, metric: Metric, value: number) {
+  const f = formats(locale);
+  if (metric === "kcal") return f.kcal(value);
+  if (metric === "water") return `${f.number(value)} ml`;
+  if (metric === "minutes") return copy(`${f.number(value)} min`, `${f.number(value)} 分钟`, `${f.number(value)}分`);
+  return f.grams(value);
+}
+/** A range as people read it: "180–240 g", "25 g or more", "up to 5 g". */
+export function rangeText(screen: Screen, { name, low, high }: DayRange) {
+  const { copy, locale } = screen;
+  if (low !== null && high !== null) return `${formats(locale).range(low, high)} ${name === "kcal" ? "kcal" : name === "water" ? "ml" : "g"}`;
+  const amount = amountText(screen, name, low ?? high ?? 0);
+  return low !== null ? copy(`${amount} or more`, `至少 ${amount}`, `${amount}以上`) : copy(`up to ${amount}`, `不超过 ${amount}`, `${amount}まで`);
+}
+/** Where an amount stands, in a few words. `live` is a day that isn't over, so there is still time for the rest. */
+export function standingText(screen: Screen, range: DayRange, value: number, live: boolean) {
+  const { copy } = screen;
+  const state = standing(range, value);
+  // Never "0 g to go": what is left is rounded up to something that shows.
+  const step = range.name === "kcal" || range.name === "water" ? 10 : range.name === "salt_g" ? 0.1 : 1;
+  const gap = (from: number, to: number) => amountText(screen, range.name, Math.ceil(Math.round(((to - from) / step) * 100) / 100) * step);
+  if (state === "under") { const left = gap(value, range.low!); return live ? copy(`${left} to go`, `还差 ${left}`, `あと ${left}`) : copy(`${left} short`, `少 ${left}`, `${left} 不足`); }
+  if (state === "over") { const more = gap(range.high!, value); return copy(`${more} over`, `超出 ${more}`, `${more} 超過`); }
+  if (range.low === null) { const room = Math.floor(Math.round(((range.high! - value) / step) * 100) / 100) * step; return live && room > 0 ? copy(`${amountText(screen, range.name, room)} left`, `还可吃 ${amountText(screen, range.name, room)}`, `残り ${amountText(screen, range.name, room)}`) : copy("Within the limit", "未超过上限", "上限内"); }
+  return range.high === null ? copy("Reached", "已达到", "達成") : copy("In range", "在范围内", "範囲内");
 }

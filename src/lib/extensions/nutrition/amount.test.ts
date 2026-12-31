@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RecordData } from "../records";
 import { plainText, readMeasures, toNumber } from "./amount";
 import { knownFoods } from "./model";
 import { searchFoods, shareOf, shareToOffer } from "./search";
 import { ALSO, LEADS_TO, ONE, TYPICAL_FOODS } from "./typical-foods";
 
+// An edition can know more foods. What an amount means is read against the common ones.
+vi.mock("./more-foods", () => ({ moreFoods: () => [] }));
 type Sources = Parameters<typeof searchFoods>[0];
 const none: Sources = { recent: [], savedFoods: [], savedMeals: [] };
 const LOCALES = ["en", "zh-CN", "ja"] as const;

@@ -80,6 +80,34 @@ describe("Nutrition targets", () => {
   });
 });
 
+describe("goals and their ranges", () => {
+  const steady = { goal: "maintain" };
+  it("keeps the weight and raises protein for recomposition", async () => {
+    const [keep, recomp] = await Promise.all([targets(steady), targets({ goal: "recomp" })]);
+    expect(recomp).toMatchObject({ kcal: keep.kcal, plan_rate: 0, protein_g: 136, protein_high: 163 });
+    expect(keep).toMatchObject({ protein_g: 95, protein_high: 122 });
+  });
+  it("moves calories from fat to carbohydrate for endurance", async () => {
+    const [keep, endurance] = await Promise.all([targets(steady), targets({ goal: "endurance" })]);
+    expect(endurance.kcal).toBe(keep.kcal);
+    expect(endurance.carbs_g).toBeGreaterThan(keep.carbs_g);
+    for (const [t, top] of [[keep, 0.35], [endurance, 0.3]] as const) expect(t.fat_high).toBe(Math.round(t.kcal * top / 9));
+    expect([endurance.fat_low < endurance.fat_g, endurance.fat_g < endurance.fat_high]).toEqual([true, true]);
+  });
+  it("gives a wider calorie range when there is no weight to reach", async () => {
+    const t = await targets({ goal: "healthy" });
+    expect([t.kcal_low, t.kcal_high]).toEqual([0.85, 1.15].map((n) => Math.round((t.kcal * n) / 10) * 10));
+  });
+  it("has every number for every goal", async () => {
+    const goals = nutritionExtension.collections.find((c) => c.id === "profile")!.fields.find((f) => f.name === "goal")!;
+    for (const goal of goals.options!) {
+      const t = await targets({ goal });
+      for (const [low, high] of [["kcal_low", "kcal_high"], ["protein_g", "protein_high"], ["carbs_low", "carbs_high"], ["fat_low", "fat_high"]]) expect(t[low], `${goal} ${low}`).toBeLessThan(t[high]);
+      expect(goals.optionLabels![goal]).toMatchObject({ en: expect.any(String), "zh-CN": expect.any(String), ja: expect.any(String) });
+    }
+  });
+});
+
 describe("the Nutrition report", () => {
   it("counts exactly 5 g of salt as within the limit, and unknown salt as unknown", async () => {
     const food_entries = [...meals(3, 3, 1500, { salt_g: 5 }), ...meals(2, 2, 1500, { salt_g: 5.1 }), ...meals(1, 1, 1500)];
@@ -220,6 +248,18 @@ describe("the Nutrition screens' data", () => {
   it("sorts foods the way people count, and counts whole days for the plan", async () => {
     expect((await view("foods")).savedFoods.map((r) => r.data.name)).toEqual(["Bar 2", "Bar 10"]);
     expect(await view("goals")).toMatchObject({ logged: 2, weighDays: 2, profile: null });
+  });
+  it("has a year of readings, the user's own measurements and which of them are shared", async () => {
+    const collections = nutritionExtension.collections.map((c) => c.id === "body_stats" ? { ...c, measures: [{ ...c.measures![0], share: { collection: "settings", field: "share_weight" } }] } : c);
+    const manifest = { ...nutritionExtension, collections };
+    const own = { key: "hr", name: "Heart rate", unit: "bpm", share: true };
+    const data = await view("measurements", { manifest }, {
+      ...rows, settings: [{ share_weight: true }], measures: [own],
+      body_stats: [...weighIns([364, 70], [365, 71], [40, 69], [3, 68], [1, 67.5])], measure_entries: [{ measure: "hr", date: ago(2), value: 60 }, { measure: "hr", date: addDays(today, 1), value: 61 }],
+    });
+    expect(data.readings.body_stats.map((r) => r.data.weight_kg)).toEqual([67.5, 68, 69, 70]);
+    expect(data.readings.measure_entries).toHaveLength(1);
+    expect(data).toMatchObject({ own: [{ data: own }], sharing: { "settings.share_weight": true }, weighDays: 2, profile: null });
   });
   it("adds nothing to other extensions or unknown views", async () => {
     const manifest = { ...nutritionExtension, views: [...nutritionExtension.views, { id: "extra", label: { en: "Extra" }, blocks: [] }] };

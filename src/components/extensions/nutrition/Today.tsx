@@ -6,7 +6,7 @@ import type { NutritionData } from "@/lib/extensions/nutrition/model";
 import { ExtensionAgent } from "../ExtensionAgent";
 import { Composer } from "./Composer";
 import { DayExtras } from "./DayExtras";
-import { DayLine, DaySummary } from "./DaySummary";
+import { DaySummary } from "./DaySummary";
 import { MealList } from "./MealList";
 import { FIRST_DAY, formats, type Screen } from "./fields";
 import styles from "./nutrition.module.css";
@@ -70,16 +70,13 @@ export function Today({ screen, data, day, ask, failed }: { screen: Screen; data
         <DayInput date={day} today={data.today} label={copy("Go to a day", "前往某天", "日付へ移動")} go={go} />
         {!isToday ? <button type="button" className="om-button om-button-secondary" onClick={() => go(data.today)}>{copy("Back to today", "回到今天", "今日に戻る")}</button> : null}
       </div>
-      {other ? null : <DayLine screen={screen} data={data} />}
+      {other ? null : <DaySummary screen={screen} data={data} />}
       <div className={styles.columns} aria-busy={(day !== data.date && !failed) || undefined}>
         <div className={styles.main}>
           <ExtensionAgent manifest={screen.manifest} locale={locale} copy={copy} day={isToday ? undefined : day} reload={screen.reload}><Composer key={visit} screen={screen} data={data} day={day} /></ExtensionAgent>
           {other ? null : <MealList key={`meals-${data.date}`} screen={screen} data={data} />}
         </div>
         <div className={styles.aside}>
-          {other ? null : <DaySummary screen={screen} data={data}>
-            {!data.targets ? <p className={styles.hint}>{copy("Want something to compare with? ", "想要一个参考范围？", "目安と比べたいときは、")}<button type="button" className={styles.link} onClick={() => screen.selectView("goals")}>{copy("Work out my daily range", "计算我的每日范围", "1日の目安を計算する")}</button></p> : null}
-          </DaySummary>}
           {other ? null : <DayExtras key={`extras-${visit}`} screen={screen} data={data} day={day} />}
         </div>
       </div>

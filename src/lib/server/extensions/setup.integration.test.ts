@@ -73,3 +73,27 @@ describe("connecting Nutrition and Workout", () => {
     expect(await overview()).toBeDefined();
   });
 });
+
+describe("measurements of one's own", () => {
+  it("go with all their readings when deleted, and leave the others alone", async () => {
+    await configure(nutritionExtension);
+    const { records } = await openExtension(LOCAL_USER_ID, nutritionExtension.id);
+    const pulse = await records.insert("measures", { key: "a", name: "Pulse" });
+    await records.insert("measures", { key: "b", name: "Sleep" });
+    const first = await records.insert("measure_entries", { measure: "a", date: "2026-12-30", value: 60 });
+    await records.insert("measure_entries", { measure: "b", date: "2026-12-30", value: 7 });
+    // More than one read returns.
+    const more = Array.from({ length: 2300 }, () => ({ ...first, id: crypto.randomUUID() }));
+    for (let i = 0; i < more.length; i += 100) await records.restore(more.slice(i, i + 100));
+    await records.remove("measures", pulse.id);
+    expect((await records.list("measures")).map((r) => r.data.name)).toEqual(["Sleep"]);
+    expect((await records.list("measure_entries")).map((r) => r.data)).toMatchObject([{ measure: "b", value: 7 }]);
+  });
+  it("refuse a target that ends before it starts", async () => {
+    await configure(nutritionExtension);
+    const { records } = await openExtension(LOCAL_USER_ID, nutritionExtension.id);
+    await expect(records.insert("measures", { key: "a", name: "Pulse", low: 60, high: 50 })).rejects.toThrow();
+    const row = await records.insert("measures", { key: "a", name: "Pulse", low: 50, high: 60 });
+    await expect(records.update("measures", row.id, { high: 40 })).rejects.toThrow();
+  });
+});

@@ -7,6 +7,7 @@ import type { Copy } from "../copy";
 import { Blocks } from "../ExtensionView";
 import { Foods } from "./Foods";
 import { Goals } from "./Goals";
+import { Measurements } from "./Measurements";
 import { Today } from "./Today";
 import { Week } from "./Week";
 import type { Screen } from "./fields";
@@ -63,7 +64,7 @@ export function NutritionView({ data: latest, saves, failed, blocks, manifest, l
   return (
     <div className={styles.screens} onKeyDownCapture={onKey} onClickCapture={onPress}>
       <Elsewhere screen={screen} />
-      {data.view === "today" ? <Today screen={screen} data={data} day={day!} ask={(next) => setAsked({ from: data.date, day: next })} failed={failed} /> : data.view === "week" ? <Week screen={screen} data={data} /> : data.view === "foods" ? <Foods screen={screen} data={data} /> : <Goals screen={screen} data={data} editProfile={hasForm("profile")} />}
+      {data.view === "today" ? <Today screen={screen} data={data} day={day!} ask={(next) => setAsked({ from: data.date, day: next })} failed={failed} /> : data.view === "week" ? <Week screen={screen} data={data} /> : data.view === "foods" ? <Foods screen={screen} data={data} /> : data.view === "measurements" ? <Measurements screen={screen} data={data} /> : <Goals screen={screen} data={data} editProfile={hasForm("profile")} />}
       {rest.length ? <div className={styles.rest}><Blocks blocks={rest} ctx={{ manifest, locale, copy, reload }} /></div> : null}
     </div>
   );

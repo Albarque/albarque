@@ -1,4 +1,5 @@
 import { foodKey, knownFoods, pastMeals, RECENT_DAYS, sumFoods, num, PARTIAL_DAY_KCAL, type DayTotals, type FoodShare, type NutritionData, type Row } from "@/lib/extensions/nutrition/model";
+import { MEASURE_DAYS, MEASURES, READINGS } from "@/lib/extensions/nutrition/measures";
 import { addDays, matchText } from "@/lib/extensions/records";
 import type { compute, ExtensionContext } from "./runtime";
 import type { StoredRecord } from "./store";
@@ -34,7 +35,7 @@ function shares(food: StoredRecord[]): FoodShare[] {
  * for the weekly review. `at` moves Today to an earlier day; a later one is ignored.
  */
 export async function nutritionView(context: ExtensionContext, view: string, computed: Computed): Promise<NutritionData | undefined> {
-  if (!["today", "week", "foods", "goals"].includes(view)) return undefined;
+  if (!["today", "week", "measurements", "foods", "goals"].includes(view)) return undefined;
   const { records, today } = context;
   const [target, daily] = await Promise.all([computed("targets"), computed("daily_goals")]);
   const base = { targets: target.ok ? target.outputs : null, missing: target.ok ? [] : target.missing, waterGoal: daily.ok ? daily.outputs.water_ml ?? null : null, today };
@@ -44,6 +45,20 @@ export async function nutritionView(context: ExtensionContext, view: string, com
   };
   const recent = (day?: string) => records.list("food_entries", { from: addDays(today, 1 - RECENT_DAYS), to: today }).then((rows) => ({ rows, foods: knownFoods(rows, day) }));
   if (view === "foods") return { ...base, view, recent: (await recent()).foods, ...await saved() };
+  if (view === "measurements") {
+    const collections = context.manifest.collections.filter((c) => c.measures || c.id === READINGS);
+    const settings = [...new Map(collections.flatMap((c) => c.measures ?? []).flatMap((m) => (m.share ? [[`${m.share.collection}.${m.share.field}`, m.share] as const] : [])))];
+    const [lists, own, profile, shared] = await Promise.all([
+      Promise.all(collections.map((c) => records.list(c.id, { from: addDays(today, 1 - MEASURE_DAYS), to: today }))), records.list(MEASURES), records.single("profile"),
+      Promise.all(settings.map(([, share]) => records.single(share.collection))),
+    ]);
+    const readings = Object.fromEntries(collections.map((c, i) => [c.id, lists[i].map(row)]));
+    const month = (readings.body_stats ?? []).filter((r) => String(r.data.date) > addDays(today, -30));
+    return {
+      ...base, view, readings, own: own.map(row), profile: profile?.data ?? null, weighDays: new Set(month.map((r) => r.data.date)).size,
+      sharing: Object.fromEntries(settings.map(([name, share], i) => [name, shared[i]?.data[share.field] === true])),
+    };
+  }
   if (view === "goals") {
     const from = addDays(today, 1 - RECENT_DAYS);
     const [weights, profile, food] = await Promise.all([records.list("body_stats", { from, to: today }), records.single("profile"), records.list("food_entries", { from: addDays(today, -30), to: addDays(today, -1) })]);

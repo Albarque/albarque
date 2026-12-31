@@ -8,6 +8,7 @@ import { mealChoices, searchFoods, shareOf, suggestFoods, type FoodChoice, type 
 import { AskAmount } from "./AskAmount";
 import { useFocusBack } from "./use-nutrition";
 import { asUsualFood, NewFood, type Saving } from "./FoodForm";
+import { hasAssistant } from "@/lib/extensions/edition";
 import { deviceTimeZone } from "../extensions-client";
 import { deviceHour, deviceTime, foodValues, formats, type Screen } from "./fields";
 import { StatusLine } from "./StatusLine";
@@ -116,6 +117,10 @@ export function Composer({ screen, data, day }: { screen: Screen; data: Today; d
   const dayOf = (date: string) => (date === addDays(data.today, -1) && data.date === data.today ? copy("yesterday", "昨天", "昨日") : f.day(date));
   return (
     <section className={styles.card} aria-label={copy("Log food", "记录饮食", "食事を記録")} data-tour="nutrition-log">
+      <header>
+        <h2 className={styles.title}>{hasAssistant(screen.manifest) ? copy("Log food yourself", "自己记录饮食", "自分で食事を記録") : copy("Log food", "记录饮食", "食事を記録")}</h2>
+        <p className={styles.sub}>{copy("Find a food, or type in its label. For a meal, add one food after another.", "查找食物，或照着营养标签填写。一餐有多种食物时，逐个添加即可。", "食品を探すか、成分表示を見て入力します。1食分なら、続けて1品ずつ追加してください。")}{hasAssistant(screen.manifest) ? copy(" No AI is used here.", "这里不使用 AI。", "ここでは AI を使いません。") : null}</p>
+      </header>
       {creating !== null ? (
         <NewFood screen={screen} name={creating.name} grams={creating.grams} keep submit={submit} onAdd={addNew} onCancel={() => { setCreating(null); toSearch(); }} />
       ) : asking ? (

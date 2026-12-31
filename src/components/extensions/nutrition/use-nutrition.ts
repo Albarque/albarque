@@ -5,7 +5,7 @@ import type { Row } from "@/lib/extensions/nutrition/model";
 import type { Copy } from "../copy";
 import { announceExtensionsChanged, extensionsApi } from "../extensions-client";
 /** Where on the page a result belongs, so it is said next to what the person just did. */
-export type Place = "log" | "meals" | "water" | "exercise" | "weight" | "profile" | "foods" | "saved";
+export type Place = "log" | "meals" | "water" | "exercise" | "weight" | "profile" | "foods" | "saved" | "measures" | `measure:${string}`;
 /** The last change that worked. `from` is what had the keyboard when it began, when the keyboard should move to the message. */
 export type Done = { n: number; place: Place; scope: string; text: string; undo?: (pressedIn?: string) => void; from?: Element | null; pressedIn?: string };
 /**
@@ -31,8 +31,8 @@ type AddOptions = Say & {
 const NOTHING: State = { done: null, failures: [], pending: [], fresh: [], typing: 0 };
 /** Long enough to swallow the second half of a double click, short enough not to be noticed. */
 const HOLD_MS = 500;
-/** A batch id. `randomUUID` needs a secure page, which a phone on the home network doesn't have. */
-function newBatch() {
+/** A batch id, or another name nothing else has. `randomUUID` needs a secure page, which a phone on the home network doesn't have. */
+export function newBatch() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -218,7 +218,8 @@ export function useNutrition({ id, copy, scope, saves }: { id: string; copy: Cop
       },
     }, (pressed) => removeParts(place, parts, text, { undo, what, done, on, follow }, pressed), pressedIn);
   };
-  const remove = (place: Place, collection: string, rows: Row[], text: string, what: string) => removeParts(place, [{ collection, rows }], text, { what, follow: true });
+  /** `undo` is false for something that takes other records with it, which putting it back wouldn't bring back. */
+  const remove = (place: Place, collection: string, rows: Row[], text: string, what: string, undo = true) => removeParts(place, [{ collection, rows }], text, { what, undo, follow: true });
   /** Change some fields of a record. `before` holds their earlier values, for Undo. */
   const update = (place: Place, collection: string, changes: { id: string; data: RecordData; before?: RecordData }[], text: string, { what, form, done, on = scope, follow }: Say, pressedIn?: string) => {
     void run(saves, copy, {

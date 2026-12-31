@@ -70,6 +70,19 @@ export type ExtensionCollection = {
   single?: boolean;
   /** The date or datetime field that places a record in time, for "today" and charts. */
   dateField?: string;
+  /** Body measurements these records hold, each drawn as its own trend. */
+  measures?: ExtensionMeasure[];
+};
+export type ExtensionMeasure = {
+  id: string;
+  /** One number field, or two that are read together, such as the two of a blood pressure. */
+  fields: string[];
+  /** Its name, when that isn't the first field's. */
+  label?: Localized;
+  /** An enum field with each reading's unit, and what one of each unit is worth, so a trend has one scale. `usual` is where a new user starts. */
+  unit?: { field: string; values: Record<string, number>; usual?: Partial<Record<ExtensionLocale, string>> };
+  /** The yes/no setting that lets an assistant read it. Without one, it is read like any other record. */
+  share?: { collection: string; field: string };
 };
 /** A page look for records written in the composer. Templates are data: a paper, a font, a colour and optional section headings. */
 export type ExtensionTemplate = {
@@ -368,7 +381,7 @@ const FIELD_TYPES = new Set<FieldType>(["number", "integer", "string", "text", "
 const COMPOSER_ONLY = new Set<FieldType>(["richtext", "media"]);
 /** Field names the host writes itself. */
 const RESERVED_FIELDS = new Set(["id", "created_at", "updated_at"]);
-const MAX = { collections: 12, fields: 40, tools: 24, views: 8, blocks: 30, skill: 12_000, formulas: 32, templates: 16 };
+const MAX = { collections: 16, measures: 6, fields: 40, tools: 24, views: 8, blocks: 30, skill: 12_000, formulas: 32, templates: 16 };
 export class ManifestError extends Error {
   constructor(readonly problems: string[]) {
     super(`Extension manifest is not valid: ${problems.slice(0, 5).join("; ")}`);
@@ -442,6 +455,7 @@ export function validateManifest(input: unknown): ExtensionManifest {
         need(date && (date.type === "date" || date.type === "datetime"), `collection ${c.id} dateField must name a date or datetime field`);
       }
     }
+    checkMeasures(collections, need);
   }
   const fieldOf = (collection: string, field: string) => collections.get(collection)?.fields.find((f) => f.name === field);
   const hasDate = (collection: string) => Boolean(collections.get(collection)?.dateField);
@@ -867,6 +881,31 @@ function checkCompanion(m: ExtensionManifest, collections: Map<string, Extension
   const prompts = collections.get(c.prompts);
   if (need(prompts && !prompts.single && prompts.dateField, "companion prompts must be a dated list collection")) {
     need(types(c.prompts, { question: "text", answer: "text", state: "enum" }), "companion prompts need question and answer text fields and a state enum");
+  }
+}
+function checkMeasures(collections: Map<string, ExtensionCollection>, need: Need) {
+  const ids = new Set<string>();
+  for (const c of collections.values()) {
+    if (c.measures === undefined) continue;
+    if (!need(Array.isArray(c.measures) && c.measures.length > 0 && c.measures.length <= MAX.measures && c.dateField && !c.single, `collection ${c.id} measures need a dated list collection and 1-${MAX.measures} of them`)) continue;
+    const fieldOf = (name: unknown, collection = c) => (Array.isArray(collection.fields) ? collection.fields.find((f) => f?.name === name) : undefined);
+    for (const measure of c.measures) {
+      const where = `measure ${c.id}.${String(measure?.id)}`;
+      if (!need(measure && typeof measure.id === "string" && NAME.test(measure.id) && !ids.has(measure.id), `${where} needs a name of its own`)) continue;
+      ids.add(measure.id);
+      need(Array.isArray(measure.fields) && measure.fields.length > 0 && measure.fields.length <= 2 && new Set(measure.fields).size === measure.fields.length
+        && measure.fields.every((f) => ["number", "integer"].includes(fieldOf(f)?.type ?? "")), `${where} needs one or two number fields`);
+      if (measure.label !== undefined) need(localized(measure.label), `${where} label needs English text`);
+      if (measure.unit !== undefined) {
+        const { field, values, usual } = measure.unit ?? {}, options = fieldOf(field)?.options;
+        need(fieldOf(field)?.type === "enum" && values && options?.every((o) => typeof values[o] === "number" && values[o] > 0) && Object.keys(values).every((o) => options.includes(o))
+          && Object.entries(usual ?? {}).every(([locale, o]) => (EXTENSION_LOCALES as readonly string[]).includes(locale) && options.includes(String(o))), `${where} unit must give a number for every option of an enum field`);
+      }
+      if (measure.share !== undefined) {
+        const settings = collections.get(measure.share?.collection);
+        need(settings?.single && fieldOf(measure.share.field, settings)?.type === "boolean", `${where} share must name a yes/no field of a single-record collection`);
+      }
+    }
   }
 }
 function checkFunding(funding: ExtensionManifest["funding"], problems: string[]) {

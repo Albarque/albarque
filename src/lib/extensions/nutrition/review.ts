@@ -1,4 +1,5 @@
 import { PARTIAL_DAY_KCAL, UNKNOWN_SHARE, type DayTotals, type FoodShare, type Nutrient } from "./model";
+import { dayRanges, standing, TRACKED, type DayRange, type DayRanges, type Standing, type Tracked } from "./ranges";
 /** What a week (or month) of logs says, and the one thing worth doing about it. */
 export type NextStep =
   /** Too few whole days to say anything; `days` are the ones worth filling in. */
@@ -22,6 +23,9 @@ export type Review = {
   /** The change in average calories from the period before, or null when there is too little to compare. */
   change: number | null;
   inRange: number;
+  ranges: DayRanges;
+  /** How each amount did against its range. Water counts the days it was logged, the rest whole days. */
+  tallies: Record<Tracked, Tally>;
   protein: Tally;
   fibre: Tally;
   salt: Tally;
@@ -33,33 +37,57 @@ export type Review = {
 /** Whole days needed before the review draws a conclusion. */
 const ENOUGH = 3;
 export const isWhole = (day: DayTotals) => day.sums.kcal >= PARTIAL_DAY_KCAL;
+/** Whether foods without a value hold too much of a day for its total to mean anything. */
+const vague = (day: DayTotals, field: Nutrient) => (day.unknown[field] ?? 0) / Math.max(day.sums.kcal, 1) > UNKNOWN_SHARE;
+/** What the report can draw by day. */
+export type Metric = Tracked | "minutes";
+/** A day's amount, or null when nothing was logged. `sure` is false when the real one is likely higher. */
+export function dayAmount(day: DayTotals, metric: Metric): { value: number | null; sure: boolean } {
+  if (metric === "water") return { value: day.water, sure: true };
+  if (metric === "minutes") return { value: day.minutes || null, sure: true };
+  if (!day.entries) return { value: null, sure: true };
+  return { value: day.sums[metric], sure: isWhole(day) && (metric === "kcal" || !vague(day, metric)) };
+}
 const mean = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 /**
- * How many days met a minimum (or stayed under a maximum). Foods without a value can only make the
- * real total higher, so such a day still counts once its known total settles the question.
+ * Where a day stood, or null when its log can't tell. Foods without a value can only make the real
+ * total higher, so such a day still counts once what is known settles the question: over, or past a
+ * minimum with no top.
  */
-function tally(days: DayTotals[], field: Nutrient, limit: number | undefined, most = false): Tally {
-  let met = 0, known = 0;
-  const values: number[] = [];
-  for (const day of days) {
-    const unknown = (day.unknown[field] ?? 0) / Math.max(day.sums.kcal, 1) > UNKNOWN_SHARE;
-    const value = day.sums[field];
-    if (!unknown) values.push(value);
-    if (limit === undefined) continue;
-    const settled = value >= limit && !(most && value === limit);
-    if (unknown && !settled) continue;
-    known++;
-    if (most ? value <= limit : value >= limit) met++;
-  }
-  const average = mean(values);
-  return { met, known, average: average === null ? null : Math.round(average * 10) / 10 };
+export function dayStanding(day: DayTotals, range: DayRange): Standing | null {
+  const { name } = range, value = name === "water" ? day.water : day.sums[name];
+  if (value === null || (name !== "water" && !isWhole(day))) return null;
+  const state = standing(range, value);
+  return dayAmount(day, name).sure || state === "over" || (state === "in" && (range.high === null || range.soft)) ? state : null;
+}
+/** How many days stood within a range. */
+function tally(days: DayTotals[], range: DayRange): Tally {
+  const states = days.flatMap((day) => dayStanding(day, range) ?? []);
+  const average = mean(days.flatMap((day) => { const { value, sure } = dayAmount(day, range.name); return sure && value !== null ? [value] : []; }));
+  return { met: states.filter((state) => state === "in").length, known: states.length, average: average === null ? null : Math.round(average * 10) / 10 };
+}
+/** The foods that added the most of something over a period, with their share of the whole. */
+export function topFoods(foods: FoodShare[], field: Nutrient, count = 5) {
+  const all = foods.reduce((a, f) => a + f.sums[field], 0);
+  return foods.filter((f) => f.sums[field] > 0).sort((a, b) => b.sums[field] - a.sums[field]).slice(0, count)
+    .map((f) => ({ name: f.name, times: f.count, amount: f.sums[field], share: f.sums[field] / all }));
+}
+/** Where calories came from, in percent that add up to 100. Null when too few whole days have all three values. */
+export function calorieSplit(days: DayTotals[]) {
+  const known = days.filter((d) => isWhole(d) && !vague(d, "protein_g") && !vague(d, "carbs_g") && !vague(d, "fat_g"));
+  const parts = ([["protein_g", 4], ["carbs_g", 4], ["fat_g", 9]] as const).map(([name, kcal]) => ({ name, kcal: known.reduce((a, d) => a + d.sums[name] * kcal, 0) }));
+  const all = parts.reduce((a, p) => a + p.kcal, 0);
+  if (!all) return null;
+  const shares = parts.map((p) => ({ name: p.name, percent: Math.round((p.kcal / all) * 100) }));
+  shares[1].percent = 100 - shares[0].percent - shares[2].percent;
+  return { days: known.length, shares };
 }
 /** The user's own foods with the most of a nutrient in one go, or that added the most over the period. */
 function sources(foods: FoodShare[], field: Nutrient, least: number, whole = false) {
   return foods.map((f) => ({ name: f.name, amount: whole ? f.sums[field] : f.sums[field] / Math.max(f.count, 1) }))
     .filter((f) => f.amount >= least).sort((a, b) => b.amount - a.amount).slice(0, 3).map((f) => ({ name: f.name, amount: Math.round(f.amount * (field === "salt_g" ? 10 : 1)) / (field === "salt_g" ? 10 : 1) }));
 }
-export function reviewDays(input: { days: DayTotals[]; before: DayTotals[]; foods: FoodShare[] }, targets: Record<string, number> | null): Review {
+export function reviewDays(input: { days: DayTotals[]; before: DayTotals[]; foods: FoodShare[] }, targets: Record<string, number> | null, waterGoal: number | null = null): Review {
   const { days, foods } = input;
   const whole = days.filter(isWhole);
   const partial = days.filter((d) => d.entries > 0 && !isWhole(d)).map((d) => d.date);
@@ -67,10 +95,10 @@ export function reviewDays(input: { days: DayTotals[]; before: DayTotals[]; food
   const average = mean(whole.map((d) => d.sums.kcal));
   const earlier = input.before.filter(isWhole);
   const before = earlier.length >= ENOUGH && whole.length >= ENOUGH ? mean(earlier.map((d) => d.sums.kcal)) : null;
-  const protein = tally(whole, "protein_g", targets?.protein_g);
-  const fibre = tally(whole, "fibre_g", targets?.fibre_g);
-  const salt = tally(whole, "salt_g", targets?.salt_max_g, true);
   const watered = days.filter((d) => d.water !== null);
+  const ranges = dayRanges(targets, waterGoal);
+  const tallies = Object.fromEntries(TRACKED.map((name) => [name, tally(name === "water" ? watered : whole, ranges.of[name])])) as Record<Tracked, Tally>;
+  const { protein_g: protein, fibre_g: fibre, salt_g: salt } = tallies;
   const water = mean(watered.map((d) => d.water!));
   const often = (t: Tally) => t.known >= ENOUGH && t.known - t.met >= t.known / 2;
   const step = ((): NextStep => {
@@ -90,8 +118,7 @@ export function reviewDays(input: { days: DayTotals[]; before: DayTotals[]; food
   return {
     days: days.length, whole, partial, empty, average: average === null ? null : Math.round(average / 10) * 10,
     change: average !== null && before !== null ? Math.round((average - before) / 10) * 10 : null,
-    inRange: targets ? whole.filter((d) => d.sums.kcal >= targets.kcal_low && d.sums.kcal <= targets.kcal_high).length : 0,
-    protein, fibre, salt, water: water === null ? null : Math.round(water / 50) * 50,
+    inRange: tallies.kcal.met, ranges, tallies, protein, fibre, salt, water: water === null ? null : Math.round(water / 50) * 50,
     minutes: days.reduce((a, d) => a + d.minutes, 0), activeDays: days.filter((d) => d.minutes > 0).length, step,
   };
 }

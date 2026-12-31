@@ -42,20 +42,19 @@ function Weight({ screen, data, day }: Props) {
   return (
     <Extra icon={<Scale size={16} aria-hidden="true" />} title={copy("Weight", "体重", "体重")}
       value={weight ? <><strong>{f.number(weight.kg, 1)} kg</strong><span className={styles.sub}> {weight.date === data.date ? "" : f.shortDay(weight.date)}</span></> : <span className={styles.sub}>{copy("Not logged", "未记录", "未記録")}</span>}>
-      {open ? <WeighIn screen={screen} date={day} on={day} last={weight?.kg ?? null} close={() => { setOpen(false); back(); }} /> : <div className={styles.small}><button ref={opener} type="button" onClick={() => setOpen(true)}>{copy("Log weight", "记录体重", "体重を記録")}</button></div>}
+      {open ? <WeighIn screen={screen} date={day} last={weight?.kg ?? null} close={() => { setOpen(false); back(); }} /> : <div className={styles.small}><button ref={opener} type="button" onClick={() => setOpen(true)}>{copy("Log weight", "记录体重", "体重を記録")}</button><button type="button" className={styles.link} onClick={() => screen.selectView("measurements")}>{copy("See the trend", "查看趋势", "推移を見る")}</button></div>}
       <StatusLine screen={screen} place="weight" />
     </Extra>
   );
 }
-/** A weigh-in: the number, and a day that is already filled in. A day picked here holds for one weigh-in. */
-export function WeighIn({ screen, date, last, close, pickDay, on }: { screen: Screen; date: string; last: number | null; close?: () => void; pickDay?: boolean; on?: string }) {
+/** A weigh-in for the day on screen. */
+function WeighIn({ screen, date, last, close }: { screen: Screen; date: string; last: number | null; close: () => void }) {
   const { copy, locale, actions } = screen;
   const f = formats(locale);
-  const [draft, setDraft] = useState<{ weight_kg: string; date?: string }>({ weight_kg: "" });
+  const [draft, setDraft] = useState({ weight_kg: "" });
   const [problems, setProblems] = useState<Record<string, string>>({});
-  // On Goals this form never closes, so each day has its own record.
-  const form = useForm(actions, draft, `:${draft.date ?? date}`);
-  const cancel = close ? () => form.leave(close) : undefined;
+  const form = useForm(actions, draft, `:${date}`);
+  const cancel = () => form.leave(close);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const { data, problems: found } = readDraft(screen, "body_stats", { date, ...draft });
@@ -63,14 +62,13 @@ export function WeighIn({ screen, date, last, close, pickDay, on }: { screen: Sc
     if (Object.keys(found).length) return;
     const kg = `${f.number(Number(data.weight_kg), 1)} kg`;
     actions.add("weight", "body_stats", [data], copy(`${f.number(Number(data.weight_kg), 1)} kg saved for ${f.shortDay(String(data.date))}.`, `已保存${f.shortDay(String(data.date))}的体重 ${f.number(Number(data.weight_kg), 1)} 公斤。`, `${f.shortDay(String(data.date))}の体重 ${f.number(Number(data.weight_kg), 1)} kg を保存しました。`),
-      { form: form.id, what: copy(`The weight of ${kg}`, `体重 ${kg}`, `体重 ${kg}`), on, done: form.saved(() => { setDraft({ weight_kg: "" }); close?.(); }) });
+      { form: form.id, what: copy(`The weight of ${kg}`, `体重 ${kg}`, `体重 ${kg}`), on: date, done: form.saved(close) });
   };
   return (
-    <form className={styles.inlineForm} data-form={form.id} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape" && cancel) { e.stopPropagation(); cancel(); } }}>
-      <Field number required autoFocus={Boolean(close)} label={labelOf(screen, "body_stats", "weight_kg")} unit="kg" value={draft.weight_kg} problem={problems.weight_kg} placeholder={last ? f.number(last, 1) : undefined} onChange={(v) => setDraft((d) => ({ ...d, weight_kg: v }))} />
-      {pickDay ? <Field type="date" required label={labelOf(screen, "body_stats", "date")} max={date} value={draft.date ?? date} problem={problems.date} onChange={(v) => setDraft((d) => ({ ...d, date: v }))} /> : null}
+    <form className={styles.inlineForm} data-form={form.id} onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
+      <Field number required autoFocus label={labelOf(screen, "body_stats", "weight_kg")} unit="kg" value={draft.weight_kg} problem={problems.weight_kg} placeholder={last ? f.number(last, 1) : undefined} onChange={(v) => setDraft({ weight_kg: v })} />
       <button type="submit" className="om-button om-button-primary">{copy("Save", "保存", "保存")}</button>
-      {cancel ? <button type="button" className="om-button om-button-quiet" onClick={cancel}>{copy("Cancel", "取消", "キャンセル")}</button> : null}
+      <button type="button" className="om-button om-button-quiet" onClick={cancel}>{copy("Cancel", "取消", "キャンセル")}</button>
     </form>
   );
 }

@@ -1,6 +1,7 @@
 import type { RecordData } from "../records";
 import { isOne, isWhole, MANY, MAX_GRAMS, plainText, readings, readMeasures, readWeight, type Amount, type Measure } from "./amount";
 import { foodKey, groupMeals, num, type KnownFood, type Meal, type Row } from "./model";
+import { moreFoods, type MoreFood } from "./more-foods";
 import { ALSO, BY_CUP, DRY, LEADS_TO, ONE, POURS, TYPICAL_FOODS, typicalData, type TypicalFood } from "./typical-foods";
 /** What a food says about its own size, which is all a typed amount can be compared with. */
 export type Holds = {
@@ -156,6 +157,11 @@ function typicalChoice(food: TypicalFood, locale: string): FoodChoice {
   const data = typicalData(food, locale);
   return { kind: "typical", id: `typical:${food.id}`, name: String(data.item), portion: [food.portions[at(locale)], gramsText(data, locale)].join(" · "), data, count: 0, holds: typicalHolds(food, locale) };
 }
+function moreChoice({ id, portion, data }: MoreFood, locale: string): FoodChoice {
+  const measures = portion ? readMeasures(portion, locale).map((m) => ({ ...m, here: true })) : [];
+  return { kind: "typical", id: `more:${id}`, name: data.item, portion: [portion, gramsText(data, locale)].filter(Boolean).join(" · "), data, count: 0,
+    holds: { grams: data.grams, alone: measures[0]?.count ?? null, items: wholeOf(measures), servings: portion ? 1 : null, measures, portions: Boolean(portion), pours: false } };
+}
 /** Saved meals, ready to log whole. */
 export const mealChoices = (rows: Row[]) => groupMeals(rows).map((m): FoodChoice & { kind: "meal" } =>
   ({ kind: "meal", id: `meal:${m.name}`, name: m.name, items: m.items.map((r) => r.data), kcal: m.kcal, holds: { grams: null, alone: 1, items: 1, servings: 1, measures: [], portions: true, pours: false } }));
@@ -231,8 +237,20 @@ export function searchFoods(sources: Sources, typed: string, locale: string, lim
     const result = look(r.name);
     // What is left once every number is taken out only offers. So does a weight of oatmeal, which may be dry.
     const dry = DRY.has(foodKey(r.name)) && (r.amount?.kind === "weight" || (r.amount?.kind === "count" && r.amount.unit === "cup")) && result?.choices.some((c, i) => !i && BY_NAME.get(foodKey(c.name))?.food.id === "oats");
-    return result ? [{ ...result, sure: result.sure && !r.rest && !dry, amount: r.amount }] : [];
+    return result ? [{ ...result, name: r.name, sure: result.sure && !r.rest && !dry, amount: r.amount }] : [];
   });
   const best = results.find((r) => r.sure) ?? results.find((r) => r.choices.length);
-  return { amount: best?.amount ?? null, choices: best?.choices ?? [], sure: best?.sure ?? false, fresh };
+  // A larger catalogue fills the places that are left, or answers where nothing else does. What an amount means stays as it was.
+  const more = (name: string, listed: FoodChoice[]) => {
+    const names = new Set(listed.map((c) => foodKey(c.name))), wanted = words(name);
+    if (!/\p{L}/u.test(name) || listed.length >= limit) return [];
+    return moreFoods(name, locale, limit * 2).filter((m) => !COMMON.some((c) => c.food.fdc === m.fdc) && !names.has(foodKey(m.data.item))).slice(0, limit - listed.length)
+      .map((m) => ({ named: sameName(wanted, words(m.data.item)), choice: moreChoice(m, locale) }));
+  };
+  if (best) return { amount: best.amount, choices: [...best.choices, ...more(best.name, best.choices).map((m) => m.choice)], sure: best.sure, fresh };
+  for (const r of all) {
+    const found = more(r.name, []).sort((a, b) => Number(b.named) - Number(a.named));
+    if (found.length) return { amount: r.amount, choices: found.map((m) => m.choice), sure: !r.rest && found[0].named && !found[1]?.named, fresh };
+  }
+  return { amount: null, choices: [], sure: false, fresh };
 }

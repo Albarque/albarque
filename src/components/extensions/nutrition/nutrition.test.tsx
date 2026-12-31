@@ -120,11 +120,34 @@ describe("logging on Today", () => {
   it("states the day plainly, with estimates and unknown values marked", async () => {
     await open(day({ entries: [row("e1", { meal: "lunch", item: "Stew", kcal: 2300, confidence: "low" })] }));
     const summary = await screen.findByRole("region", { name: "The day so far" });
-    expect(summary).toHaveTextContent("2,300 kcal including estimates");
-    expect(summary).toHaveTextContent("About 320 above your range. One day makes little difference.");
+    expect(summary).toHaveTextContent("2,300kcalCalories including estimatesAbout 320 above your range. One day makes little difference.Your range 1,620–1,980 kcal");
     expect(summary).toHaveTextContent("Some foods have only calories");
-    expect(summary).toHaveTextContent("FatUnknown");
-    expect(summary).not.toHaveTextContent("0 g /");
+    expect(summary).toHaveTextContent("FatUnknown40–70 g");
+  });
+  it("shows every amount against its range", async () => {
+    await open(day({ targets: { ...targets, protein_high: 130 }, water: [row("w1", { ml: 1700 })], entries: [row("e1", { meal: "lunch", item: "Curry", kcal: 900, protein_g: 140, carbs_g: 120, fat_g: 45, fibre_g: 9.5, salt_g: 5.4 })] }));
+    const summary = await screen.findByRole("region", { name: "The day so far" });
+    // Protein past the top of its range is no reason to stop.
+    for (const line of ["Room for about 720 to 1,080 more.", "Protein140gIn range100–130 g", "Carbs120g60 g to go180–240 g", "Fat45gIn range40–70 g", "Fibre9.5g16 g to go25 g or more", "Salt5.4g0.4 g overup to 5 g", "Water1,700mlReached1,600 ml or more"]) expect(summary).toHaveTextContent(line);
+  });
+  it("compares with general ranges until there are own ones, and says so", async () => {
+    await open(day({ targets: null, waterGoal: null }));
+    const summary = await screen.findByRole("region", { name: "The day so far" });
+    expect(summary).toHaveTextContent("General range 1,800–2,200 kcal");
+    expect(summary).toHaveTextContent("These are general ranges for an adult who eats about 2,000 kcal a day.");
+    expect(summary).toHaveTextContent("Salt0g5 g leftup to 5 g");
+    fireEvent.click(within(summary).getByRole("button", { name: "Work out my daily range" }));
+    await waitFor(() => expect(view.mock.lastCall?.[1]).toBe("goals"));
+  });
+  it("says which way of logging uses no AI, where there is AI", async () => {
+    await open(day());
+    expect(await screen.findByRole("heading", { name: "Log food" })).toBeVisible();
+    expect(screen.queryByText(/No AI is used/)).toBeNull();
+    cleanup();
+    list.mockResolvedValue({ extensions: [{ manifest: { ...nutritionExtension, skill: "Help with meals." }, state: "ready", install: { settings: {} } }] } as never);
+    await open(day());
+    expect(await screen.findByRole("heading", { name: "Log food yourself" })).toBeVisible();
+    expect(screen.getByText(/No AI is used here/)).toBeVisible();
   });
   it("asks the server for another day, and offers no later one than today", async () => {
     await open(day());
@@ -149,6 +172,34 @@ describe("the other screens", () => {
     fireEvent.click(button("Sun, Dec 27: 300 kcal, logged in part"));
     await waitFor(() => expect(view.mock.lastCall?.slice(1, 5)).toEqual(["today", "en", 7, "2026-12-27"]));
   });
+  it("draws any amount by day, and lists them all against their ranges", async () => {
+    const days = [1700, 1750, 1800, 1700, 300, 0, 1750].map((kcal, i) => ({ ...totals(`2026-12-${23 + i}`, kcal, i === 0 ? 105 : 60), water: i < 2 ? 1700 : null, salt_g: 3 }));
+    days[1] = { ...days[1], unknown: { fibre_g: 900 } };
+    const foods = [{ name: "Tofu", count: 2, sums: { kcal: 200, protein_g: 30, fat_g: 0, carbs_g: 0, fibre_g: 0, salt_g: 0 } }, { name: "Rice", count: 5, sums: { kcal: 900, protein_g: 10, fat_g: 0, carbs_g: 0, fibre_g: 0, salt_g: 0 } }];
+    await open({ view: "week", today, targets, missing: [], waterGoal: 1600, days, before: [], weight: null, foods });
+    const table = await screen.findByRole("table"), line = (name: string) => within(within(table).getByRole("rowheader", { name }).closest("tr")!);
+    expect(line("Protein").getByText("69 g")).toBeVisible();
+    expect(line("Protein").getByText("1 of 5 days")).toBeVisible();
+    // 30 g is past the minimum already, whatever the rest had.
+    expect(line("Fibre").getByText("5 of 5 days")).toBeVisible();
+    expect(line("Water").getByText("2 of 2 days")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "What added the most calories" })).toBeVisible();
+    expect(screen.getAllByRole("listitem").find((e) => e.textContent?.startsWith("Rice"))).toHaveTextContent("Rice ×5900 kcal · 82%");
+    fireEvent.click(button("Protein"));
+    expect(button("Wed, Dec 23: 105 g, reached")).toBeVisible();
+    expect(button("Thu, Dec 24: 60 g, 40 g short")).toBeVisible();
+    expect(button("Mon, Dec 28: nothing logged")).toBeVisible();
+    expect(screen.getAllByRole("listitem").find((e) => e.textContent?.startsWith("Tofu"))).toHaveTextContent("Tofu ×230 g · 75%");
+    fireEvent.click(button("Fibre"));
+    expect(button("Thu, Dec 24: 30 g or more, as some foods have no value for it")).toBeVisible();
+  });
+  it("says where the calories came from, in parts that add up", async () => {
+    const days = [1700, 1750, 1800].map((kcal, i) => totals(`2026-12-${27 + i}`, kcal));
+    await open({ view: "week", today, targets, missing: [], waterGoal: null, days, before: [], weight: null, foods: [] });
+    const card = await screen.findByRole("region", { name: "Where your calories came from" });
+    // 240, 800 and 450 kcal a day.
+    expect(card).toHaveTextContent("Protein16%Carbs54%range 40–53%Fat30%range 20–35%");
+  });
   it("won't save a second usual food under the same name", async () => {
     await open({ view: "foods", today, targets, missing: [], waterGoal: null, recent: [], savedFoods: [row("f1", { name: "Granola", kcal: 200 })], savedMeals: [] });
     fireEvent.click(await screen.findByRole("button", { name: "New usual food" }));
@@ -160,6 +211,47 @@ describe("the other screens", () => {
   });
   const about = { sex: "female", age: 34, height_cm: 166, weight_kg: 54, activity: "light", goal: "maintain" };
   const goals = (t: object, profile: object = about) => open({ view: "goals", today, targets: { ...targets, healthy_min_kg: 40, plan_goal_kg: 0, weeks_to_goal: 0, resting_kcal: 1250, formula_maintenance: 1720, adaptive: 0, ...t }, missing: [], waterGoal: null, weights: [], profile, logged: 0, weighDays: 0 } as unknown as NutritionData);
+  const measurements = (patch: object = {}) => open({ view: "measurements", today, targets, missing: [], waterGoal: null, readings: { body_stats: [], measure_entries: [] }, own: [], sharing: {}, profile: about, weighDays: 4, ...patch } as unknown as NutritionData);
+  const weights = (t: object) => measurements({ targets: { ...targets, ...t }, readings: { body_stats: [row("w1", { date: today, weight_kg: 68 })] } });
+  it("lists a range for everything, with where it comes from, and offers goals beyond weight", async () => {
+    await goals({ protein_high: 130 });
+    const card = await screen.findByRole("region", { name: "Your daily range" });
+    for (const line of ["Protein100–130 gabout 1.5 g for each kg you weigh", "Fat40–70 g20–35% of your calories", "Saltup to 5 gthe World Health Organization's limit", "Water1,600 ml or more"]) expect(card).toHaveTextContent(line);
+    expect(card).toHaveTextContent("Worked out on this device from published formulas, without AI.");
+    fireEvent.click(button("Edit"));
+    for (const [name, words] of [["Body recomposition", /build muscle and lose fat/], ["Endurance training", /more carbohydrate, less fat/], ["Eat healthier", /No weight to reach/]] as const) {
+      fireEvent.click(button(name));
+      expect(screen.getByText(words)).toBeVisible();
+    }
+  });
+  it("draws a measurement of one's own with its target, and moves through it with the keys", async () => {
+    const own = [row("m1", { key: "hr", name: "Resting heart rate", unit: "bpm", low: 50, high: 60, share: false })];
+    const reading = (id: string, date: string, value: number) => row(id, { measure: "hr", date, value });
+    await measurements({ own, readings: { measure_entries: [reading("a", "2026-12-28", 58), reading("b", "2026-12-20", 61), reading("c", "2026-10-15", 66), reading("d", "2026-03-01", 70), row("e", { measure: "other", date: today, value: 1 })] } });
+    const card = await screen.findByRole("region", { name: "Resting heart rate" });
+    expect(card).toHaveTextContent("58 bpm Dec 28");
+    // Three months to start with, so the reading from March isn't in it.
+    expect(card).toHaveTextContent("Your target is 50–60 bpm. 1 of 3 readings were inside it.");
+    expect(card).toHaveTextContent("Change−8 bpm");
+    const chart = within(card).getByRole("group", { name: /^Resting heart rate from 66 bpm on Oct 15 to 58 bpm on Dec 28/ });
+    fireEvent.focus(chart);
+    expect(chart).toHaveTextContent("58 bpm, Mon, Dec 28");
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(chart).toHaveTextContent("61 bpm, Sun, Dec 20");
+    fireEvent.click(button("1 year"));
+    expect(card).toHaveTextContent("1 of 4 readings were inside it.");
+    fireEvent.click(button("30 days"));
+    expect(card).toHaveTextContent("1 of 2 readings were inside it.");
+  });
+  it("won't take a second measurement of the same name, or a target that ends before it starts", async () => {
+    await measurements({ own: [row("m1", { key: "sleep", name: "Sleep", unit: "h", share: false })] });
+    fireEvent.click(await screen.findByRole("button", { name: "Something of your own" }));
+    for (const [label, value] of [[/^Name/, "sleep"], [/^Target from/, "9"], [/^Target to/, "7"]] as const) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(button("Start tracking"));
+    expect(screen.getByLabelText(/^Name/)).toHaveAccessibleDescription("You already have this one.");
+    expect(screen.getByLabelText(/^Target to/)).toHaveAccessibleDescription("This should be more than where the target starts.");
+    expect(post).not.toHaveBeenCalled();
+  });
   it("says a target above what someone uses would add weight, not hold it steady", async () => {
     await goals({ weight_now: 45, maintenance_kcal: 924, kcal: 1200, kcal_low: 1200, kcal_high: 1320, plan_rate: -0.5, goal_rate_kg_week: -0.5, pace_kg_week: 0.25, plan_goal_kg: 41 }, { ...about, age: 85, height_cm: 145, weight_kg: 45, goal: "lose", goal_weight_kg: 41 });
     expect(await screen.findByText(/expect to gain about 0.25 kg a week rather than lose/)).toBeVisible();
@@ -193,15 +285,15 @@ describe("the other screens", () => {
     // Weigh-ins can't show a difference this small.
     [-0.07, -0.03, "close"], [-0.07, -0.13, "close"], [-0.12, 0.05, "higher"],
   ])("compares a plan of %d kg a week with %d", async (pace, trend, verdict) => {
-    await open({ view: "goals", today, targets: { ...targets, pace_known: 1, plan_rate: pace, goal_rate_kg_week: pace, pace_kg_week: pace, trend_kg_week: trend, pace_gap: Math.round((trend - pace) * 100) / 100 }, missing: [], waterGoal: null, weights: [row("w1", { date: today, weight_kg: 68 })], profile: about, logged: 20, weighDays: 4 });
+    await weights({ pace_known: 1, plan_rate: pace, goal_rate_kg_week: pace, pace_kg_week: pace, trend_kg_week: trend, pace_gap: Math.round((trend - pace) * 100) / 100 });
     const text = await screen.findByText(/^Over the last 30 days/);
     expect(text).toHaveTextContent({ close: "That's close to plan.", lower: "That's lower than planned.", higher: "That's higher than planned." }[verdict]!);
     if (pace === -0.25) expect(text).toHaveTextContent("aims for −0.25.");
   });
   it.each([[0, 0.5, null], [0, -0.26, "lower"], [0, -0.1, null], [0.21, 0.5, null]])("doesn't call gaining a slip, or losing on track, under the healthy range: %d, %d", async (pace, trend, verdict) => {
-    await open({ view: "goals", today, targets: { ...targets, weight_now: 43, healthy_min_kg: 47.4, pace_known: 1, plan_rate: pace, goal_rate_kg_week: -0.5, pace_kg_week: pace, trend_kg_week: trend, pace_gap: Math.round((trend - pace) * 100) / 100 }, missing: [], waterGoal: null, weights: [row("w1", { date: today, weight_kg: 43 })], profile: about, logged: 20, weighDays: 4 });
+    await weights({ weight_now: 43, healthy_min_kg: 47.4, pace_known: 1, plan_rate: pace, goal_rate_kg_week: -0.5, pace_kg_week: pace, trend_kg_week: trend, pace_gap: Math.round((trend - pace) * 100) / 100 });
     const text = await screen.findByText(/^Over the last 30 days/);
-    if (verdict) expect(text).toHaveTextContent("Eating nearer the top of your range is fine."); else expect(text.textContent).toMatch(/aims for [^ ]+\.$/);
+    if (verdict) expect(text).toHaveTextContent("Eating nearer the top of your range is fine."); else expect(text.textContent).toMatch(/aims (for [^ ]+|to keep it steady)\.$/);
   });
   it("mentions the lowest amount only when it changed the target", async () => {
     const steady = { plan_rate: 0, goal_rate_kg_week: 0, pace_kg_week: 0, weight_now: 54, maintenance_kcal: 1715, kcal: 1720, kcal_low: 1550, kcal_high: 1890 };

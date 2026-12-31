@@ -8,6 +8,8 @@ import type { RecordData } from "@/lib/extensions/records";
 import { extensionsApi } from "../extensions-client";
 import { ExtensionPage } from "../ExtensionPage";
 
+// An edition can know more foods, and these tests add ones that no list has.
+vi.mock("@/lib/extensions/nutrition/more-foods", () => ({ moreFoods: () => [] }));
 vi.mock("@/lib/client-navigation", async (original) => ({ ...await original<object>(), useAppNavigation: () => vi.fn() }));
 vi.mock("@/components/manager-workspace/page-header", () => ({ WorkspacePageHeader: ({ tabs, actions }: { tabs: ReactNode; actions: ReactNode }) => <header>{tabs}{actions}</header> }));
 
@@ -28,6 +30,7 @@ function answer(name: string, at?: string) {
   const base = { targets: null, missing: [], waterGoal: null, today }, date = at && at < today ? at : today;
   const newest = [...rows("food_entries")].reverse().sort((a, b) => String(b.data.date).localeCompare(String(a.data.date)));
   if (name === "goals") return { ...base, view: "goals", weights: [...rows("body_stats")].reverse(), profile, logged: 0, weighDays: 0, targets: profile ? { kcal: 1800, kcal_low: 1620, kcal_high: 1980 } : null };
+  if (name === "measurements") return { ...base, view: "measurements", readings: { body_stats: [...rows("body_stats")].reverse(), measure_entries: [...rows("measure_entries")].reverse() }, own: rows("measures"), sharing: {}, profile, weighDays: 0 };
   const saved = { savedFoods: rows("saved_foods"), savedMeals: [...rows("saved_meals")].reverse() };
   if (name === "foods") return { ...base, view: "foods", recent: knownFoods(newest), ...saved };
   const on = (collection: string) => rows(collection).filter((r) => r.data.date === date);
@@ -350,8 +353,9 @@ describe("editing a food", () => {
   });
   it("won't move a weigh-in there either", async () => {
     put("body_stats", { date: "2026-12-20", weight_kg: 66 });
-    await open("goals");
-    fireEvent.click(await screen.findByRole("button", { name: /66 kg/ }));
+    await open("measurements");
+    fireEvent.click(await screen.findByRole("button", { name: "See readings (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: /66 kg/ }));
     const dates = screen.getAllByLabelText("Date");
     fireEvent.change(dates.at(-1)!, { target: { value: "2027-12-20" } });
     fireEvent.submit(dates.at(-1)!);
@@ -428,16 +432,18 @@ describe("saved meals and weigh-ins", () => {
     expect(rows("body_stats")).toEqual([]);
   });
   it("starts the next weigh-in on today again, also after midnight", async () => {
-    await open("goals");
-    fireEvent.change(await screen.findByLabelText("Date"), { target: { value: "2026-12-20" } });
+    await open("measurements");
+    fireEvent.click(await screen.findByRole("button", { name: "Add a reading" }));
+    type("Date", "2026-12-20");
     const weight = within(screen.getByRole("region", { name: "Weight" }));
     fireEvent.change(weight.getByRole("textbox", { name: "Weight" }), { target: { value: "66" } });
     fireEvent.click(weight.getByRole("button", { name: "Save" }));
     await screen.findByText(/66 kg saved for Dec 20/);
-    expect(screen.getAllByLabelText("Date")[0]).toHaveValue("2026-12-30");
+    fireEvent.click(await screen.findByRole("button", { name: "Add a reading" }));
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-12-30");
     today = "2026-12-31";
     await act(async () => { window.dispatchEvent(new Event("focus")); });
-    await waitFor(() => expect(screen.getAllByLabelText("Date")[0]).toHaveValue("2026-12-31"));
+    await waitFor(() => expect(screen.getByLabelText("Date")).toHaveValue("2026-12-31"));
   });
 });
 
@@ -638,10 +644,9 @@ describe("one form, one record", () => {
     await open("goals");
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     type("Age", "35");
-    const card = within(screen.getByRole("region", { name: "Weight" }));
-    fireEvent.change(card.getAllByLabelText("Weight").find((e) => e.tagName === "INPUT")!, { target: { value: "66" } });
-    fireEvent.click(card.getByRole("button", { name: "Save" }));
-    await screen.findByText(/^66 kg saved/);
+    // Logged somewhere else while this form is open.
+    put("body_stats", { date: today, weight_kg: 66 });
+    await act(async () => { window.dispatchEvent(new Event("focus")); await sleep(20); });
     fireEvent.click(within(screen.getByRole("region", { name: "About you" })).getByRole("button", { name: "Save" }));
     await screen.findByText("Saved.");
     expect(rows("body_stats").map((r) => r.data.weight_kg)).toEqual([68, 66]);
@@ -1056,16 +1061,21 @@ describe("a second try after something else changed", () => {
   });
 });
 
-describe("weigh-ins on Goals", () => {
+describe("weigh-ins on Measurements", () => {
   beforeEach(() => { profile = { sex: "female" }; });
-  const weigh = async (kg: string, date: string) => { await screen.findAllByLabelText("Weight"); type("Weight", kg); type("Date", date); };
+  const weigh = async (kg: string, date: string) => {
+    await screen.findByRole("region", { name: "Weight" });
+    const add = screen.queryByRole("button", { name: "Add a reading" });
+    if (add) fireEvent.click(add);
+    type("Weight", kg); type("Date", date);
+  };
   const saved = () => rows("body_stats").map((r) => [r.data.date, r.data.weight_kg]);
   it("saves the one that failed and the next one", async () => {
-    await open("goals");
+    await open("measurements");
     offline();
     await weigh("66", "2026-12-28");
     fireEvent.click(button("Save"));
-    await screen.findByText("The weight of 66 kg didn't save.");
+    await screen.findByText("The reading of 66 kg didn't save.");
     await weigh("67", "2026-12-30");
     fireEvent.click(button("Try again"));
     await screen.findByText(/^66 kg saved for Dec 28/);
@@ -1075,11 +1085,11 @@ describe("weigh-ins on Goals", () => {
     expect(saved()).toEqual([["2026-12-28", 66], ["2026-12-30", 67]]);
   });
   it("saves the next one after a dismissed one had arrived", async () => {
-    await open("goals");
+    await open("measurements");
     lost();
     await weigh("66", "2026-12-29");
     fireEvent.click(button("Save"));
-    await screen.findByText("The weight of 66 kg didn't save.");
+    await screen.findByText("The reading of 66 kg didn't save.");
     fireEvent.click(failing().getByRole("button", { name: "Dismiss" }));
     await weigh("67", "2026-12-30");
     fireEvent.click(button("Save"));
@@ -1088,17 +1098,49 @@ describe("weigh-ins on Goals", () => {
   });
   it("tries the failed change again after its row was closed and opened", async () => {
     put("body_stats", { date: "2026-12-20", weight_kg: 66 });
-    await open("goals");
-    const entry = await screen.findByRole("button", { name: /^Dec 20/ }), row = entry.closest("li")!;
+    await open("measurements");
+    fireEvent.click(await screen.findByRole("button", { name: "See readings (1)" }));
+    const entry = screen.getByRole("button", { name: /^Dec 20/ }), row = entry.closest("li")!;
     fireEvent.click(entry);
     fireEvent.change(within(row).getByLabelText("Weight"), { target: { value: "67" } });
     patch.mockRejectedValueOnce(down());
     fireEvent.click(within(row).getByRole("button", { name: "Save" }));
-    await screen.findByText(/^The change to the weigh-in of Dec 20 didn't save/);
+    await screen.findByText(/^The change to the reading of Dec 20 didn't save/);
     fireEvent.click(entry); fireEvent.click(entry);
     fireEvent.click(button("Try again"));
-    await screen.findByText("Weigh-in updated.");
+    await screen.findByText("Reading updated.");
     expect(saved()).toEqual([["2026-12-20", 67]]);
+  });
+  it("keeps a new measurement that failed to save, and adds it once", async () => {
+    await open("measurements");
+    fireEvent.click(await screen.findByRole("button", { name: "Something of your own" }));
+    fireEvent.click(button("Resting heart rate"));
+    offline();
+    fireEvent.click(button("Start tracking"));
+    await screen.findByText("Resting heart rate didn't save.");
+    expect(input("Name")).toHaveValue("Resting heart rate");
+    fireEvent.click(button("Try again"));
+    const card = within(await screen.findByRole("region", { name: "Resting heart rate" }));
+    const [{ data }] = rows("measures");
+    expect(rows("measures")).toHaveLength(1);
+    fireEvent.change(card.getByLabelText("Resting heart rate"), { target: { value: "61" } });
+    fireEvent.click(card.getByRole("button", { name: "Save" }));
+    await screen.findByText("61 bpm saved for Dec 30.");
+    expect(rows("measure_entries").map((r) => r.data)).toEqual([{ measure: data.key, date: today, value: 61, time: expect.stringMatching(/^\d\d:\d\d$/) }]);
+  });
+  it("asks before a measurement goes with all its readings, and offers no undo", async () => {
+    put("measures", { key: "hr", name: "Heart rate", unit: "bpm", share: false });
+    put("measure_entries", { measure: "hr", date: today, value: 60 });
+    await open("measurements");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Heart rate" }));
+    fireEvent.click(button("Delete…"));
+    expect(del).not.toHaveBeenCalled();
+    expect(screen.getByText("Delete Heart rate and all its readings? This can't be undone.")).toBeVisible();
+    fireEvent.click(button("Delete"));
+    await screen.findByText("Heart rate deleted.");
+    expect(del.mock.calls.map((c) => c[1])).toEqual(["measures"]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Heart rate" })).toBeNull());
   });
 });
 

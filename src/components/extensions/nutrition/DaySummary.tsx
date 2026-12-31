@@ -1,72 +1,83 @@
 "use client";
 import type { ReactNode } from "react";
-import { isEstimate, sumFoods, type Nutrient, type NutritionData } from "@/lib/extensions/nutrition/model";
-import { formats, labelOf, type Screen } from "./fields";
+import { ArrowUp, Check } from "lucide-react";
+import { isEstimate, num, sumFoods, type NutritionData } from "@/lib/extensions/nutrition/model";
+import { dayRanges, fullAt, standing, TRACKED, type DayRange, type Tracked } from "@/lib/extensions/nutrition/ranges";
+import { formats, metricLabel, rangeText, standingText, type Screen } from "./fields";
 import styles from "./nutrition.module.css";
 type Today = Extract<NutritionData, { view: "today" }>;
-/** A value on a line, with the part to aim for marked; a minimum has no `high`. Decoration: the numbers say the same. */
-function RangeBar({ value, low, high }: { value: number; low: number; high?: number }) {
-  const end = Math.max((high ?? low) * 1.2, value, 1);
-  const at = (n: number) => `${Math.min(100, (n / end) * 100)}%`;
+const INNER = 40, OUTER = 48;
+const around = (radius: number) => 2 * Math.PI * radius;
+/** An amount as part of a circle, with the range to aim for marked outside it. Decoration: the words beside it say the same. */
+function Ring({ range, value, children }: { range: DayRange; value: number | null; children: ReactNode }) {
+  const full = fullAt(range), part = value === null ? 0 : Math.min(1, value / full);
+  const from = range.low !== null && range.high !== null ? range.low / full : null;
   return (
-    <span className={styles.bar} aria-hidden="true">
-      <span className={styles.band} style={{ insetInlineStart: at(low), inlineSize: at((high ?? end) - low) }} />
-      <span className={styles.fill} style={{ inlineSize: at(value) }} />
+    <span className={styles.ring} data-state={value === null ? "unknown" : standing(range, value)}>
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle className={styles.ringTrack} cx="50" cy="50" r={INNER} />
+        {part > 0 ? <circle className={styles.ringFill} cx="50" cy="50" r={INNER} strokeDasharray={`${part * around(INNER)} ${around(INNER)}`} /> : null}
+        {from !== null ? <circle className={styles.ringAim} cx="50" cy="50" r={OUTER} strokeDasharray={`${(1 - from) * around(OUTER)} ${around(OUTER)}`} strokeDashoffset={-from * around(OUTER)} /> : null}
+      </svg>
+      <span className={styles.ringText}>{children}</span>
     </span>
   );
 }
+function State({ screen, range, value, live }: { screen: Screen; range: DayRange; value: number; live: boolean }) {
+  const state = standing(range, value);
+  return <span className={styles.state} data-state={state}>{state === "in" ? <Check size={13} aria-hidden="true" /> : state === "over" ? <ArrowUp size={13} aria-hidden="true" /> : null}{standingText(screen, range, value, live)}</span>;
+}
 /** How the day stands, in plain words. Going over is stated like anything else, without alarm. */
-function dayStatus(screen: Screen, data: Today) {
+function daySentence(screen: Screen, data: Today, eaten: number) {
   const { copy, locale } = screen;
   const f = formats(locale);
   const t = data.targets;
-  const eaten = Math.round(sumFoods(data.entries).sums.kcal);
   const near = (kcal: number) => f.number(Math.round(kcal / 10) * 10);
-  const sentence = !t ? null : !data.entries.length ? copy(`Your range is ${f.range(t.kcal_low, t.kcal_high)} kcal.`, `你的范围是 ${f.range(t.kcal_low, t.kcal_high)} 千卡。`, `目安の範囲は ${f.range(t.kcal_low, t.kcal_high)} kcal です。`)
-    : eaten < t.kcal_low ? (data.date === data.today ? copy(`Room for about ${near(t.kcal_low - eaten)} to ${near(t.kcal_high - eaten)} more.`, `还可以吃约 ${near(t.kcal_low - eaten)} 至 ${near(t.kcal_high - eaten)} 千卡。`, `あと約 ${near(t.kcal_low - eaten)}〜${near(t.kcal_high - eaten)} kcal 食べられます。`)
-      : copy(`About ${near(t.kcal_low - eaten)} below your range. Something may be missing here.`, `比你的范围低约 ${near(t.kcal_low - eaten)} 千卡，可能有漏记。`, `目安の範囲より約 ${near(t.kcal_low - eaten)} kcal 少なめです。記録漏れがあるかもしれません。`))
-    : eaten <= t.kcal_high ? copy("Inside your range.", "在你的范围内。", "目安の範囲内です。")
-    : copy(`About ${near(eaten - t.kcal_high)} above your range. One day makes little difference.`, `比你的范围高约 ${near(eaten - t.kcal_high)} 千卡。一天的影响很小。`, `目安の範囲より約 ${near(eaten - t.kcal_high)} kcal 多めです。1日だけなら影響はわずかです。`);
-  return { eaten, sentence };
+  if (!t) return null;
+  // The range is right above.
+  if (!data.entries.length || (eaten >= t.kcal_low && eaten <= t.kcal_high)) return null;
+  if (eaten < t.kcal_low) return data.date === data.today ? copy(`Room for about ${near(t.kcal_low - eaten)} to ${near(t.kcal_high - eaten)} more.`, `还可以吃约 ${near(t.kcal_low - eaten)} 至 ${near(t.kcal_high - eaten)} 千卡。`, `あと約 ${near(t.kcal_low - eaten)}〜${near(t.kcal_high - eaten)} kcal 食べられます。`)
+    : copy(`About ${near(t.kcal_low - eaten)} below your range. Something may be missing here.`, `比你的范围低约 ${near(t.kcal_low - eaten)} 千卡，可能有漏记。`, `目安の範囲より約 ${near(t.kcal_low - eaten)} kcal 少なめです。記録漏れがあるかもしれません。`);
+  return copy(`About ${near(eaten - t.kcal_high)} above your range. One day makes little difference.`, `比你的范围高约 ${near(eaten - t.kcal_high)} 千卡。一天的影响很小。`, `目安の範囲より約 ${near(eaten - t.kcal_high)} kcal 多めです。1日だけなら影響はわずかです。`);
 }
-/** The day in one line, above the food search where the full summary is further down the page. */
-export function DayLine({ screen, data }: { screen: Screen; data: Today }) {
-  const { eaten, sentence } = dayStatus(screen, data);
-  return <p className={styles.dayLine}><strong>{formats(screen.locale).kcal(eaten)}</strong>{sentence ? ` · ${sentence}` : null}</p>;
-}
-export function DaySummary({ screen, data, children }: { screen: Screen; data: Today; children?: ReactNode }) {
+/** Everything the day adds up to, each against its range. */
+export function DaySummary({ screen, data }: { screen: Screen; data: Today }) {
   const { copy, locale } = screen;
   const f = formats(locale);
   const { sums, unknown } = sumFoods(data.entries);
-  const t = data.targets;
+  const { own, of } = dayRanges(data.targets, data.waterGoal);
+  const eaten = Math.round(sums.kcal), live = data.date === data.today;
   const rough = data.entries.some((r) => isEstimate(r.data));
-  const { eaten, sentence } = dayStatus(screen, data);
-  const rows: { name: Nutrient; aim: string | null; low: number; high?: number }[] = [
-    { name: "protein_g", aim: t && copy(`${f.grams(t.protein_g)} or more`, `至少 ${f.grams(t.protein_g)}`, `${f.grams(t.protein_g)}以上`), low: t?.protein_g ?? 0 },
-    { name: "carbs_g", aim: t && `${f.range(t.carbs_low, t.carbs_high)} g`, low: t?.carbs_low ?? 0, high: t?.carbs_high ?? 0 },
-    { name: "fat_g", aim: t && `${f.range(t.fat_low, t.fat_high)} g`, low: t?.fat_low ?? 0, high: t?.fat_high ?? 0 },
-    { name: "fibre_g", aim: t && copy(`${f.grams(t.fibre_g)} or more`, `至少 ${f.grams(t.fibre_g)}`, `${f.grams(t.fibre_g)}以上`), low: t?.fibre_g ?? 0 },
-    { name: "salt_g", aim: t && copy(`up to ${f.grams(t.salt_max_g)}`, `不超过 ${f.grams(t.salt_max_g)}`, `${f.grams(t.salt_max_g)}まで`), low: 0, high: t?.salt_max_g ?? 0 },
-  ];
+  const sentence = daySentence(screen, data, eaten);
+  const water = data.water.reduce((a, r) => a + (num(r.data.ml) ?? 0), 0);
   // Nothing eaten so far says how much, which is not the same as none.
-  const missing = (name: Nutrient) => Boolean(unknown[name]) && !sums[name];
-  const gaps = rows.filter((r) => unknown[r.name]).map((r) => labelOf(screen, "food_entries", r.name));
+  const amount = (name: Tracked) => (name === "water" ? water : unknown[name] && !sums[name] ? null : sums[name]);
+  const rest = TRACKED.filter((name) => name !== "kcal");
+  const gaps = rest.filter((name) => name !== "water" && unknown[name]);
   return (
-    <section className={styles.card} aria-label={copy("The day so far", "当天概况", "この日のまとめ")} data-tour="nutrition-day">
+    <section className={`${styles.card} ${styles.day}`} aria-label={copy("The day so far", "当天概况", "この日のまとめ")} data-tour="nutrition-day">
       <div className={styles.total}>
-        <p><strong>{f.number(eaten)}</strong> kcal{rough ? <span className={styles.sub}> {copy("including estimates", "含估算", "推定を含む")}</span> : null}</p>
-        {sentence ? <p className={styles.sentence}>{sentence}</p> : null}
-        {t ? <RangeBar value={eaten} low={t.kcal_low} high={t.kcal_high} /> : null}
+        <Ring range={of.kcal} value={eaten}><strong>{f.number(eaten)}</strong><span>kcal</span></Ring>
+        <div>
+          <p className={styles.label}>{metricLabel(screen, "kcal")}{rough ? <span className={styles.sub}> {copy("including estimates", "含估算", "推定を含む")}</span> : null}</p>
+          {sentence ? <p className={styles.sentence}>{sentence}</p> : <State screen={screen} range={of.kcal} value={eaten} live={live} />}
+          <p className={styles.sub}><i className={styles.aimKey} aria-hidden="true" />{own ? copy("Your range", "你的范围", "あなたの目安") : copy("General range", "一般参考范围", "一般的な目安")} {rangeText(screen, of.kcal)}</p>
+        </div>
       </div>
       <dl className={styles.nutrients}>
-        {rows.map((r) => <div key={r.name}>
-          <dt>{labelOf(screen, "food_entries", r.name)}</dt>
-          <dd><strong>{missing(r.name) ? copy("Unknown", "未知", "不明") : f.grams(sums[r.name])}</strong>{r.aim ? <span className={styles.sub}> / {r.aim}</span> : null}</dd>
-          {t && !missing(r.name) ? <RangeBar value={sums[r.name]} low={r.low} high={r.high} /> : null}
-        </div>)}
+        {rest.map((name) => { const value = amount(name); return (
+          <div key={name}>
+            <dt>{metricLabel(screen, name)}</dt>
+            <dd>
+              <Ring range={of[name]} value={value}>{value === null ? <strong data-word="">{copy("Unknown", "未知", "不明")}</strong> : <><strong>{f.number(value, value < 10 ? 1 : 0)}</strong><span>{name === "water" ? "ml" : "g"}</span></>}</Ring>
+              {value === null ? null : <State screen={screen} range={of[name]} value={value} live={live} />}
+              <span className={styles.sub}>{rangeText(screen, of[name])}</span>
+            </dd>
+          </div>
+        ); })}
       </dl>
-      {gaps.length ? <p className={styles.hint}>{gaps.length === rows.length ? copy("Some foods have only calories, so the other totals are really higher.", "部分食物只有热量，其他各项的实际总量会更高。", "カロリーだけの食品があるため、ほかの合計は実際にはもっと多くなります。") : copy(`Some foods have no value for ${gaps.join(", ").toLowerCase()}, so the real totals are higher.`, `部分食物没有${gaps.join("、")}的数值，实际总量会更高。`, `${gaps.join("、")}の値がない食品があるため、実際の合計はもっと多くなります。`)}</p> : null}
-      {children}
+      {gaps.length ? <p className={styles.hint}>{gaps.length === rest.length - 1 ? copy("Some foods have only calories, so the other totals are really higher.", "部分食物只有热量，其他各项的实际总量会更高。", "カロリーだけの食品があるため、ほかの合計は実際にはもっと多くなります。") : copy(`Some foods have no value for ${gaps.map((name) => metricLabel(screen, name)).join(", ").toLowerCase()}, so the real totals are higher.`, `部分食物没有${gaps.map((name) => metricLabel(screen, name)).join("、")}的数值，实际总量会更高。`, `${gaps.map((name) => metricLabel(screen, name)).join("、")}の値がない食品があるため、実際の合計はもっと多くなります。`)}</p> : null}
+      {own ? null : <p className={styles.hint}>{copy("These are general ranges for an adult who eats about 2,000 kcal a day. ", "这些是每天约吃 2,000 千卡的成年人的一般参考范围。", "1日に約2,000 kcalを食べる成人の一般的な目安です。")}<button type="button" className={styles.link} onClick={() => screen.selectView("goals")}>{copy("Work out my daily range", "计算我的每日范围", "1日の目安を計算する")}</button></p>}
     </section>
   );
 }
