@@ -10,7 +10,9 @@ const available = new Map<string, Promise<boolean>>();
 function voiceAvailable(extensionId: string) {
   if (!available.has(extensionId)) {
     available.set(extensionId, fetch(`${base(extensionId)}/voice`, { cache: "no-store" }).then((r) => r.ok ? r.json() : { voice: false })
-      .then((b: { voice?: boolean }) => b.voice === true).catch(() => false));
+      .then((b: { voice?: boolean }) => b.voice === true).catch(() => false)
+      // Only a yes is kept: someone sent to Settings by a no comes back expecting it to work.
+      .then((yes) => { if (!yes) available.delete(extensionId); return yes; }));
   }
   return available.get(extensionId)!;
 }
