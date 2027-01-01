@@ -208,9 +208,13 @@ export async function stopServer() {
   await phones?.stop();
   phones = null;
   if (server) {
+    const wait = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    // The window has just closed, and what its page sent last may still be on its way here.
+    await wait(200);
     const closed = new Promise((resolve) => server?.close(() => resolve(undefined)));
-    server.closeAllConnections();
     for (const socket of upgraded) socket.destroy();
+    await Promise.race([closed, wait(2_000)]);
+    server.closeAllConnections();
     await closed;
   }
   // Let background work finish its current step before the database closes.

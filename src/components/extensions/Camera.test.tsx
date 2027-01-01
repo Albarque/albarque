@@ -42,3 +42,14 @@ it("says so when the camera can't be opened", async () => {
   await press("Take photo");
   expect(screen.getByRole("alert")).toHaveTextContent("The camera couldn't be opened");
 });
+it("turns the camera off when the desktop window is closed", async () => {
+  let close = () => {};
+  vi.stubGlobal("albarqueDesktop", { onPutAway: (listener: () => void) => { close = listener; return () => { close = () => {}; }; } });
+  getUserMedia.mockResolvedValue({ getTracks: () => [{ stop }] });
+  render(<CameraButton copy={copy as never} onPhoto={vi.fn()} />);
+  await press("Take photo");
+  expect(stop).not.toHaveBeenCalled();
+  act(() => close());
+  expect(stop).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
+import { onWindowPutAway } from "@/lib/window-put-away";
 import type { Copy } from "./copy";
 import { Dialog } from "./journal/Dialog";
 import styles from "./camera.module.css";
@@ -14,7 +15,7 @@ function still(video: HTMLVideoElement): Promise<Blob | null> {
   canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
   return new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.9));
 }
-/** Shows the camera and takes one picture. The camera is on only while this is open. */
+/** Shows the camera and takes one picture. The camera is on only while this is open and can be seen. */
 function CameraDialog({ copy, onPhoto, onClose }: { copy: Copy; onPhoto: (photo: File) => void; onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<"starting" | "ready" | "failed">("starting");
@@ -30,6 +31,7 @@ function CameraDialog({ copy, onPhoto, onClose }: { copy: Copy; onPhoto: (photo:
     const stop = () => stream?.getTracks().forEach((track) => track.stop());
     return () => { gone = true; stop(); };
   }, []);
+  useEffect(() => onWindowPutAway(onClose), [onClose]);
   const take = async () => {
     const photo = video.current && await still(video.current);
     if (!photo) { setState("failed"); return; }

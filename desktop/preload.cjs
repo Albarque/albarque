@@ -1,5 +1,5 @@
 // The window's only bridge to the desktop shell: read and change the desktop
-// settings, follow and install updates, show the unread count on the app icon, and save a page
+// settings, follow and install updates, show the unread count on the app icon, hear when the window is closed, and save a page
 // that prints itself (the Diary's book) as a PDF. Runs sandboxed; the main process checks that each call comes from
 // the app's own page.
 const { contextBridge, ipcRenderer } = require("electron");
@@ -25,6 +25,13 @@ contextBridge.exposeInMainWorld("albarqueDesktop", {
     const handler = (_event, state) => listener(state);
     ipcRenderer.on("albarque:updates:changed", handler);
     return () => ipcRenderer.removeListener("albarque:updates:changed", handler);
+  },
+  // Called when the window is closed while the app keeps running; returns a function that stops listening.
+  onPutAway: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    const handler = () => listener();
+    ipcRenderer.on("albarque:window:put-away", handler);
+    return () => ipcRenderer.removeListener("albarque:window:put-away", handler);
   },
   openDataFolder: () => ipcRenderer.invoke("albarque:data-folder:open"),
   deleteLocalData: () => ipcRenderer.invoke("albarque:data-folder:delete"),
