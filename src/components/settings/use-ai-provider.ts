@@ -44,10 +44,14 @@ export function useAiProvider() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [busy, setBusy] = useState<"" | "save" | "remove" | "switch">("");
   const [error, setError] = useState("");
+  // Kept apart from `error`, which goes away as soon as something else is tried.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [saved, setSaved] = useState(false);
 
   function show(value: Status) {
     setStatus(value);
+    setLoadFailed(false);
     setNoTrainingConfirmed(value.configured && value.noTrainingConfirmed === true);
     if (value.configured) {
       setProvider(value.provider);
@@ -65,17 +69,18 @@ export function useAiProvider() {
       .then(async ([statusResponse, catalogResponse]) => {
         if (!active) return;
         if (statusResponse.status === 404) { setHidden(true); return; }
-        if (!statusResponse.ok) throw new Error("load");
+        // A provider can be chosen and saved without knowing what was saved before.
         if (catalogResponse.ok) {
           const catalog = (await catalogResponse.json()) as { providers?: CatalogProvider[]; generatedAt?: string };
           setProviders(catalog.providers ?? []);
           setCatalogDate(typeof catalog.generatedAt === "string" ? catalog.generatedAt : null);
         }
+        if (!statusResponse.ok) throw new Error("load");
         show(await statusResponse.json());
       })
-      .catch(() => { if (active) setError(t("loadError")); });
+      .catch(() => { if (active) setLoadFailed(true); });
     return () => { active = false; };
-  }, [t]);
+  }, [attempt]);
 
   // The chosen provider's models, for the model suggestions and the tool-call warning.
   useEffect(() => {
@@ -162,7 +167,7 @@ export function useAiProvider() {
       const response = await fetch(ENDPOINT, { method: "DELETE" });
       if (!response.ok) throw new Error("remove");
       setStatus({ configured: false });
-      setModel(""); setApiKey(""); setBaseUrl(""); setTaskModels({});
+      startModel(); setApiKey(""); setBaseUrl(""); setTaskModels({});
       window.dispatchEvent(new Event(AI_PROVIDER_CHANGED));
       return true;
     } catch {
@@ -173,9 +178,11 @@ export function useAiProvider() {
     }
   }
 
+  /** Empties the model. Loading the provider's models, again if need be, fills in the recommended one. */
+  function startModel() { setModels(null); setModel(""); }
   /** A provider just chosen starts empty, and its recommended model fills in once its models load. */
   function choose(id: string) {
-    setProvider(id); setApiKey(""); setNoTrainingConfirmed(false); setModel(""); setTaskModels({}); setError("");
+    setProvider(id); setApiKey(""); setNoTrainingConfirmed(false); startModel(); setTaskModels({}); setError("");
   }
   /** Shows a provider that local setup switched to. */
   function switched(value: Status) {
@@ -194,6 +201,6 @@ export function useAiProvider() {
     baseUrl, changeAddress(value: string) { setBaseUrl(value); setApiKey(""); setNoTrainingConfirmed(false); },
     apiKey, setApiKey, model, setModel, modelList, modelEntry, recommendedEntry, priceOf, optionLabel,
     training, noTrainingConfirmed, setNoTrainingConfirmed, taskModels, setTaskModels, ownTasks, advancedOpen, setAdvancedOpen,
-    busy, setBusy, error, saved, save, remove, switched,
+    busy, setBusy, error, loadError: loadFailed ? t("loadError") : "", reload: () => setAttempt(value => value + 1), saved, save, remove, switched,
   };
 }

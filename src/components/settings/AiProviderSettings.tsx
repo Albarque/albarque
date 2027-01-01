@@ -23,9 +23,10 @@ export function AiProviderSettings() {
     status, hidden, providers, catalogDate, provider, choose, chosen, custom, localServer, keyKept, baseUrl, changeAddress,
     apiKey, setApiKey, model, setModel, modelList, modelEntry, recommendedEntry, priceOf, optionLabel,
     training, noTrainingConfirmed, setNoTrainingConfirmed, taskModels, setTaskModels, ownTasks, advancedOpen, setAdvancedOpen,
-    busy, setBusy, error, saved, save, remove, switched,
+    busy, setBusy, error, loadError, saved, save, remove, switched,
   } = useAiProvider();
-  if (hidden || (!status && !error)) return null;
+  const problem = error || loadError;
+  if (hidden || (!status && !problem)) return null;
   const unhealthy = status?.configured && (status.health === "authentication_failed" || status.health === "insufficient_balance");
   const savedNoTools = status?.configured && status.toolCall === false;
   const termsLink = training?.url ? <> <a href={training.url} target="_blank" rel="noreferrer">{t("trainingTerms")}</a></> : null;
@@ -157,7 +158,7 @@ export function AiProviderSettings() {
         </div>
       </form>
       {saved ? <p className="om-hint" role="status">{t(status?.configured && Object.keys(status.taskModels ?? {}).length ? "savedTasks" : "saved")}</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {problem ? <p role="alert">{problem}</p> : null}
       <div className="om-ai-notes">
         <p>{t("lunaNote")}</p>
         <p>{t("memoryNote")}</p>

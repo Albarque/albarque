@@ -40,6 +40,13 @@ export function SetupTop({ steps, index, reached, onStep, onSkip, busy }: {
   </header>;
 }
 
+/** False once someone has left the page. Work it started may still finish, but must not move them. */
+export function useStillHere() {
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  return here;
+}
+
 /** One question, an example of what it changes, and one main button. */
 export function SetupPage({ title, lead, scene, back, next, hint, extra, error, status, children }: {
   title: string;
@@ -114,7 +121,8 @@ export function Choice({ name, checked, onChange, title, badge, detail, icon, as
 
 /** Something most people can leave alone. */
 export function Fold({ title, value, open, children }: { title: string; value?: string; open?: boolean; children: ReactNode }) {
-  return <details className={styles.fold} open={open}>
+  // The browser can't point at a field it can't show, so pressing the main button would seem to do nothing.
+  return <details className={styles.fold} open={open} onInvalidCapture={event => { event.currentTarget.open = true; }}>
     <summary><ChevronRight size={17} aria-hidden />{title}{value && <small>{value}</small>}</summary>
     <div className={styles.folded}>{children}</div>
   </details>;

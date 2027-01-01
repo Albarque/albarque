@@ -54,9 +54,9 @@ export function MailAccountConnectForm({
   const justConnectLabel = text("Just connect", "仅连接", "接続だけする");
   const checkingLabel = text("Checking receiving and sending access…", "正在验证收件和发件权限…", "受信と送信の接続を確認中…");
   const sortHint = (name: string) => text(
-    `Both sign in with ${name}. Sorting reads your last 7 days of mail with AI and puts what needs you on Today. Just connect syncs mail without AI; you can turn it on later.`,
-    `两种方式都会通过 ${name} 登录。整理会用 AI 阅读最近 7 天的邮件，并把需要你处理的事项放到“今天”。仅连接只同步邮件，不使用 AI，之后可以再开启。`,
-    `どちらも${name}でログインします。整理を選ぶと、AIが過去7日分のメールを読み、対応が必要なものを「今日」に表示します。接続だけの場合はAIを使わずに同期し、後から有効にできます。`,
+    `Both sign in with ${name}. Sorting reads your last 7 days of mail and new mail with AI and puts what needs you on Today. Just connect syncs mail without AI; you can turn it on later.`,
+    `两种方式都会通过 ${name} 登录。整理会用 AI 阅读最近 7 天的邮件和新邮件，并把需要你处理的事项放到“今天”。仅连接只同步邮件，不使用 AI，之后可以再开启。`,
+    `どちらも${name}でログインします。整理を選ぶと、AIが過去7日分のメールと新着メールを読み、対応が必要なものを「今日」に表示します。接続だけの場合はAIを使わずに同期し、後から有効にできます。`,
   );
   function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -267,7 +267,7 @@ export function MailAccountConnectForm({
           <p id={helpId} className="om-hint">
             {setup.credentialHelp}
           </p>
-          <details key={provider} open={provider === "imap"}>
+          <details key={provider} open={provider === "imap"} onInvalidCapture={event => { event.currentTarget.open = true; }}>
             <summary>{text("Advanced settings", "高级设置", "詳細設定")}</summary>
             {fields.map(([key, label]) => (
               <label key={key}>
@@ -334,7 +334,11 @@ export function MailAccountConnectForm({
               <button className="om-button om-button-secondary" disabled={busy || !availability?.available} onClick={() => { submitMode.current = "connect"; }}>
                 {justConnectLabel}
               </button>
-              <p className="om-hint">{text("Both check your sign-in first.", "两种方式都会先验证登录。", "どちらも先にログイン情報を確認します。")}</p>
+              <p className="om-hint">{text(
+                "Both check your sign-in first. Sorting uses AI on your last 7 days of mail and on new mail.",
+                "两种方式都会先验证登录。整理会用 AI 处理最近 7 天的邮件和新邮件。",
+                "どちらも先にログイン情報を確認します。整理を選ぶと、AIが過去7日分のメールと新着メールを整理します。",
+              )}</p>
             </div>
           ) : !inAddAccountDialog ? passwordAction : null}
           {!inAddAccountDialog ? verifyHint : null}

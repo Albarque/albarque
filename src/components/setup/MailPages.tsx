@@ -9,7 +9,7 @@ import { MAIL_PROVIDERS, type MailProvider } from "@/lib/email-accounts";
 import { mailProviderSetup } from "@/lib/email-provider-setup";
 import { startConnectorAuthorization } from "@/lib/client-navigation";
 import { useProductTransport } from "@/lib/product-transport/context";
-import { Fold, MailExample, SetupPage, Switch } from "./SetupPage";
+import { Fold, MailExample, SetupPage, Switch, useStillHere } from "./SetupPage";
 import type { SetupLocation } from "./SetupFlow";
 import type { CalendarState } from "./use-google-calendar";
 import styles from "./setup.module.css";
@@ -104,7 +104,8 @@ export function MailConnectPage({ provider, mail, aiReady, error, onPage }: {
 }) {
   const t = useTranslations("setup.mailConnect");
   const nameOf = useMailName();
-  const form = useMailConnect({ providers: mail.providers, initialProvider: provider, onConnected: async () => { await mail.refresh(); onPage("mail"); } });
+  const here = useStillHere();
+  const form = useMailConnect({ providers: mail.providers, initialProvider: provider, onConnected: async () => { await mail.refresh(); if (here.current) onPage("mail"); } });
   const { setup, oauth, busy } = form;
   const [sort, setSort] = useState(true);
   const [waiting, setWaiting] = useState(false);

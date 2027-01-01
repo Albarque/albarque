@@ -69,6 +69,8 @@ export function SetupFlow({ page, onPage, onSkip, onFinish, name, busy, emailCon
   const signedIn = signIn.mail === "connected" || signIn.mail === "address_required";
   // A sign-in leaves from a provider's page. Once it worked, the list of accounts is next.
   const wanted = signedIn && page.startsWith("mail-connect:") ? "mail" : page;
+  // The address is cleaned, so after the next sign-in or reload only the kept page can tell.
+  useEffect(() => { if (wanted !== page) onPage(wanted); });
   const shown = stepOf(wanted) === "ready" || assistant?.pages[wanted] || wanted.startsWith("mail-connect:") ? wanted : "mail";
   const root = stepOf(shown);
   const ready = root === "ready";
