@@ -532,7 +532,7 @@
     "status": "active",
     "route": "/today",
     "availability": "all",
-    "source": "src/components/manager-desk/use-bootstrap-workflow.ts",
+    "source": "src/components/setup/SetupFlow.tsx",
     "test": "tests/desktop/manual.mjs"
   },
   {

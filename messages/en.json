@@ -2646,33 +2646,6 @@
     }
   },
   "bootstrap": {
-    "connections": {
-      "step": "Connections",
-      "ready": "Workspace ready",
-      "title": "Connect your tools",
-      "description": "Connect email or Google Calendar now, or add them later from Settings.",
-      "emailTitle": "Email",
-      "emailDescription": "Bring in your inbox. Choose Sort my last 7 days to see what needs you on Today, or Just connect to sync mail without AI.",
-      "calendarTitle": "Google Calendar",
-      "calendarDescription": "See upcoming events and sync calendar events you approve.",
-      "connected": "Connected",
-      "optional": "Optional",
-      "loading": "Checking connection…",
-      "reauth": "Reconnect to restore access",
-      "error": "Couldn’t check Calendar status",
-      "connectEmail": "Connect email",
-      "connectCalendar": "Connect Calendar",
-      "reconnectCalendar": "Reconnect Calendar",
-      "authorizationFailed": "Calendar authorization didn’t finish. Try again or continue.",
-      "emailAuthorizationFailed": "Email authorization didn’t finish. Try again or continue.",
-      "progress": "{count} of 2 connected",
-      "continue": "Continue to workspace"
-    },
-    "ai": {
-      "continue": "Continue",
-      "skip": "Skip for now",
-      "skipHint": "You can connect AI later in Settings. Manual features work without it."
-    },
     "voicePreview": {
       "label": "Voice preview",
       "strict_professional": "The appointment moved to 3 p.m. Please confirm whether the new time works.",
@@ -2680,19 +2653,6 @@
       "creative_partner": "Your appointment moved to 3 p.m. Does that fit your plans, or would another time work better?",
       "sharp_manager": "Check if 3 p.m. works. Your appointment was moved.",
       "calm_operator": "Your appointment is now at 3 p.m. Check the new time when you can."
-    },
-    "steps": {
-      "creator": "About you",
-      "goals": "Goals",
-      "ai": "AI",
-      "personalization": "Alba"
-    },
-    "screen": {
-      "eyebrow": "Set up Alba",
-      "title": "Make yourself at home.",
-      "repairTitle": "Finish setting up Alba.",
-      "description": "Work, interests, little quirks. Give Alba a few things to remember.",
-      "progressAria": "Setup progress"
     },
     "creator": {
       "creatorType": {
@@ -2807,13 +2767,6 @@
         "label": "Standing instruction for Alba",
         "placeholder": "Example: Be warm with clients, but be direct with me about missed follow-ups."
       }
-    },
-    "actions": {
-      "back": "Back",
-      "next": "Next",
-      "generating": "Generating...",
-      "generateSetup": "Create workspace",
-      "useBasicSetup": "Use basic setup"
     },
     "status": {
       "loadingWorkspace": "Loading workspace...",
@@ -2959,6 +2912,116 @@
         "knowledge": "Knowledge",
         "notes": "Your notes, preferences and useful background."
       }
+    }
+  },
+  "setup": {
+    "progress": "Setup progress",
+    "skip": "Skip setup",
+    "skipForNow": "Skip for now",
+    "back": "Back",
+    "continue": "Continue",
+    "example": "Example",
+    "checking": "Checking…",
+    "retry": "Try again",
+    "connect": "Connect",
+    "connected": "Connected",
+    "notConnected": "Not connected",
+    "change": "Change",
+    "steps": {
+      "mail": "Mail and calendar",
+      "mailShort": "Mail"
+    },
+    "sample": {
+      "today": "Today",
+      "room": {
+        "title": "Workshop room changed",
+        "mark": "Needs a reply",
+        "from": "Alex, 9:12"
+      },
+      "invoice": {
+        "title": "Invoice for December",
+        "mark": "Due Monday",
+        "from": "Studio B, 8:40"
+      },
+      "reading": {
+        "title": "Weekly reading list",
+        "from": "Newsletter, 7:05"
+      }
+    },
+    "mail": {
+      "title": "Bring in your mail and calendar",
+      "lead": "Today then shows what needs you. Nothing is sent without your OK.",
+      "mail": "Mail",
+      "which": "Where is your mail?",
+      "failed": "Couldn’t load your mail accounts.",
+      "connectMail": "Connect mail",
+      "another": "Add another account",
+      "unavailable": "Not set up here",
+      "other": "Other",
+      "numbered": "{name} Mail",
+      "calendar": "Calendar",
+      "google": "Google Calendar",
+      "calendarHint": "See your events next to your mail",
+      "calendarAgain": "Google needs you to sign in again",
+      "calendarUnknown": "Couldn’t check whether it’s connected",
+      "connectCalendar": "Connect Google Calendar",
+      "calendarFailed": "The calendar sign-in didn’t finish. Try again, or carry on without it.",
+      "finishOutlook": "Finish connecting Outlook"
+    },
+    "mailConnect": {
+      "title": "Connect {name}",
+      "titleOther": "Connect your mail account",
+      "signIn": "{company} opens in your browser. Sign in there and allow access, then come back here. Albarque never sees your password.",
+      "continueWith": "Continue with {company}",
+      "waiting": "Finish signing in in your browser, then come back to this window.",
+      "intro": {
+        "app": "{name} gives each app its own password, so your normal one stays private.",
+        "allow": "{name} lets mail apps in once you allow it in its settings.",
+        "code": "{name} gives mail apps an authorization code to use as their password.",
+        "other": "You need your mail service’s server names and its password for mail apps."
+      },
+      "first": {
+        "app": "Get an app password",
+        "allow": "Allow mail apps",
+        "code": "Get an authorization code",
+        "other": "Look up your mail settings"
+      },
+      "open": "Open {name}",
+      "second": "Enter it here",
+      "address": "Email address",
+      "servers": "Server settings",
+      "filledIn": "Filled in for you",
+      "imapHost": "Receiving server (IMAP)",
+      "imapPort": "Receiving port",
+      "smtpHost": "Sending server (SMTP)",
+      "smtpPort": "Sending port",
+      "username": "Login name, if it isn’t your address",
+      "sort": "Sort the last 7 days with AI",
+      "sortHint": "Alba reads that mail and shows on Today what needs you.",
+      "range": "Mail to bring in",
+      "rangeLabel": "Start with",
+      "days": "Last {days} days",
+      "readOnly": "Only read mail. Albarque can’t send from this account.",
+      "checkOnly": "Albarque only checks the sign-in. It doesn’t send a test email.",
+      "connect": "Connect",
+      "testing": "Checking the account…"
+    },
+    "ready": {
+      "title": "You’re all set.",
+      "titleName": "You’re all set, {name}.",
+      "lead": "Anything you skipped is in Settings whenever you want it.",
+      "morning": "Good morning",
+      "morningName": "Good morning, {name}",
+      "mailComing": "Your mail is coming in. It takes a few minutes.",
+      "noMail": "No mail yet. Connect it when you’re ready.",
+      "askAlba": "Ask Alba anything.",
+      "noAi": "Alba answers questions once AI is on.",
+      "inTopBar": "{name} is in the top bar.",
+      "inExtensions": "{name} is under Extensions.",
+      "track": "Want to keep track of something too?",
+      "added": "added",
+      "tour": "Show me around",
+      "open": "Open Albarque"
     }
   },
   "onboarding": {
@@ -3583,7 +3646,7 @@
       },
       "workspace-onboarding": {
         "title": "Set up a new workspace",
-        "body": "Choose Open workspace to start with your own local data. Email setup is optional."
+        "body": "Choose Open workspace to start with your own local data. Mail and calendar are optional: the setup guide and Settings open the same pages whenever you want to connect them. Each page can be skipped, and the last one shows what is connected and can add Diary, Nutrition or Expense book."
       },
       "mail-downloads": {
         "title": "Find a downloaded attachment",
@@ -5615,7 +5678,6 @@
       "unreachable": "Could not reach the search service. Check your connection and try again.",
       "search_unavailable": "Search is unavailable. Check your saved AI connection or search key."
     },
-    "optionalSetup": "Optional. You can continue without web search and set it up later in Settings → AI providers.",
     "paused": "Your permission is still on. Searches can resume when a service becomes available.",
     "retry": "Retry"
   },

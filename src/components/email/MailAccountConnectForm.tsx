@@ -1,18 +1,18 @@
 "use client";
-import { useProductTransport } from "@/lib/product-transport/context";
-import { useState, useRef, useId } from "react";
+import { useRef, useId } from "react";
 import { MailboxHelp } from "./AccountHelp";
 import { RecentTriageChoice } from "./RecentTriageChoice";
-import { DEFAULT_RECENT_TRIAGE_DAYS, type RecentTriageDays } from "@/lib/email-recent-triage";
+import type { RecentTriageDays } from "@/lib/email-recent-triage";
 import { useLocale } from "next-intl";
 import type { AiCapabilities } from "@/lib/ai-capabilities";
-import { MAIL_PRESETS, MAIL_PROVIDERS, type MailProvider, type MailProviderAvailability } from "@/lib/email-accounts";
-import { mailProviderSetup, mailAvailabilityMessage } from "@/lib/email-provider-setup";
+import { MAIL_PROVIDERS, type MailProvider, type MailProviderAvailability } from "@/lib/email-accounts";
+import { mailProviderSetup } from "@/lib/email-provider-setup";
+import { useMailConnect, type MailConnectAccount } from "./use-mail-connect";
 type Props = {
   additional: boolean;
   providers: Partial<Record<MailProvider, MailProviderAvailability>>;
   initialProvider?: MailProvider;
-  account?: { id: string; provider: MailProvider; email: string; enabled?: boolean; capabilities?: { send: boolean } };
+  account?: MailConnectAccount;
   onConnected: (enabled?: boolean) => Promise<void>;
   onBusyChange?: (busy: boolean) => void;
   inAddAccountDialog?: boolean;
@@ -31,42 +31,17 @@ export function MailAccountConnectForm({
   inAddAccountDialog = false,
   ai,
 }: Props) {
-  const { mailAccounts: mailApi } = useProductTransport();
-  const pending = useRef(false);
   const helpId = useId();
   const locale = useLocale();
   const aiHintId = useId();
   const text = (en: string, cn: string, ja: string) => locale === "ja" ? ja : locale === "zh-CN" ? cn : en;
-  const [provider, setProvider] = useState(
-    account?.provider ?? initialProvider,
-  );
-  const preset =
-    provider === "gmail" || provider === "outlook" || provider === "imap"
-      ? undefined
-      : MAIL_PRESETS[provider];
-  const [email, setEmail] = useState(account?.email ?? "");
-  const [password, setPassword] = useState("");
-  const [accountEnabled, setAccountEnabled] = useState(true);
-  const [aiEnabled, setAiEnabled] = useState(false);
-  const [importDays, setImportDays] = useState<7 | 14 | 30>(30);
-  const [recentTriageDays, setRecentTriageDays] = useState<RecentTriageDays>(DEFAULT_RECENT_TRIAGE_DAYS);
-  // A reconnect starts from the account's stored choice.
-  const [outlookReadOnly, setOutlookReadOnly] = useState(account?.capabilities?.send === false);
-  const [overrides, setOverrides] = useState({
-    username: "",
-    imapHost: "",
-    smtpHost: "",
-    imapPort: 993,
-    smtpPort: 465,
-  });
-  const [busy, setBusy] = useState(false);
+  const {
+    provider, changeProvider, preset, setup, availability, unavailable, oauth, oauthHref, connect, busy, error,
+    email, setEmail, password, setPassword, accountEnabled, setAccountEnabled, aiEnabled, setAiEnabled,
+    importDays, setImportDays, recentTriageDays, setRecentTriageDays, outlookReadOnly, setOutlookReadOnly, overrides, setOverrides,
+  } = useMailConnect({ providers, initialProvider, account, onConnected, onBusyChange });
   const sortChoice = !inAddAccountDialog && !account && ai?.permitted === true;
   const submitMode = useRef<"sort" | "connect">("sort");
-  const [error, setError] = useState("");
-  const setup = mailProviderSetup(provider, locale);
-  const availability = providers[provider];
-  const unavailable = mailAvailabilityMessage(availability, locale);
-  const oauth = provider === "gmail" || provider === "outlook";
   const fields = [
     [
       "username",
@@ -83,83 +58,10 @@ export function MailAccountConnectForm({
     `两种方式都会通过 ${name} 登录。整理会用 AI 阅读最近 7 天的邮件，并把需要你处理的事项放到“今天”。仅连接只同步邮件，不使用 AI，之后可以再开启。`,
     `どちらも${name}でログインします。整理を選ぶと、AIが過去7日分のメールを読み、対応が必要なものを「今日」に表示します。接続だけの場合はAIを使わずに同期し、後から有効にできます。`,
   );
-  function oauthHref(withAi: boolean, days?: RecentTriageDays) {
-    const oauthProvider = provider === "outlook" ? "outlook" : "gmail";
-    const params = new URLSearchParams({ provider: oauthProvider });
-    if (account) {
-      params.set("accountId", account.id);
-    } else {
-      params.set("enabled", String(accountEnabled));
-      params.set("aiEnabled", String(withAi));
-      params.set("importDays", String(importDays));
-      if (withAi && days !== undefined) params.set("recentTriageDays", String(days));
-    }
-    if (oauthProvider === "outlook") params.set("readOnly", String(outlookReadOnly));
-    return `/api/email/accounts/oauth/authorize?${params.toString()}`;
-  }
-  async function connect(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (pending.current || !availability?.available) return;
-    pending.current = true;
-    setBusy(true);
-    onBusyChange?.(true);
-    setError("");
-    const sorting = sortChoice && submitMode.current === "sort";
-    const withAi = sortChoice ? sorting : aiEnabled;
-    const triageDays = sortChoice ? FIRST_SORT_DAYS : recentTriageDays;
-    try {
-      const response = await mailApi.connect({
-          provider,
-          email,
-          password,
-          enabled: accountEnabled,
-          aiEnabled: withAi,
-          importDays,
-          ...(withAi && !account ? { recentTriageDays: triageDays } : {}),
-          ...(account ? { accountId: account.id } : {}),
-          username: overrides.username.trim() || email.trim(),
-          imapHost: overrides.imapHost || preset?.imapHost || "",
-          smtpHost: overrides.smtpHost || preset?.smtpHost || "",
-          imapPort: overrides.imapPort,
-          smtpPort: overrides.smtpPort,
-      });
-      const code = response.ok ? undefined : response.code;
-      if (!response.ok) {
-        const messages: Record<string, string> = {
-          receiving_auth: text(
-            "Your provider rejected receiving access. Check the password and enable IMAP in its settings.",
-            "服务商拒绝了收件访问，请检查密码并在邮箱设置中启用 IMAP。", "メールサービスが受信アクセスを拒否しました。パスワードを確認し、サービス側でIMAPを有効にしてください。",
-          ),
-          sending_auth: text(
-            "Receiving access worked, but sending authentication failed. The SMTP server rejected sign-in. If SMTP is already enabled, check the provider password or authorization code and any provider access restrictions.",
-            "收件验证成功，但 SMTP 服务器拒绝了发件登录。如果已启用 SMTP，请核对服务商要求的密码或授权码，并检查服务商的访问限制。", "受信には接続できましたが、SMTPサーバーが認証を拒否しました。SMTPが有効な場合は、パスワードや認証コード、アクセス制限をご確認ください。",
-          ),
-          sending_temporary: text(
-            "Receiving access worked, but the SMTP server temporarily rejected sending verification. Wait before retrying and check for provider security notices. This does not mean SMTP is disabled or the password is incorrect.",
-            "收件验证成功，但 SMTP 服务器暂时拒绝了发件验证。请稍后重试，并检查邮箱服务商的安全通知；这不代表 SMTP 未开启或密码错误。", "受信には接続できましたが、SMTPサーバーが送信の確認を一時的に拒否しました。時間をおいて再試行し、メールサービスからのセキュリティ通知をご確認ください。",
-          ),
-        };
-        throw new Error(
-          messages[code ?? ""] ??
-            text(
-              "Could not verify the mailbox. Check your provider's required password, external access, and advanced server settings, then retry.",
-              "无法验证邮箱，请检查服务商要求的密码、外部访问权限和高级服务器设置，然后重试。", "メールボックスを確認できませんでした。メールサービス側で指定されたパスワード、外部アクセス、サーバーの詳細設定を確認して再試行してください。",
-            ),
-        );
-      }
-      setPassword("");
-      await onConnected(account ? account.enabled !== false : accountEnabled);
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : text("Connection failed. Please retry.", "连接失败，请重试。", "接続できませんでした。再試行してください。"),
-      );
-    } finally {
-      pending.current = false;
-      setBusy(false);
-      onBusyChange?.(false);
-    }
+    if (sortChoice) void connect(submitMode.current === "sort", FIRST_SORT_DAYS);
+    else void connect(aiEnabled, recentTriageDays);
   }
   const importLabel = inAddAccountDialog
     ? text("Import mail from", "导入邮件范围", "メールの取り込み期間")
@@ -172,19 +74,7 @@ export function MailAccountConnectForm({
         aria-label={text("Provider", "服务商", "メールサービス")}
         value={provider}
         disabled={busy || Boolean(account)}
-        onChange={(event) => {
-          const next = event.target.value as MailProvider;
-          setProvider(next);
-          setPassword("");
-          setError("");
-          setOverrides({
-            username: "",
-            imapHost: "",
-            smtpHost: "",
-            imapPort: 993,
-            smtpPort: 465,
-          });
-        }}
+        onChange={(event) => changeProvider(event.target.value as MailProvider)}
       >
         {MAIL_PROVIDERS.filter(
           (value) => additional || value === "gmail",
@@ -242,7 +132,7 @@ export function MailAccountConnectForm({
   );
   return (
     <form
-      onSubmit={connect}
+      onSubmit={submit}
       className="om-object-form om-mail-connect-form"
       aria-busy={busy}
     >

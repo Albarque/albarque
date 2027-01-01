@@ -126,7 +126,8 @@ const permissionIcons: Record<ExtensionPermission, typeof Mail> = {
   ai: Sparkles, "ai.vision": ImageIcon, "chat.attachments": Paperclip, notifications: Bell,
   "context.read": Search, "mail.match": Mail, media: ImageIcon, "workspace.propose": CalendarPlus, maps: MapPin,
 };
-function ExtensionDetail({ listing, partner, installedCount, onClose, copy, locale }: { listing: ExtensionListing; partner?: ExtensionListing; installedCount: number; onClose: () => void; copy: Copy; locale: string }) {
+/** What an extension does and may use, with the choices to install it. `stay` keeps the current page open afterwards. */
+export function ExtensionDetail({ listing, partner, installedCount, onClose, stay = false, copy, locale }: { listing: ExtensionListing; partner?: ExtensionListing; installedCount: number; onClose: () => void; stay?: boolean; copy: Copy; locale: string }) {
   const { manifest, install, state } = listing;
   const go = useGo();
   const [pin, setPin] = useState(install?.pinned ?? installedCount < 3);
@@ -157,7 +158,7 @@ function ExtensionDetail({ listing, partner, installedCount, onClose, copy, loca
     try {
       await extensionsApi.install(manifest.id, pin, setup.choice);
       announceExtensionsChanged();
-      if (setup.fresh || setup.senders) go(`/extensions/${manifest.toolPrefix}${setup.senders ? "?view=sources" : ""}`);
+      if (!stay && (setup.fresh || setup.senders)) go(`/extensions/${manifest.toolPrefix}${setup.senders ? "?view=sources" : ""}`);
       onClose();
     } catch (reason) {
       const status = (reason as { status?: number }).status;
