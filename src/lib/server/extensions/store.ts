@@ -611,6 +611,15 @@ export class ExtensionRecords {
     return removed;
   }
 
+  /** Delete one import and hand its records back. It is a single statement, so it can't stop with some gone and nothing to restore them from. */
+  async removeImport(collectionId: string, id: string) {
+    this.collection(collectionId);
+    const { data, error } = await this.scoped().delete().eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId)
+      .eq("source->>kind", "import").eq("source->>import", id).select(RECORD_COLUMNS);
+    if (error) throw new ExtensionError("unavailable");
+    return ((data ?? []) as RecordRow[]).map(recordFromRow);
+  }
+
   /** Put deleted records back with the ids, sources and dates they had. One that exists again is left alone. */
   async restore(records: readonly StoredRecord[]) {
     await this.writeMany(records.map((record) => ({ record, data: record.data })), true);

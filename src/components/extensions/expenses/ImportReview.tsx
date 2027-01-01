@@ -32,11 +32,10 @@ export function ImportReview({ review, encode, data, ctx, done, cancel }: { revi
     ({ line: row.line, date: row.date, amount: row.amount, merchant: row.merchant, kind: row.kind, currency: row.currency === home ? null : row.currency });
 
   const check = async () => {
-    const { turn } = review;
-    const result = readStatement(review.table, columns, review.reading);
+    const { turn } = review, unit = review.currency || home;
+    const result = readStatement(review.table, columns, review.reading, unit);
     change({ skipped: result.skipped, trouble: null, limit: SHOWN, only: false, ...(result.rows.length ? { checking: true } : { lines: [] }) });
     if (!result.rows.length) return;
-    const unit = review.currency || home;
     const read = result.rows.map(row => ({ ...row, currency: row.currency ?? unit, merchant: row.merchant || copy("No description", "无摘要", "摘要なし"), unnamed: !row.merchant }));
     try {
       const { rows } = await book.check(ctx, read.map(sendable));

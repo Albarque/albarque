@@ -339,18 +339,17 @@ const TRASH_MS = 30 * 60_000;
 
 /** Keeps what was just deleted for half an hour, in memory only, so Undo can put it back exactly. */
 function keepForUndo(c: ExtensionContext, records: StoredRecord[]) {
+  if (!records.length) throw new ExtensionError("not_found");
   const now = Date.now();
   for (const [token, kept] of trash) if (now - kept.at > TRASH_MS) trash.delete(token);
   while (trash.size >= 50) trash.delete(trash.keys().next().value!);
   const token = randomUUID();
   trash.set(token, { owner: c.records.userId, at: now, records });
-  return token;
+  return { undo: token, count: records.length };
 }
 
 export async function deleteEntries(c: ExtensionContext, ids: string[]) {
-  const removed = await c.records.removeMany(ENTRIES, ids);
-  if (!removed.length) throw new ExtensionError("not_found");
-  return { undo: keepForUndo(c, removed), count: removed.length };
+  return keepForUndo(c, await c.records.removeMany(ENTRIES, ids));
 }
 
 export async function undoDelete(c: ExtensionContext, token: string) {
@@ -421,7 +420,7 @@ export async function saveStatement(c: ExtensionContext, input: { import: string
 }
 
 export async function undoImport(c: ExtensionContext, id: string) {
-  return deleteEntries(c, (await readAll(c, { source: { kind: "import", import: id } })).map(r => r.id));
+  return keepForUndo(c, await c.records.removeImport(ENTRIES, id));
 }
 
 /* ---------- Currencies ---------- */

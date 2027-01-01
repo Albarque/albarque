@@ -241,6 +241,14 @@ it("takes the currency from the file, and shows the one the lines were checked i
   expect((screen.getByLabelText("Statement currency") as HTMLInputElement).value).toBe("USD");
 });
 
+it("reads a sign several currencies share as the statement's own, in a file with more than one", async () => {
+  const { container } = show();
+  await choose(container, "Date;Description;Amount", "2026-12-01;Cafe;-£12.50", "2026-12-02;Hotel;-€100.00", "2026-12-03;App;-$10.00");
+  await pick("Statement currency", "CAD");
+  await press("Check the entries"); await press("Add 3 entries");
+  expect(sent.at(-1)!.rows!.map(r => [r.merchant, r.currency])).toEqual([["Cafe", "GBP"], ["Hotel", "EUR"], ["App", "CAD"]]);
+});
+
 it("keeps the settings open when only the encoding changes", async () => {
   const { container } = show();
   await choose(container, "Date,Description,Amount", "2026-12-01,Cafe,-4.50");

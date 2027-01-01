@@ -191,6 +191,25 @@ describe("statements", () => {
     expect(await all()).toHaveLength(5);
     await expect(undoImport(book, "import-9999")).rejects.toThrow();
   });
+
+  it("takes a long import back whole or not at all", async () => {
+    const at = "2026-12-16T03:00:00.000Z", source = { kind: "import", import: "import-long", file: "year.csv", at };
+    await book.records.restore(Array.from({ length: 450 }, (_, i) => ({ id: `rec_long_${i}`, collection: "expenses", source, createdAt: at, updatedAt: at,
+      data: { date: i ? "2026-12-10" : "2026-01-01", amount: 1, merchant: "Shop", kind: "spend" } })));
+    await add({ date: "2026-12-11", amount: 5, merchant: "Mine" });
+    const count = async () => Number((await database.pg.query<{ n: number }>("select count(*) as n from public.extension_records where collection = 'expenses'")).rows[0].n);
+    await database.pg.exec(`create function public.refuse_delete() returns trigger language plpgsql as $$ begin raise exception 'no'; end $$;
+      create trigger refuse_delete before delete on public.extension_records for each row when (old.id = 'rec_long_0') execute function public.refuse_delete();`);
+    try {
+      await expect(undoImport(book, "import-long")).rejects.toThrow();
+    } finally { await database.pg.exec("drop trigger refuse_delete on public.extension_records; drop function public.refuse_delete();"); }
+    expect(await count()).toBe(451);
+    const removed = await undoImport(book, "import-long");
+    expect(removed.count).toBe(450);
+    expect(await count()).toBe(1);
+    expect(await undoDelete(book, removed.undo)).toEqual({ count: 450 });
+    expect(await count()).toBe(451);
+  });
 });
 
 describe("answers given in the review", () => {

@@ -19,6 +19,8 @@ const KEY = /^[A-Za-z0-9-]{8,64}$/;
 const CODE = /^[A-Z]{3}$/;
 /** Lines saved in one request. The page sends a long statement in parts so it can show progress. */
 const SAVE_LIMIT = 100;
+/** Entries deleted in one request. They go in one statement, so none is lost without an undo. */
+const DELETE_LIMIT = 100;
 const KINDS: EntryKind[] = ["spend", "income", "transfer"];
 
 function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
@@ -46,7 +48,7 @@ export const GET = withRouteAuth(async (user, request: NextRequest, context: Con
 });
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const ids = (value: unknown) => Array.isArray(value) && value.length > 0 && value.length <= STATEMENT_ROWS && value.every(v => typeof v === "string" && v.length <= 64) ? value as string[] : undefined;
+const ids = (value: unknown, limit: number) => Array.isArray(value) && value.length > 0 && value.length <= limit && value.every(v => typeof v === "string" && v.length <= 64) ? value as string[] : undefined;
 
 function statementRows(value: unknown, limit: number) {
   if (!Array.isArray(value) || value.length > limit) return;
@@ -74,12 +76,12 @@ export const POST = withRouteAuth(async (user, request: NextRequest, context: Co
         if (typeof value !== "string" || !pattern.test(value)) throw new ExtensionError("invalid", [name]);
         return value;
       };
-      const list = () => { const found = ids(body.ids); if (!found) throw new ExtensionError("invalid", ["ids"]); return found; };
+      const list = (limit = STATEMENT_ROWS) => { const found = ids(body.ids, limit); if (!found) throw new ExtensionError("invalid", ["ids"]); return found; };
       switch (body.action) {
         case "add":
           if (!isObject(body.data)) throw new ExtensionError("invalid", ["data"]);
           return { entry: await addEntry(extension, text("batch", KEY), body.data as RecordData) };
-        case "delete": return deleteEntries(extension, list());
+        case "delete": return deleteEntries(extension, list(DELETE_LIMIT));
         case "restore": return undoDelete(extension, text("undo", KEY));
         case "limit": {
           const { monthly } = body;
