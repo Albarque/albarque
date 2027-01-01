@@ -176,6 +176,102 @@ it("keeps a line in its own currency when the home currency changes before it is
   expect(sent.at(-1)!.rows![0].currency).toBe("USD");
 });
 
+it("keeps the lines still to be saved in their own currency when the home currency changes meanwhile", async () => {
+  let reply = () => {};
+  const first = show();
+  await choose(first.container, "Date,Description,Amount", ...Array.from({ length: 150 }, (_, i) => `2026-12-01,Cafe ${i},-4.50`));
+  await press("Check the entries");
+  held = new Promise(resolve => { reply = resolve; });
+  await press("Add 150 entries");
+  first.unmount();
+  home = "JPY";
+  show({ ...data, home: "JPY" });
+  await act(async () => { reply(); });
+  await waitFor(() => expect(button("Choose a file")).toBeTruthy());
+  const parts = sent.filter(s => s.action === "import").map(s => s.rows!);
+  expect(parts.map(part => part.length)).toEqual([100, 50]);
+  // The server leaves it out where it is the home currency by then.
+  expect(new Set(parts.flat().map(r => r.currency))).toEqual(new Set(["USD"]));
+});
+
+it("asks which currency a shared sign stands for where the home currency doesn't use it", async () => {
+  const { container } = show();
+  await choose(container, "利用日,利用店名,利用金額", '2026/12/14,ローソン,"¥540"', '2026/12/15,ヨドバシ,"¥12,800"');
+  const unit = field("Statement currency");
+  expect([unit.value, unit.getAttribute("aria-invalid"), document.getElementById(unit.getAttribute("aria-describedby")!)!.textContent]).toEqual(["", "true", "The file doesn't say clearly which currency its amounts are in. Choose it."]);
+  expect(container.querySelector("details")!.open).toBe(false);
+  expect(button("Check the entries").disabled).toBe(true);
+  await pick("Statement currency", "JPY");
+  expect(field("Statement currency").getAttribute("aria-invalid")).toBeNull();
+  await press("Check the entries"); await press("Add 2 entries");
+  expect(sent.at(-1)!.rows!.map(r => [r.merchant, r.amount, r.currency])).toEqual([["ローソン", 540, "JPY"], ["ヨドバシ", 12800, "JPY"]]);
+});
+
+it("doesn't ask about a sign the home currency uses, and takes the home currency when it is chosen", async () => {
+  const { container } = show();
+  await choose(container, "Date,Description,Amount", "2026-12-01,Cafe,-$4.50", "2026-12-02,Bar,-$3.00");
+  expect([field("Statement currency").value, button("Check the entries").disabled]).toEqual(["USD", false]);
+  // The home currency changes while the review is open.
+  cleanup(); home = "GBP"; show({ ...data, home: "GBP" });
+  expect([field("Statement currency").value, button("Check the entries").disabled]).toEqual(["", true]);
+  await pick("Statement currency", "GBP");
+  expect([field("Statement currency").value, button("Check the entries").disabled]).toEqual(["GBP", false]);
+});
+
+it("takes the currency from the heading of the amount chosen last, unless the user set it", async () => {
+  home = "JPY";
+  const { container } = show({ ...data, home: "JPY" });
+  const file = ["Date,Description,Amount One (EUR),Amount Two (GBP),Amount Three", "2026-12-01,Hotel,120.00,104.00,99.00", "2026-12-02,Cafe,8.00,6.90,5.00"];
+  await choose(container, ...file);
+  await pick("Amount", "2");
+  expect(field("Statement currency").value).toBe("EUR");
+  await pick("Amount", "3");
+  expect(field("Statement currency").value).toBe("GBP");
+  await pick("Amount", "4");
+  expect(field("Statement currency").value).toBe("JPY");
+  await press("Check the entries");
+  await pick("Amount", "3");
+  await press("Check the entries"); await press("Add 2 entries");
+  expect(sent.at(-1)!.rows!.map(r => [r.amount, r.currency])).toEqual([[104, "GBP"], [6.9, "GBP"]]);
+  await waitFor(() => expect(button("Choose a file")).toBeTruthy());
+  await choose(container, ...file);
+  await pick("Statement currency", "CHF");
+  await pick("Amount", "2");
+  expect(field("Statement currency").value).toBe("CHF");
+});
+
+it("keeps the currency the file names when the home currency changes, and asks again when other amounts have another sign", async () => {
+  const { container } = show();
+  await choose(container, "Date,Description,Amount One (USD),Amount Two", "2026-12-01,Hotel,120.00,¥17000", "2026-12-02,Cafe,8.00,¥1100");
+  await pick("Amount", "2");
+  cleanup(); home = "GBP"; show({ ...data, home: "GBP" });
+  expect(field("Statement currency").value).toBe("USD");
+  await press("Check the entries");
+  await pick("Amount", "3");
+  expect([field("Statement currency").value, button("Check the entries").disabled]).toEqual(["", true]);
+});
+
+it("looks for the currency of the amount chosen, and leaves a column the user picked", async () => {
+  const { container } = show();
+  const file = ["Date,Description,Transaction Currency,Transaction Amount,Settled Amount,Billing Amount", "2026-12-01,Hotel,JPY,12000.00,81.00,82.10", "2026-12-02,Cafe,JPY,800.00,5.40,5.50"];
+  await choose(container, ...file);
+  await pick("Amount", "5");
+  expect(field("Currency").value).toBe("-1");
+  await pick("Amount", "3");
+  expect(field("Currency").value).toBe("2");
+  await pick("Currency", "-1");
+  await pick("Amount", "4"); await pick("Amount", "3");
+  expect(field("Currency").value).toBe("-1");
+});
+
+it("says when a line has no direction, and when its currency isn't known", async () => {
+  const { container } = show();
+  await choose(container, "Date,Description,Currency,Amount,Balance", "2026-12-01,J Smith,USD,900.00,2031.00", "2026-12-02,City water,USD,31.00,2000.00", "2026-12-03,Corner cafe,USD,4.50,1995.50", "2026-12-04,Kiosk,Doubloons,5.00,1990.50");
+  await press("Check the entries");
+  expect((sent.at(-1)!.rows as (Row & { unsure?: boolean })[]).map(r => r.unsure ?? false)).toEqual([true, false, false]);
+  expect(screen.getByText("its currency isn't known", { exact: false })).toBeTruthy();
+});
+
 it("drops an answer about settings that changed while it was on its way", async () => {
   let reply = () => {};
   const { container } = show();

@@ -31,6 +31,9 @@ export function QuickAdd({ ctx, choices, shops, today, month }: { ctx: Ctx; choi
   const batch = useRef("");
   const sent = useRef<{ date: unknown; shop: string; amount: number } | null>(null);
   const saving = useRef(false);
+  /** What is in the line now, for a save that took a while. */
+  const line = useRef(draft);
+  useEffect(() => { line.current = draft; });
   // Whether a space after the amount moved on to the shop. It may turn out to have been inside the amount.
   const jumped = useRef(false);
   // Entering several in a row leaves one message on screen, not a stack over the list.
@@ -74,6 +77,7 @@ export function QuickAdd({ ctx, choices, shops, today, month }: { ctx: Ctx; choi
       return;
     }
     saving.current = true;
+    const saved = joined ? changeDraft(draft, joined, choices.home) : draft;
     // Another shop or day is another purchase, not a correction of the one whose reply was lost.
     const shop = matchText(next.data.merchant);
     if (sent.current && (sent.current.date !== next.data.date || sent.current.shop !== shop)) { batch.current = ""; sent.current = null; }
@@ -84,7 +88,7 @@ export function QuickAdd({ ctx, choices, shops, today, month }: { ctx: Ctx; choi
     setBusy(true); setFailed(null); setProblem(null);
     try {
       const { entry } = await book.add(ctx, batch.current, chosen && !draft.category ? { ...newEntry(next.data), category: null } : newEntry(next.data));
-      batch.current = ""; sent.current = null; jumped.current = false;
+      batch.current = ""; sent.current = null;
       announceExtensionsChanged();
       const name = String(entry.data.merchant), another = String(entry.data.date) !== today;
       const sum = money(amountOf(entry.data), transactionCurrency(entry.data) || choices.home, locale);
@@ -95,6 +99,9 @@ export function QuickAdd({ ctx, choices, shops, today, month }: { ctx: Ctx; choi
           : copy(`${name}, ${sum}, saved.`, `已保存：${name} ${sum}。`, `${name}（${sum}）を保存しました。`),
         // Taking back a correction would remove the purchase altogether, so that is left to the list.
         actions: first !== amountOf(entry.data) ? [] : [{ label: copy("Undo", "撤销", "元に戻す"), onClick: () => undo(entry.id, name) }] });
+      // The next purchase is being typed already.
+      if ((Object.keys(saved) as (keyof Draft)[]).some(name => line.current[name] !== saved[name])) return;
+      jumped.current = false;
       // The date stays for the next receipt from the same day.
       setDraft({ ...blankDraft(draft.date) });
       setChosen(false); setMore(false);

@@ -3,15 +3,15 @@ import { useEffect, useId, useRef, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { useOptionalToast } from "@/components/primitives/Toast";
 import { digitsOf, sumMoney, type EntryKind } from "@/lib/extensions/expense-book";
-import { ENCODINGS, readStatement, type Doubt, type Encoding, type Reading } from "@/lib/extensions/statement";
+import { ENCODINGS, readStatement, type Doubt, type Encoding, type Reading, type StatementSkip } from "@/lib/extensions/statement";
 import type { ImportData } from "@/lib/server/extensions/expense-book";
 import { announceExtensionsChanged } from "../extensions-client";
-import { CurrencyInput } from "../MoneyBlocks";
+import { CurrencyOptions } from "../MoneyBlocks";
 import { book, type Ctx } from "./client";
 import { useDelete } from "./EntryList";
 import { Dot } from "./EntryFields";
 import { fullDay, money } from "./format";
-import { currentReview, fileLines, isFixed, pickColumn, rereadStatement, SHOWN, updateReview, type Line, type Review } from "./import-review";
+import { asksCurrency, currentReview, fileLines, isFixed, pickColumn, rereadStatement, SHOWN, updateReview, type Line, type Review } from "./import-review";
 import styles from "./expenses.module.css";
 
 const PART = 100;
@@ -27,9 +27,9 @@ export function ImportReview({ review, encode, data, ctx, done, cancel }: { revi
   const change = (next: Parameters<typeof updateReview>[1]) => updateReview(id, next);
   // What is saved was read one way, so the rest is read the same way.
   const settled = saving || sent.size > 0 || review.trying.size > 0;
-  /** The home currency is left blank. It can change while a review is open, so lines name theirs until they are sent. */
-  const sendable = (row: Pick<Line, "line" | "date" | "amount" | "merchant" | "kind" | "currency">) =>
-    ({ line: row.line, date: row.date, amount: row.amount, merchant: row.merchant, kind: row.kind, currency: row.currency === home ? null : row.currency });
+  /** A line names its currency even when that is the home currency, which can change while a review is open or being saved. */
+  const sendable = (row: Pick<Line, "line" | "date" | "amount" | "merchant" | "kind" | "currency" | "unsure">) =>
+    ({ line: row.line, date: row.date, amount: row.amount, merchant: row.merchant, kind: row.kind, currency: row.currency, ...(row.unsure ? { unsure: true } : {}) });
 
   const check = async () => {
     const { turn } = review, unit = review.currency || home;
@@ -88,22 +88,24 @@ export function ImportReview({ review, encode, data, ctx, done, cancel }: { revi
   const foreign = chosen.filter(row => row.currency && row.currency !== home).length;
   const table = (rows: Line[]) => <ul className={styles.lines}>{rows.map(row => <LineRow key={row.line} row={row} home={home} data={data} ctx={ctx} locked={saving || isFixed(review, row.line)}
     include={include => edit(row.line, { include })} file={(kind, category) => change(now => fileLines(now, row, kind, category))} />)}</ul>;
-  const ready = !doubts.length && /^([A-Z]{3})?$/.test(review.currency);
+  const unclear = asksCurrency(review, home), ready = !doubts.length && !unclear && /^([A-Z]{3})?$/.test(review.currency), shown = unclear ? "" : review.currency || home || "";
   return <div className={styles.screen}>
     <section className={styles.panel} aria-busy={checking || saving} data-tour="expense-import">
       <header><h2>{review.name}</h2><button type="button" className={styles.link} disabled={saving} onClick={cancel}>{copy("Choose another file", "选择其他文件", "別のファイルを選ぶ")}</button></header>
       <Settings review={review} encode={encode} data={data} ctx={ctx} disabled={settled} ask={doubts.length > 0 || (lines !== null && !lines.length)} />
       <div className={`${styles.rate} ${styles.statementUnit}`}><label htmlFor={unitId}>{columns.currency >= 0 ? copy("Currency when a line has none", "未注明货币的行使用", "通貨の記載がない行の通貨") : copy("Statement currency", "账单货币", "明細の通貨")}</label>
-        <CurrencyInput id={unitId} value={review.currency || home || ""} locale={locale} disabled={settled} onChange={code => { const currency = code === home ? "" : code; change(now => rereadStatement(now, { currency }, data)); }} /></div>
+        <select id={unitId} value={shown} disabled={settled} aria-invalid={unclear || undefined} aria-describedby={unclear ? `${unitId}-open` : undefined} onChange={e => { const currency = e.target.value; if (currency) change(now => rereadStatement(now, { currency }, data)); }}>
+          {shown ? null : <option value="">{copy("Choose…", "请选择…", "選択…")}</option>}<CurrencyOptions value={shown} locale={locale} /></select>
+        {unclear ? <p id={`${unitId}-open`} className={styles.verdict} data-tone="watch"><TriangleAlert size={16} aria-hidden="true" /><span>{copy("The file doesn't say clearly which currency its amounts are in. Choose it.", "文件没有明确说明金额使用哪种货币，请选择。", "どの通貨の金額か、ファイルからははっきり分かりません。通貨を選んでください。")}</span></p> : null}</div>
       {lines === null ? <div className={styles.actions}>
         <button type="button" className="om-button om-button-primary" disabled={checking || !ready} onClick={() => void check()}>{checking ? copy("Checking…", "检查中…", "確認中…") : copy("Check the entries", "检查记录", "内容を確認")}</button>
-        <span className={styles.hint}>{doubts.length ? copy("Answer what is marked above first. Nothing is saved yet.", "请先回答上方标出的问题。此时尚未保存任何内容。", "先に上の印のついた項目を選んでください。まだ何も保存されません。") : copy("Nothing is saved yet.", "此时尚未保存任何内容。", "まだ何も保存されません。")}</span></div> : null}
+        <span className={styles.hint}>{doubts.length || unclear ? copy("Answer what is marked above first. Nothing is saved yet.", "请先回答上方标出的问题。此时尚未保存任何内容。", "先に上の印のついた項目を選んでください。まだ何も保存されません。") : copy("Nothing is saved yet.", "此时尚未保存任何内容。", "まだ何も保存されません。")}</span></div> : null}
       {trouble === "check" ? <p role="alert" className={styles.problem}>{copy("The entries couldn't be checked. Try again.", "无法检查记录，请重试。", "内容を確認できませんでした。もう一度お試しください。")}</p> : null}
     </section>
     {lines ? <>
       {skipped.length ? <section className={styles.panel}><header><h2>{copy(skipped.length === 1 ? "1 line left out" : `${skipped.length} lines left out`, `${skipped.length} 行未读取`, `除外した行：${skipped.length}`)}</h2></header>
         <details className={styles.fold}><summary>{copy("Why these lines were left out", "这些行未导入的原因", "読み取らなかった理由")}</summary>
-          <ul className={styles.skips}>{skipped.slice(0, 200).map(s => <li key={s.line}><b>{copy(`Line ${s.line}`, `第 ${s.line} 行`, `${s.line} 行目`)}</b> {s.reason === "date" ? copy("no date", "无日期", "日付なし") : s.reason === "amount" ? copy("no amount", "无金额", "金額なし") : s.reason === "balance" ? copy("a balance, not a payment", "余额，不是付款", "残高であり、支払いではありません") : copy("the bank says it didn't go through", "银行标注为未完成", "銀行側で成立していません")} <code>{s.text}</code></li>)}</ul></details></section> : null}
+          <ul className={styles.skips}>{skipped.slice(0, 200).map(s => <li key={s.line}><b>{copy(`Line ${s.line}`, `第 ${s.line} 行`, `${s.line} 行目`)}</b> {skipText(s.reason, copy)} <code>{s.text}</code></li>)}</ul></details></section> : null}
       {asked.length ? <section className={styles.panel}><header><h2>{copy(`Spent or received? ${asked.length}`, `支出还是收入？${asked.length}`, `支出か収入か：${asked.length}`)}</h2></header>
         <p className={styles.hint}>{copy("The file doesn't say which way this money went. Choose for each line, or untick it.", "文件没有说明这些款项是付出还是收到。请逐行选择，或取消勾选。", "このお金が出たのか入ったのか、ファイルからは分かりません。行ごとに選ぶか、チェックを外してください。")}</p>
         {table(asked)}</section> : null}
@@ -154,6 +156,18 @@ function LineRow({ row, home, data, ctx, locked, include, file }: { locked: bool
       </select></span>
     <span className={styles.sum}>{row.kind === "income" ? "+" : ""}{sum}</span>
   </li>;
+}
+
+function skipText(reason: StatementSkip["reason"], copy: Ctx["copy"]) {
+  switch (reason) {
+    case "date": return copy("no date", "无日期", "日付なし");
+    case "amount": return copy("no amount", "无金额", "金額なし");
+    case "balance": return copy("a balance, not a payment", "余额，不是付款", "残高であり、支払いではありません");
+    case "state": return copy("the bank says it didn't go through", "银行标注为未完成", "銀行側で成立していません");
+    case "cells": return copy("commas split it into more cells than there are columns", "被逗号拆成了比列数更多的单元格", "カンマで区切られ、列の数より多く分かれています");
+    case "table": return copy("in another table with different columns", "在列不同的另一张表中", "列が異なる別の表にあります");
+    case "currency": return copy("its currency isn't known", "无法识别货币", "通貨が分かりません");
+  }
 }
 
 function doubtText(doubt: Doubt, copy: Ctx["copy"]) {

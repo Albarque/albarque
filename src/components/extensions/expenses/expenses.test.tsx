@@ -128,6 +128,33 @@ it("leaves a date alone while it is being typed", async () => {
   expect(date).toHaveProperty("value", "2026-11-05");
 });
 
+it("keeps the next purchase when it is typed while the last one is still being saved", async () => {
+  const answer = fetch; let release = () => {};
+  vi.stubGlobal("fetch", vi.fn(async (...args: Parameters<typeof fetch>) => { await new Promise<void>(done => { release = done; }); return answer(...args); }));
+  const values = () => ["Amount", "Where", "Currency of this entry"].map(label => (screen.getByLabelText(label) as HTMLInputElement).value);
+  quick(); fill("Amount", "4.80"); fill("Where", "Corner Cafe"); await save();
+  const where = screen.getByLabelText("Where"); where.focus();
+  fill("Currency of this entry", "EUR"); fill("Amount", "31.00"); fill("Where", "Bookshop");
+  await act(async () => { release(); });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false));
+  expect(values()).toEqual(["31.00", "Bookshop", "EUR"]);
+  expect(document.activeElement).toBe(where);
+  await save(); await act(async () => { release(); });
+  expect(sent[1].data).toMatchObject({ amount: 31, merchant: "Bookshop", currency: "EUR" });
+  expect(sent[1].batch).not.toBe(sent[0].batch);
+  // Nothing was typed this time, so the line is ready for the next one.
+  await waitFor(() => expect(values()).toEqual(["", "", "USD"]));
+  expect(document.activeElement).toBe(screen.getByLabelText("Amount"));
+});
+
+it("empties the line after a shop that was typed in one go with an amount that has a space in it", async () => {
+  quick(); const amount = screen.getByLabelText("Amount"); amount.focus(); fill("Amount", "1");
+  fireEvent.keyDown(amount, { key: " " });
+  fill("Where", "250 Lunch"); await save();
+  expect(sent[0].data).toMatchObject({ amount: 1250, merchant: "Lunch" });
+  expect(["Amount", "Where"].map(label => (screen.getByLabelText(label) as HTMLInputElement).value)).toEqual(["", ""]);
+});
+
 it("says which day an entry went to unless that is today", async () => {
   withToasts("2026-05-01"); fill("Amount", "4.50"); fill("Where", "Coffee"); await save();
   expect(screen.getByText("Coffee, $4.50, saved under May 1, 2026.")).toBeTruthy();
@@ -151,6 +178,13 @@ it("cuts a long list between days, so each day's total is whole", () => {
   expect(screen.getByText("$5.00")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Show 1 more entry" }));
   expect(screen.getAllByRole("listitem")).toHaveLength(4);
+});
+
+it("says what a shared cost came to when only what is owed was written down", () => {
+  const shared = (id: string, data: Record<string, number>) => ({ id, data: { date: "2026-12-16", merchant: id, amount: 20, ...data } }) as never;
+  render(<EntryList rows={[shared("Old", { owed: 40 }), shared("New", { owed: 40, paid: 70 })]} today="2026-12-16" ctx={ctx} choices={choices} shops={[]} digits={2} />);
+  expect(screen.getByText("Paid $60.00 for several people")).toBeTruthy();
+  expect(screen.getByText("Paid $70.00 for several people")).toBeTruthy();
 });
 
 it("closes an entry with Escape from its row as well as from its fields", () => {

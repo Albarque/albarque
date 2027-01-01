@@ -152,35 +152,55 @@ export function parseTable(text: string): string[][] {
 
 /** Tables with more cells in a row than the header has names, where the reason isn't clear. */
 const RAGGED = new WeakSet<readonly string[][]>();
-/** Puts "3,50" back together where a file separated by commas also writes its decimals with one, without quotation marks. */
+/** Single rows like that. Their cells may not be under the right name, so nothing is read from them. */
+const SPLIT = new WeakSet<readonly string[]>();
+/** Puts "3,50" and "1,250.00" back together where a file separated by commas also writes its numbers with them, without quotation marks. */
 function rejoined(rows: string[][]): string[][] {
-  const first = rows.findIndex(row => row.some(cell => dateParts(cell)));
-  const header = rows[first - 1];
-  if (first < 1 || header.length < 3) return rows;
-  const extra = (row: readonly string[]) => row.findLastIndex(Boolean) + 1 - header.length;
-  const over = rows.slice(first).filter(row => extra(row) > 0 && row.some(cell => dateParts(cell)));
-  if (!over.length) return rows;
-  const priced = header.map((name, i) => MONEY.some(pattern => pattern.test(matchText(name))) ? i : -1).filter(i => i >= 0);
-  const joined = new Map(over.map(row => [row, joinings(row, extra(row), priced)]));
-  if ([...joined.values()].some(ways => ways.length !== 1)) {
-    if ([...joined.values()].some(ways => ways.length)) RAGGED.add(rows);
-    return rows;
+  const first = rows.findIndex(row => row.some(cell => dateParts(cell))), joined = new Map<string[], string[]>();
+  let heads = rows.flatMap((row, i) => namesColumns(row) ? [i] : []);
+  if (!heads.length && first > 0) heads = [first - 1];
+  for (const [at, head] of heads.entries()) {
+    const header = rows[head], lines = rows.slice(head + 1, heads[at + 1]).filter(row => row.some(cell => dateParts(cell)));
+    if (header.length < 3) continue;
+    const extra = (row: readonly string[]) => row.findLastIndex(Boolean) + 1 - header.length;
+    const priced = header.map((name, i) => MONEY.some(pattern => pattern.test(matchText(name))) ? i : -1).filter(i => i >= 0);
+    // A comma in a description moves the amounts along, and what is in their place may look like one.
+    const moved = (row: readonly string[]) => (extra(row) > 0 || priced.some(i => !isBlank(row[i]) && !isMoney(row[i])))
+      && row.slice(header.length).some((_, by) => priced.some(i => isMoney(row[i + by + 1] ?? "")) && priced.every(i => isBlank(row[i + by + 1]) || isMoney(row[i + by + 1])));
+    const over = lines.filter(row => extra(row) > 0).map(row => ({ row, ways: joinings(row, extra(row), priced) }));
+    // Where every line is longer and some can't be joined, the header may leave out a column instead.
+    const short = over.length === lines.length && over.some(({ ways }) => !ways.length);
+    for (const { row, ways } of over) {
+      if (ways.length === 1 && !short) { joined.set(row, ways[0]); STARTS.set(ways[0], STARTS.get(row)!); }
+      else if (ways.length || (!short && moved(row))) SPLIT.add(row);
+    }
+    // Empty cells at the end hide that a line is longer.
+    if (!lines.every(moved)) for (const row of lines) if (extra(row) <= 0 && moved(row)) SPLIT.add(row);
+    if (lines.some(row => SPLIT.has(row)) && (short || lines.every(row => SPLIT.has(row)))) RAGGED.add(rows);
   }
-  return rows.map(row => {
-    const whole = joined.get(row)?.[0];
-    if (!whole) return row;
-    STARTS.set(whole, STARTS.get(row)!);
-    return whole;
-  });
+  if (!joined.size) return rows;
+  const whole = rows.map(row => joined.get(row) ?? row);
+  if (RAGGED.has(rows)) RAGGED.add(whole);
+  return whole;
 }
-/** Every way to put `extra` pairs of cells together so that each ends up in a column of amounts. */
+/** A number cut into cells at its commas, put together again. */
+const REJOINED = /^[^\d.,]{0,4}(\d{1,3}(\.?\d{3})*,\d{2}|[1-9]\d{0,2}(,\d{3})+(\.\d+)?)[^\d.,]{0,4}$/;
+/** Every way to put cells together, `extra` fewer in all, so that each number ends up in a column of amounts. */
 function joinings(row: readonly string[], extra: number, priced: readonly number[]): string[][] {
   const found: string[][] = [];
   const walk = (from: number, done: string[], left: number) => {
-    if (!left) { found.push([...done, ...row.slice(from)]); return; }
+    if (!left) {
+      const whole = [...done, ...row.slice(from)];
+      // What is left of a number that was cut, such as "000", isn't an amount.
+      if (!priced.some(i => /^0\d/.test(whole[i] ?? ""))) found.push(whole);
+      return;
+    }
     for (let i = from; i + 1 < row.length; i++) {
-      const at = done.length + i - from;
-      if (priced.includes(at) && /^[-−+]?\d{1,3}(\.?\d{3})*$/.test(row[i]) && /^\d{2}$/.test(row[i + 1])) walk(i + 2, [...done, ...row.slice(from, i), `${row[i]},${row[i + 1]}`], left - 1);
+      if (!priced.includes(done.length + i - from)) continue;
+      for (let more = 1; more <= left && i + more < row.length; more++) {
+        const number = row.slice(i, i + more + 1).join(",");
+        if (REJOINED.test(number)) walk(i + more + 1, [...done, ...row.slice(from, i), number], left - more);
+      }
     }
   };
   walk(0, [], extra);
@@ -200,12 +220,17 @@ export function parseMoney(text: string, decimal: Decimal): number | null {
   if (/^\(.*\)$/.test(body)) { negative = true; body = body.slice(1, -1); }
   if (/^[-−–▲△]/.test(body)) { negative = !negative; body = body.slice(1); } else if (/[-−–]$/.test(body)) { negative = !negative; body = body.slice(0, -1); }
   body = bare(body.replace(/^\+/, ""));
-  const thousands = decimal === "." ? "," : ".";
-  const plain = body.replaceAll(thousands, "").replace(decimal, ".");
+  const thousands = decimal === "." ? "," : ".", [whole, ...rest] = body.split(decimal);
+  // A mark that doesn't stand between thousands isn't one, so the number was written another way.
+  if (whole.includes(thousands) && !GROUPED.test(whole.replaceAll(thousands, ","))) return null;
+  const plain = [whole.replaceAll(thousands, ""), ...rest].join(".");
   if (!/^(\d+(\.\d*)?|\.\d+)$/.test(plain)) return null;
   const value = Math.round(Number(plain) * 1000) / 1000;
   return negative && value ? -value : value;
 }
+
+/** Thousands between commas. In India the groups after the first have two digits. */
+const GROUPED = /^\d{1,3}(,\d{3})+$|^\d{1,2}(,\d{2})+,\d{3}$/;
 
 /** Whether a column writes decimals with a comma. Any one clear value settles it for all of them. `digits` is how many decimals the currency has. */
 export function detectDecimal(values: readonly string[], digits = 2): Decimal {
@@ -219,8 +244,7 @@ export function detectDecimal(values: readonly string[], digits = 2): Decimal {
     // Three digits after the mark make it a thousand, except in "0.750" or "1234.500", or where the currency has three decimals.
     const three = after === 3 && digits < 3 && /^[1-9]\d{0,2}$/.test(text.slice(0, last));
     if (!both && (three || text.indexOf(mark) !== last)) { if (mark === ".") comma++; else point++; continue; }
-    const weight = both || after <= 3 ? 10 : 0;
-    if (mark === ",") comma += weight; else point += weight;
+    if (mark === ",") comma += 10; else point += 10;
   }
   return comma > point ? "," : ".";
 }
@@ -310,13 +334,32 @@ const holdsBoth = (cell: string) => /入出金|出入金|moneyinout|moneyoutin|i
 const namesNumber = (cell: string) => /account(?!.*(amount|balance))|iban|^konto(nummer|nr)?$|番号|番號|编号|編號|单号|單號|账号|帳號|번호|回数|回數|方法|区分|月$|月分$|カード|(card|number|reference|ref|receipt|id|no|nr|num|code)$/.test(cell) && !/amount|金額|金额/.test(cell);
 /** A charge or a foreign amount beside what the line cost, and the amount that was charged in the end. */
 const FOREIGN = /foreign|original|^utl|utland|fremd|extranjer|etranger|buitenland|ester[ao]$|現地|外貨|外币|外幣|외화/;
-const ASIDE = new RegExp(`fee|charge|commission|exchangerate|gebuhr|手数料|手续费|手續費|수수료|${FOREIGN.source}`), FINAL = /billing|billed|settle|posted|local|home|total|net|入账|入帳|记账|記帳|結算|结算/;
+const FEE = /fee|charge|commission|exchangerate|gebuhr|手数料|手续费|手續費|수수료/, ASIDE = new RegExp(`${FEE.source}|${FOREIGN.source}`);
+/** `BILLED` is an amount that may have been converted. A total or a net amount is in the same currency as the others. */
+const BILLED = /billing|billed|settle|posted|home|入账|入帳|记账|記帳|結算|结算/, FINAL = new RegExp(`${BILLED.source}|local|total|net`);
 const isMoney = (cell: string) => parseMoney(cell, ".") !== null || parseMoney(cell, ",") !== null;
-const isCurrency = (cell: string) => /^([A-Za-z]{3}|人民币)$/.test(cell);
+/** Also a currency nobody here knows, which is better named than taken for the statement's own. */
+const isCurrency = (cell: string) => /^[\p{L}\p{M}\p{Sc}][\p{L}\p{M}\p{Sc} .()-]{0,29}$/u.test(cell) && !dateParts(cell);
 const CODES = new Set(Intl.supportedValuesOf("currency"));
 /** Some files write a dash where there is nothing. */
 const isBlank = (cell: string | undefined) => !cell || /^[-–—−]+$/.test(cell);
-const dated = (table: readonly string[][]) => table.filter(row => row.some(cell => dateParts(cell)));
+const dated = <Row extends readonly string[]>(table: readonly Row[]) => table.filter(row => row.some(cell => dateParts(cell)));
+const NAMING = new WeakMap<readonly string[], boolean>();
+/** Whether a row names the columns of a table, with one for the date and one for an amount. */
+function namesColumns(row: readonly string[]) {
+  let names = NAMING.get(row);
+  if (names === undefined) {
+    const cells = row.some(cell => dateParts(cell)) ? [] : row.map(cell => cell.length <= 40 ? matchText(cell) : "");
+    const date = cells.findIndex(cell => HEADERS.date.some(pattern => pattern.test(cell)));
+    NAMING.set(row, names = date >= 0 && cells.some((cell, i) => i !== date && MONEY.some(pattern => pattern.test(cell))));
+  }
+  return names;
+}
+/** The dated rows under a header, up to the next one that names other columns. */
+function under(table: readonly string[][], header: number) {
+  const end = table.findIndex((row, i) => i > header && namesColumns(row) && row.join() !== table[header].join());
+  return dated(table.slice(header + 1, end < 0 ? undefined : end)).slice(0, 200);
+}
 
 /** Whether a column holds what its name says. "Valuta" is a date in one country and a currency in another. */
 function fits(role: Role, index: number, rows: readonly string[][]) {
@@ -373,20 +416,57 @@ function rolesOf(row: readonly string[], below: readonly string[][]): Partial<Re
   return roles;
 }
 
+/** What a heading says besides that it is an amount or a currency, such as "transaction" in "Transaction Currency". */
+const about = (name: string) => name.replace(/currency(code)?|s?wa?ehrung|s?wahrung|devise|divisa|moneda|moeda|valuta(kod)?|币种|幣別|通貨|통화|amount|s?betrag|montant|importe|importo|bedrag|belopp|belob|金額|金额|금액/g, "");
 /**
  * The column with each line's currency, by name or because it holds nothing but codes. What a purchase
  * cost abroad has a currency of its own, which isn't the one that was charged.
  */
 function currencyOf(roles: Partial<Record<Role, number>>, cells: readonly string[], below: readonly string[][]): number | undefined {
-  const { amount } = roles, other = Object.entries(roles).filter(([role]) => role !== "currency").map(([, i]) => i);
+  const { amount, debit, credit } = roles, other = Object.entries(roles).filter(([role]) => role !== "currency").map(([, i]) => i);
+  const own = debit !== undefined && credit !== undefined ? [debit, credit] : [amount ?? debit ?? credit].filter(i => i !== undefined);
   // A heading such as "SGD Amount" has the last word.
-  if (amount !== undefined && headingCode(cells[amount].toUpperCase(), true)) return undefined;
-  const codes = cells.map((_, i) => i).filter(i => !other.includes(i) && !cells[i].includes("country") && below.length && below.filter(row => isKnownCode(row[i])).length >= below.length * 0.9);
-  const named = [roles.currency, ...codes].filter((i): i is number => i !== undefined);
-  if (amount !== undefined && cells.some((cell, i) => i !== amount && FOREIGN.test(cell) && fits("amount", i, below) && below.some(row => isMoney(row[i] ?? "")))) return named.find(i => FINAL.test(cells[i]));
-  return named.find(i => FINAL.test(cells[i])) ?? named.find(i => amount !== undefined && Math.abs(i - amount) === 1 && codes.length > 1) ?? named[0];
+  if (own.some(i => headingCode(cells[i].toUpperCase(), true))) return undefined;
+  const codes = cells.map((_, i) => i).filter(i => !other.includes(i) && !cells[i].includes("country") && below.length && below.filter(row => codeNamed(row[i])).length >= below.length * 0.9);
+  const named = [...new Set([roles.currency, ...codes])].filter((i): i is number => i !== undefined);
+  const figures = (cell: string | undefined) => (cell ?? "").replace(/\D/g, "");
+  // The other amounts on a line. One may have its currency in a column named like it, as "Local currency" is beside "Local amount".
+  const others = !own.length ? [] : cells.map((_, i) => i).filter(i => !own.includes(i) && i !== roles.balance && (FOREIGN.test(cells[i]) || HEADERS.amount.some(p => p.test(cells[i]))) && !FEE.test(cells[i]) && !namesNumber(cells[i])
+    && fits("amount", i, below) && below.some(row => isMoney(row[i] ?? "") && own.every(at => figures(row[at]) !== figures(row[i]))));
+  const pair = (i: number, at: number) => about(cells[i]) !== "" && about(cells[i]) === about(cells[at]);
+  const left = named.filter(i => !others.some(at => pair(i, at))), local = own.some(i => cells[i].includes("local"));
+  const final = left.find(i => FINAL.test(cells[i]) && (local || !cells[i].includes("local")));
+  const beside = (i: number, list: readonly number[]) => list.some(at => Math.abs(i - at) === 1);
+  // Beside an amount that was converted, a plain "Currency" is the other one's, unless only this one stands next to it.
+  const open = others.filter(at => !named.some(i => pair(i, at)) && (FOREIGN.test(cells[at]) || own.some(i => BILLED.test(cells[i]))));
+  if (open.length) return final ?? left.find(i => beside(i, own) && !beside(i, open));
+  return final ?? left.find(i => beside(i, own) && codes.length > 1) ?? left[0];
 }
-const isKnownCode = (cell: string | undefined) => cell === "人民币" || CODES.has((cell ?? "").toUpperCase());
+/** The column with the currency of the amounts in `columns`, or -1. */
+export function currencyColumn(table: readonly string[][], { header, ...columns }: Columns): number {
+  if (header < 0) return columns.currency;
+  const cells = table[header].map(cell => matchText(cell)), below = under(table, header), roles: Partial<Record<Role, number>> = {};
+  for (const [role, i] of Object.entries(columns) as [Role, number][]) if (role !== "currency" && i >= 0) roles[role] = i;
+  for (const pattern of HEADERS.currency) {
+    const index = cells.findIndex((cell, i) => pattern.test(cell) && !Object.values(roles).includes(i) && fits("currency", i, below));
+    if (index >= 0) { roles.currency = index; break; }
+  }
+  return currencyOf(roles, cells, below) ?? -1;
+}
+const NAMES = new Map<string, string>();
+/** What files write besides a currency's code and its full name. */
+const ALSO = { CNY: "RMB CNH 人民币 人民幣", USD: "美金 ドル USドル", JPY: "円 日圆 日币 日幣", HKD: "港币", TWD: "NTD 台币 台幣 新臺幣", GBP: "ポンド", KRW: "韩币 ウォン", AUD: "澳元 豪ドル", CAD: "加元", SGD: "新币", NZD: "NZドル" };
+/** The currency a cell holds the code or the name of, such as "USD", "美元" or "米ドル". */
+function codeNamed(cell: string | undefined): string | null {
+  const code = (cell ?? "").normalize("NFKC").trim().toUpperCase();
+  if (!code || CODES.has(code)) return code || null;
+  if (!NAMES.size) {
+    for (const locale of ["en", "zh-CN", "zh-TW", "ja", "ko"]) { const names = new Intl.DisplayNames(locale, { type: "currency" }); for (const known of CODES) NAMES.set(matchText(names.of(known)), known); }
+    for (const [known, names] of Object.entries(ALSO)) for (const name of names.split(" ")) NAMES.set(matchText(name), known);
+  }
+  const name = matchText(cell);
+  return NAMES.get(name) ?? NAMES.get(name.replace(/s$/, "")) ?? null;
+}
 /** The currency code in a heading, such as "Amount (EUR)". With `packed`, one that `matchText` has been over. */
 function headingCode(heading: string, packed = false) {
   const code = packed ? /^([A-Z]{3})(?:AMOUNT|BETRAG|IMPORTE|MONTANT)$|^(?:AMOUNT|TRANSACTIONAMOUNT|BETRAG|IMPORTE|MONTANT)(?:IN)?([A-Z]{3})$/.exec(heading)?.slice(1).find(Boolean) : /(?:^|[^A-Za-z])([A-Z]{3})(?![A-Za-z])/.exec(heading)?.[1];
@@ -402,7 +482,7 @@ export function detectColumns(table: readonly string[][]): Columns | null {
   for (const [index, row] of table.slice(0, 60).entries()) {
     // Data rows have dates in them, and header rows don't.
     if (row.some(cell => dateParts(cell))) continue;
-    const found = rolesOf(row, dated(table.slice(index + 1)).slice(0, 200));
+    const found = rolesOf(row, under(table, index));
     const named = Object.keys(found).length, priced = (found.amount ?? found.debit ?? found.credit) !== undefined;
     if (found.date === undefined || named < 2 || named + (priced ? 10 : 0) <= most) continue;
     most = named + (priced ? 10 : 0);
@@ -411,9 +491,9 @@ export function detectColumns(table: readonly string[][]): Columns | null {
   if (header < 0) {
     // Names nobody knows still tell the columns apart, and an empty one beside an amount means something.
     const above = table.findIndex(row => row.some(cell => dateParts(cell))) - 1, names = table[above] ?? [];
-    if (names.length > 2 && names.length >= table[above + 1].length - 1 && names.every(name => /\p{L}/u.test(name) && !isMoney(name))) { header = above; roles = rolesOf(names, dated(table.slice(header + 1)).slice(0, 200)); }
+    if (names.length > 2 && names.length >= table[above + 1].length - 1 && names.every(name => /\p{L}/u.test(name) && !isMoney(name))) { header = above; roles = rolesOf(names, under(table, header)); }
   }
-  const rows = dated(table.slice(header + 1)).slice(0, 200);
+  const rows = header < 0 ? dated(table).slice(0, 200) : under(table, header);
   const looks = lookAt(rows);
   const date = roles.date ?? looks.find(c => c.dates > 0.7)?.i;
   if (date === undefined) return null;
@@ -437,7 +517,7 @@ export function detectColumns(table: readonly string[][]): Columns | null {
     Object.assign(columns, { amount: -1, debit: -1, credit: -1 });
   }
   if (RAGGED.has(table)) Object.assign(columns, { amount: -1, debit: -1, credit: -1 });
-  if (header < 0) columns.currency = looks.find(c => !Object.values(columns).slice(1).includes(c.i) && rows.length > 1 && rows.filter(row => isKnownCode(row[c.i])).length >= rows.length * 0.9)?.i ?? -1;
+  columns.currency = header >= 0 ? currencyColumn(table, columns) : looks.find(c => !Object.values(columns).slice(1).includes(c.i) && rows.length > 1 && rows.filter(row => codeNamed(row[c.i])).length >= rows.length * 0.9)?.i ?? -1;
   if (columns.direction < 0) columns.direction = looks.find(c => !Object.values(columns).slice(1).includes(c.i) && tellsDirection(waysIn(rows, c.i)))?.i ?? -1;
   if (columns.merchant < 0) {
     const used = Object.entries(columns).filter(([role, i]) => role !== "header" && i >= 0).map(([, i]) => i);
@@ -452,7 +532,7 @@ export function detectColumns(table: readonly string[][]): Columns | null {
 
 /** Whether a column has the amounts that another one leaves blank, or fills with a zero. */
 function isOtherHalf(rows: readonly string[][], known: number, other: number) {
-  const value = (row: readonly string[], i: number) => parseMoney(row[i] ?? "", ".");
+  const value = (row: readonly string[], i: number) => parseMoney(row[i] ?? "", ".") ?? parseMoney(row[i] ?? "", ",");
   if (rows.some(row => isBlank(row[known]) && value(row, other))) return true;
   return rows.some(row => value(row, known) === 0 && value(row, other)) && !rows.some(row => value(row, known) && value(row, other));
 }
@@ -548,7 +628,8 @@ export type Reading = {
 export type Doubt = "date" | "merchant" | "amount" | "order" | "spending" | "account";
 /** `back` is money that came in. `unsure` is a line the file doesn't give a direction for. */
 export type StatementRow = { line: number; date: string; merchant: string; amount: number; kind: EntryKind; currency: string | null; back: boolean; unsure?: true };
-export type StatementSkip = { line: number; reason: "date" | "amount" | "state" | "balance"; text: string };
+/** `cells` is a line that a comma cut into more cells than there are columns, `table` one in a second table with other columns, and `currency` one in a currency that isn't known. */
+export type StatementSkip = { line: number; reason: "date" | "amount" | "state" | "balance" | "cells" | "table" | "currency"; text: string };
 
 /** What a line says, with its words apart, and run together for languages that don't separate them. */
 type Said = { apart: string; packed: string };
@@ -649,30 +730,54 @@ const PAID_BY_CARD = new RegExp(`^${matchText("カード")}(支払|利用)い?[^
 const CARD_ONLY = /^ (barclay ?card|american express|amex|mbna|capital one|(\p{L}+ ){0,3}credit card)( (ltd|limited|plc|uk|europe|bank|services|account|dd|\p{N}+))* $/u;
 const paysCard = ({ shop: name, row }: Pick<Line, "shop" | "row">, shop = /\p{L}/u.test(name.packed) ? name : row) => !NOT_BILL(shop) && !PAID_BY_CARD.test(shop.packed) && (CARD_ONLY.test(shop.apart) || (BILL(row) && CARD(shop)));
 
-type Line = { line: number; date: string | null; value: number | null; cells: readonly string[]; merchant: string; /** What the description says, and the whole row. */ shop: Said; row: Said; way: ReturnType<typeof wayOf>; word: string; mark: "in" | "out" | null; moved: number | null; /** The bank says it never went through. */ void: boolean; /** It says how much there was, not what was paid. */ balance: boolean };
+type Line = { line: number; date: string | null; value: number | null; cells: readonly string[]; merchant: string; /** What the description says, and the whole row without whose account it is. */ shop: Said; row: Said; /** It says the money went to another account of one's own. */ own: boolean; way: ReturnType<typeof wayOf>; word: string; mark: "in" | "out" | null; moved: number | null; /** The bank says it never went through. */ void: boolean; /** It says how much there was, not what was paid. */ balance: boolean };
 const VOID = /^(revert|declin|failed|failure|cancel|reject|denied|void|expired|refus|annul|abgelehnt|storniert|zuruckgewiesen|ruckgangig|fehlgeschlagen|rechaz|fallid|rifiut|respint|recus|negad|echou|echec|geweigerd|geannuleerd|mislukt|odrzucon|anulowan|avvis|avbrut|取消|已取消|失败|失敗|支付失败|キャンセル|無効|취소|실패|거절)/;
 const BALANCE = lexicon("(opening|closing|starting|ending|previous|beginning) balance", "balance (brought|carried) (forward|down)", "(brought|carried) forward", "saldo (anterior|inicial|final|iniziale|finale|precedente)", "(anfangs|end|schluss|start)saldo", "(alter|neuer) (konto)?(saldo|kontostand)",
   "(ancien|nouveau) solde", "solde (precedent|initial|final|anterieur|crediteur|debiteur|au)", "(begin|eind)saldo", "(ingaende|utgaende) saldo", "前月繰越", "前回残高", "繰越残高", "期初余额", "上期余额", "期末余额", "전월이월", "이월잔액");
 const counts = (line: Line) => line.date && line.value && !line.void && !line.balance;
 const cell = (row: readonly string[], index: number) => index >= 0 ? row[index] ?? "" : "";
-const body = (table: readonly string[][], columns: Columns) => table.slice(columns.header + 1);
+type Rows = readonly (readonly string[])[];
+/** The tables of a file that are read with these columns, and the rows of any other, whose header puts them somewhere else. */
+function tablesOf(table: readonly string[][], columns: Columns): { read: Rows[]; other: Rows } {
+  if (columns.header < 0) return { read: [table], other: [] };
+  const heads = table.flatMap((row, i) => i === columns.header || namesColumns(row) ? [i] : []), read: Rows[] = [], other: (readonly string[])[] = table.slice(0, heads[0]);
+  for (const [at, head] of heads.entries()) {
+    const rows = table.slice(head + 1, heads[at + 1]);
+    if (table[head].join() === table[columns.header].join() || sameColumns(table.slice(head, heads[at + 1]), columns)) read.push(rows); else other.push(...rows);
+  }
+  return { read, other };
+}
+/** Whether a table that starts with its header has everything that is read in the same places. */
+function sameColumns(table: readonly string[][], columns: Columns) {
+  const own = detectColumns(table);
+  return own?.header === 0 && (["date", "merchant", "amount", "debit", "credit", "currency", "direction"] as const).every(role => own[role] === columns[role] || (own[role] < 0 && columns[role] >= table[0].length));
+}
+const body = (table: readonly string[][], columns: Columns) => tablesOf(table, columns).read.flat();
 const cellsOf = (table: readonly string[][], columns: Columns, ...roles: Role[]) => body(table, columns).flatMap(row => roles.map(role => cell(row, columns[role]))).filter(Boolean);
+
+/** Names of columns that say whose account it is, and what something was paid with. Neither is what happened on the line. */
+const ACCOUNT = /^((my|own|source)?account(name|holder|type|title|nickname)?|(auftrags)?konto(name|bezeichnung|inhaber)?|cuenta|compte|conto|conta|rekening|(ご?利用)?口座(名義?|種別)?|(本方)?[账帳][户戶](名称?|名稱|类型|類型)?|계좌(명|종류)?)$/;
+const MEANS = /payment(method|source|instrument)|fundingsource|paidwith|zahlungsmethode|(forma|medio|metodo)de?pago|(moyen|mode)depaiement|metododipagamento|betaalmethode|付款方式|支付方式|支払い?方法|決済(方法|手段)|결제(수단|방법)/;
 
 /** Each line's date, amount and the words that say which way its money went. */
 function linesOf(table: readonly string[][], columns: Columns, order: DateOrder, decimal: Decimal): Line[] {
-  const rows = body(table, columns), read = (text: string) => parseMoney(text, decimal);
-  const cost = (row: readonly string[]) => columns.amount >= 0 ? read(cell(row, columns.amount)) : read(cell(row, columns.debit)) || read(cell(row, columns.credit));
-  const balance = columns.balance >= 0 ? changes(rows.map(cost), rows.map(row => read(cell(row, columns.balance))), isRising(rows.map(row => parseDate(cell(row, columns.date), order)))) : null;
-  const sided = (index: number) => { const values = rows.map(row => read(cell(row, index)) ?? 0); return { minus: values.some(v => v < 0) && !values.some(v => v > 0) }; };
+  const { read: tables } = tablesOf(table, columns), rows = tables.flat(), read = (row: readonly string[], index: number) => SPLIT.has(row) ? null : parseMoney(cell(row, index), decimal);
+  const cost = (row: readonly string[]) => columns.amount >= 0 ? read(row, columns.amount) : read(row, columns.debit) || read(row, columns.credit);
+  // Each table has a balance and an order of its own.
+  const balance = columns.balance >= 0 ? tables.flatMap(part => changes(part.map(cost), part.map(row => read(row, columns.balance)), isRising(part.map(row => parseDate(cell(row, columns.date), order)))) ?? part.map(() => null)) : null;
+  const sided = (index: number) => { const values = rows.map(row => read(row, index) ?? 0); return { minus: values.some(v => v < 0) && !values.some(v => v > 0) }; };
   const debits = sided(columns.debit), credits = sided(columns.credit);
   const state = columns.header < 0 ? -1 : table[columns.header].findIndex(name => /^((transaction|payment)?stat(e|us)|statut|estado|situacao|stato|etat|zustand|状态|狀態|交易状态|当前状态|状態|処理状況|상태|거래상태)$/.test(matchText(name)));
+  const named = (pattern: RegExp) => columns.header < 0 ? [] : table[columns.header].flatMap((name, i) => i !== columns.merchant && pattern.test(matchText(name)) ? [i] : []);
+  const accounts = named(ACCOUNT), means = [...accounts, ...named(MEANS), state];
+  const saying = (row: readonly string[], except: readonly number[]) => said(row.filter((_, i) => !except.includes(i)).join(" "));
   const directions = waysIn(rows, columns.direction);
   const buys = rows.some(row => /^(sale|purchase)$/.test(matchText(cell(row, columns.direction))));
   return rows.map((row, index) => {
-    let value = read(cell(row, columns.amount)), way: Line["way"] = null;
+    let value = read(row, columns.amount), way: Line["way"] = null;
     if (columns.amount < 0) {
       // Some banks repeat a zero in the column that doesn't apply. Some write every debit, or every credit, as a minus.
-      const debit = read(cell(row, columns.debit)), credit = read(cell(row, columns.credit));
+      const debit = read(row, columns.debit), credit = read(row, columns.credit);
       value = debit || credit;
       if (value) way = debit ? value < 0 && !debits.minus ? "in" : "out" : value < 0 && !credits.minus ? "out" : "in";
     }
@@ -682,7 +787,7 @@ function linesOf(table: readonly string[][], columns: Columns, order: DateOrder,
     const merchant = (cell(row, columns.merchant) || others()[0] || "").slice(0, 120);
     const mark = /(?:^|[^\p{L}])(cr|dr|[cdhs])\.?$/iu.exec(cell(row, columns.amount).normalize("NFKC").trim())?.[1].toLowerCase();
     return {
-      line: STARTS.get(row) ?? index + columns.header + 2, date: parseDate(cell(row, columns.date), order), value: value || null, cells: row, merchant, shop: said(merchant), row: said(row.join(" ")),
+      line: STARTS.get(row) ?? index + columns.header + 2, date: parseDate(cell(row, columns.date), order), value: value || null, cells: row, merchant, shop: said(merchant), row: saying(row, accounts), own: ownMove(saying(row, means)),
       // Interest on a card's purchases is a charge.
       way: way ?? (word === "interest" && (buys || /charge/.test(matchText(merchant))) ? "out" : told), word, mark: mark ? /^[ds]/.test(mark) ? "out" : "in" : null, moved: balance?.[index] ?? null,
       void: VOID.test(matchText(cell(row, state))),
@@ -709,20 +814,24 @@ const unread = (table: readonly string[][], columns: Columns) => {
   });
 };
 
+/** Whether most of the lines that name this direction are above zero. */
+const mostlyPlus = (lines: readonly Line[], way: "in" | "out") => lines.reduce((sum, l) => l.way === way ? sum + Math.sign(l.value!) : sum, 0) > 0;
 /** What the file as a whole says money went by: a minus sign, a balance that follows, a column that names it, or a type of "Payment". */
-type Told = { minus: boolean; follows: boolean; named: boolean; /** Some lines name it in words that aren't known. */ partly: boolean; payment: "in" | "out" | null };
-const toldBy = (lines: readonly Line[]): Told => ({ minus: lines.some(l => l.value! < 0), follows: lines.some(l => l.moved), named: lines.some(l => l.way === "in") && lines.some(l => l.way === "out"), partly: lines.some(l => l.way) && lines.some(l => l.word && !l.way), payment: paymentWay(lines) });
+type Told = { minus: boolean; /** Lines named as money in are above zero as well, so where purchases are too, the minus isn't what tells them apart. */ plain: boolean; follows: boolean; named: boolean; /** Some lines name it in words that aren't known. */ partly: boolean; payment: "in" | "out" | null };
+const toldBy = (lines: readonly Line[]): Told => ({ minus: lines.some(l => l.value! < 0), plain: mostlyPlus(lines, "in"), follows: lines.some(l => l.moved), named: lines.some(l => l.way === "in") && lines.some(l => l.way === "out"), partly: lines.some(l => l.way) && lines.some(l => l.word && !l.way), payment: paymentWay(lines) });
 /** What a line's own words say about it, for the few that can only mean one thing. */
 const wordsSay = ({ shop, row }: Line) => INCOME(row) || thanks(shop) || FROM_SOMEONE(row) || ((refunds(shop) || REFUND(row)) && !LOAN(row)) ? "in" as const : SPENT(row) ? "out" as const : null;
 
 /** Whether a line's money left the account, or null when the file doesn't say. */
-function leaves(line: Line, columns: Columns, reading: Pick<Reading, "spending">, { minus, follows, named, partly, payment }: Told): boolean | null {
+function leaves(line: Line, columns: Columns, reading: Pick<Reading, "spending">, { minus, plain, follows, named, partly, payment }: Told): boolean | null {
   if (columns.amount < 0) return line.way === "out";
   if (line.mark) return line.mark === "out";
-  if (minus) return line.value! < 0 === (reading.spending === "negative");
+  const worded = minus && plain && reading.spending === "positive";
+  if (minus && !worded) return line.value! < 0 === (reading.spending === "negative");
   const way = line.way === "payment" ? payment : line.way;
-  if (way === "out" || way === "in") return way === "out";
-  if (line.moved) return line.moved < 0 === (reading.spending === "negative");
+  // A debit below zero was taken back, and so was a credit.
+  if (way === "out" || way === "in") return (way === "out") === line.value! > 0;
+  if (line.moved && !worded) return line.moved < 0 === (reading.spending === "negative");
   const says = wordsSay(line);
   // Where a balance or a column shows the direction of the other lines, one it leaves out isn't guessed.
   if (follows || named || (partly && line.word && !line.way)) return says === "in" ? false : says === "out" || FROM_BANK(line.row) ? true : null;
@@ -759,8 +868,11 @@ export function detectReading(table: readonly string[][], columns: Columns, toda
       if (said && sign(l)) votes[(said === "out") === sign(l) < 0 ? "negative" : "positive"]++;
     }
     const count = { negative: lines.filter(l => sign(l) < 0).length, positive: lines.filter(l => sign(l) > 0).length };
+    // Debits and credits that are both plain numbers go by their names.
+    const plain = minus && told.plain && mostlyPlus(lines, "out");
     const marked = lines.every(l => l.mark || (!minus && (l.way === "neither" || (l.way === "payment" ? payment : l.way))));
-    if (votes.negative || votes.positive) {
+    if (plain) spending = "positive";
+    else if (votes.negative || votes.positive) {
       spending = votes.negative >= votes.positive ? "negative" : "positive";
       const other = spending === "negative" ? "positive" : "negative", most = votes[spending], few = count[spending], many = count[other];
       // Words on a few lines don't turn around what most of the lines look like.
@@ -784,9 +896,9 @@ export function detectReading(table: readonly string[][], columns: Columns, toda
   const owed = rises > falls, held = falls > rises;
   // Only an account that holds money has deposits.
   const deposits = columns.header >= 0 && columns.credit >= 0 && DEPOSITS.test(matchText(table[columns.header][columns.credit]));
-  const bank = held || deposits || coming.some(l => INCOME(l.row) || PENSION(l.row) || TO_BANK(l.row) || EARNED.test(l.word)) || going.some(l => FROM_BANK(l.row) || paysCard(l) || ownMove(l.row));
+  const bank = held || deposits || coming.some(l => INCOME(l.row) || PENSION(l.row) || TO_BANK(l.row) || EARNED.test(l.word)) || going.some(l => FROM_BANK(l.row) || paysCard(l) || l.own);
   const card = owed || coming.some(l => thanks(l.shop) || (!held && billPaid(l.shop)));
-  const plus = minus && columns.amount >= 0 && spending === "positive";
+  const plus = minus && !told.plain && columns.amount >= 0 && spending === "positive";
   reading.account = chosen.account ?? (bank !== card ? bank ? "bank" : "card" : hasBalance ? "bank" : plus || columns.amount < 0 ? "card" : "bank");
   const settled = bank !== card || (!bank && !coming.some(l => RECEIVED(l.shop)) && (plus || (hasBalance && !coming.some(l => PAID_IN(l.shop)))));
   if (!chosen.account && !settled && coming.some(l => kindOfLine(l, false, { ...reading, account: "bank" }, lines) !== kindOfLine(l, false, { ...reading, account: "card" }, lines))) doubts.push("account");
@@ -795,12 +907,12 @@ export function detectReading(table: readonly string[][], columns: Columns, toda
 
 function kindOfLine(line: Line, out: boolean, reading: Pick<Reading, "account">, lines: readonly Line[]): EntryKind | "refund" {
   const { shop, row } = line, bank = reading.account === "bank";
-  if (out) return bank && (paysCard(line) || ownMove(row)) ? "transfer" : "spend";
+  if (out) return bank && (paysCard(line) || line.own) ? "transfer" : "spend";
   const bought = shop.packed.length > 2 ? lines.filter(l => l !== line && l.shop.packed === shop.packed && l.value && (l.way !== null ? l.way !== line.way : l.value !== line.value)) : [];
   // The shop can be in one column and what happened in another.
-  const refund = /^(return|refund)$/.test(line.word) || refunds(shop) || (bank && refunds(row));
+  const refund = line.way === "out" || /^(return|refund)$/.test(line.word) || refunds(shop) || (bank && refunds(row));
   if (!bank) return !refund && (line.word === "payment" || billPaid(shop) || (!bought.length && (RECEIVED(shop) || PAID_IN(shop) || ownMove(shop)))) ? "transfer" : "refund";
-  if (ownMove(row) || TOP_UP(shop)) return "transfer";
+  if (line.own || TOP_UP(shop)) return "transfer";
   if (refund) return TAX(row) ? "income" : "refund";
   // The same amount back from the same shop is a return, whatever kind of account it is.
   return bought.some(l => Math.abs(l.value!) === Math.abs(line.value!) && l.date! <= line.date!) ? "refund" : "income";
@@ -814,15 +926,17 @@ export function readStatement(table: readonly string[][], columns: Columns, read
   const told = toldBy(lines);
   const costs = (row: readonly string[]) => [columns.amount, columns.debit, columns.credit].map(i => cell(row, i)).find(text => parseMoney(text, reading.decimal)) ?? "";
   const mixed = new Set(lines.map(line => unitIn(costs(line.cells)))).size > 1;
+  const skip = (row: readonly string[], reason: StatementSkip["reason"]) => skipped.push({ line: STARTS.get(row) ?? table.indexOf(row as string[]) + 1, reason, text: row.filter(Boolean).join(" · ").slice(0, 160) });
+  for (const row of tablesOf(table, columns).other) if (row.some(text => dateParts(text)) && row.some(text => isMoney(text) && !dateParts(text))) skip(row, row.some(text => BALANCE(said(text))) ? "balance" : "table");
   for (const line of all) {
     const { date, cells: row } = line;
     const value = line.value && Math.abs(line.value) <= MAX_AMOUNT ? Math.abs(line.value) : null;
-    if (!date || !value || line.void || line.balance) {
-      if (date || line.value) skipped.push({ line: line.line, reason: !date ? "date" : !value ? "amount" : line.void ? "state" : "balance", text: row.filter(Boolean).join(" · ").slice(0, 160) });
+    const named = currencyIn(cell(row, columns.currency), unit);
+    if (!date || !value || line.void || line.balance || named === undefined) {
+      if (date || line.value) skip(row, SPLIT.has(row) ? "cells" : !date ? "date" : !value ? "amount" : line.void ? "state" : line.balance ? "balance" : "currency");
       continue;
     }
-    const code = cell(row, columns.currency).normalize("NFKC").toUpperCase();
-    const common = { line: line.line, date, merchant: line.merchant, currency: /^[A-Z]{3}$/.test(code) ? code : code === "人民币" ? "CNY" : mixed ? codeOf(unitIn(costs(row)), unit) : null };
+    const common = { line: line.line, date, merchant: line.merchant, currency: named ?? (mixed ? codeOf(unitIn(costs(row)), unit) : null) };
     if (!told.minus && line.way === "neither") { rows.push({ ...common, amount: value, kind: "transfer", back: refunds(line.row) }); continue; }
     const out = leaves(line, columns, reading, told);
     const kind = kindOfLine(line, out !== false, reading, lines);
@@ -832,25 +946,42 @@ export function readStatement(table: readonly string[][], columns: Columns, read
 }
 
 /** The signs only one currency has, and the ones several share. */
-const SIGNS: [string, RegExp][] = [["EUR", /€|\beuros?\b/i], ["GBP", /£/], ["JPY", /円/], ["KRW", /₩|원/], ["INR", /₹/], ["BRL", /R\$/], ["SGD", /S\$/], ["HKD", /HK\$/], ["TWD", /NT\$/], ["AUD", /AU?\$/], ["CAD", /CA?\$/], ["NZD", /NZ\$/], ["USD", /US\$/], ["MXN", /MX\$/], ["PLN", /zł/i], ["CZK", /Kč/i]];
-const SHARED: [string, RegExp, string][] = [["$", /\$/, "USD AUD CAD NZD HKD SGD TWD MXN CLP COP ARS"], ["¥", /[¥￥]/, "JPY CNY"]];
+const SIGNS: [string, RegExp][] = [["EUR", /€|\beuros?\b|[欧歐]元|ユーロ/i], ["GBP", /£|英[镑鎊]/], ["JPY", /円|日[元圆圓]/], ["KRW", /₩|원|[韩韓]元/], ["INR", /₹/], ["BRL", /R\$/], ["SGD", /S\$/], ["HKD", /HK\$|港[币幣元]/], ["TWD", /NT\$|[台臺][币幣]/], ["AUD", /AU?\$|澳元/], ["CAD", /CA?\$|加元/], ["NZD", /NZ\$/], ["USD", /US\$|美元|米ドル/], ["MXN", /MX\$/], ["PLN", /zł/i], ["CZK", /Kč/i], ["CNY", /人民[币幣元]|RMB/]];
+const SHARED: [string, RegExp, string][] = [["$", /\$/, "USD AUD CAD NZD HKD SGD TWD MXN CLP COP ARS"], ["¥", /[¥￥]/, "JPY CNY"], ["元", /元(?![の金本])/, "CNY TWD HKD"]];
 /** The code or sign written beside an amount. */
 function unitIn(cell: string): string | null {
   const text = cell.normalize("NFKC"), code = /(?<![A-Z])[A-Z]{3}(?![A-Z])/.exec(text)?.[0];
   return code && CODES.has(code) ? code : SIGNS.find(([, sign]) => sign.test(text))?.[0] ?? SHARED.find(([, sign]) => sign.test(text))?.[0] ?? null;
 }
+/** The currencies a code or sign can stand for. */
+const standsFor = (unit: string) => SHARED.find(([sign]) => sign === unit)?.[2].split(" ") ?? [unit];
 /** The currency of one line in a file that has several. A shared sign is the statement's own currency if that uses it. */
 function codeOf(unit: string | null, own: string | null | undefined) {
-  const shared = SHARED.find(([sign]) => sign === unit);
-  return !shared ? unit : own && shared[2].split(" ").includes(own) ? null : shared[2].slice(0, 3);
+  const codes = unit ? standsFor(unit) : [];
+  return codes.length < 2 ? unit : own && codes.includes(own) ? null : codes[0];
+}
+/** The currency in a cell of its own, or null for the statement's. Undefined when it says something else than that and can't be read. */
+function currencyIn(cell: string, own: string | null | undefined): string | null | undefined {
+  if (isBlank(cell)) return null;
+  const unit = codeNamed(cell) ?? unitIn(cell), codes = unit ? standsFor(unit) : [];
+  return codes.length === 1 ? codes[0] : own && codes.includes(own) ? null : undefined;
 }
 
+const headingsOf = (table: readonly string[][], columns: Columns) => columns.header < 0 ? "" : [columns.amount, columns.debit, columns.credit].filter(i => i >= 0).map(i => table[columns.header][i] ?? "").join(" ").normalize("NFKC");
+/** What is written beside the amounts and in their heading, for a file without a currency column. `all` is whether that covers every amount. */
+function unitsOf(table: readonly string[][], columns: Columns): { codes: string[]; all: boolean } {
+  if (cellsOf(table, columns, "currency").some(text => !isBlank(text))) return { codes: [], all: false };
+  const beside = cellsOf(table, columns, "amount", "debit", "credit").filter(isMoney).map(unitIn), above = SHARED.find(([, sign]) => sign.test(headingsOf(table, columns)))?.[0] ?? null;
+  const units = [...new Set([above, ...beside])].filter(unit => unit !== null).map(standsFor);
+  return { codes: units.length ? units[0].filter(code => units.every(list => list.includes(code))) : [], all: above !== null || !beside.includes(null) };
+}
 /** The currency a file without a currency column names in the amount's heading or beside every amount. Signs that several currencies share say nothing. */
 export function statementCurrency(table: readonly string[][], columns: Columns): string | null {
-  if (columns.currency >= 0) return null;
-  const heading = columns.header < 0 ? "" : [columns.amount, columns.debit, columns.credit].filter(i => i >= 0).map(i => table[columns.header][i] ?? "").join(" ").normalize("NFKC");
-  const code = headingCode(heading) ?? SIGNS.find(([, sign]) => sign.test(heading))?.[0];
+  if (cellsOf(table, columns, "currency").some(text => !isBlank(text))) return null;
+  const heading = headingsOf(table, columns), code = headingCode(heading) ?? SIGNS.find(([, sign]) => sign.test(heading))?.[0];
   if (code) return code;
-  const units = new Set(cellsOf(table, columns, "amount", "debit", "credit").filter(isMoney).map(unitIn)), [only] = units;
-  return units.size === 1 && only && CODES.has(only) ? only : null;
+  const { codes, all } = unitsOf(table, columns);
+  return codes.length === 1 && all && CODES.has(codes[0]) ? codes[0] : null;
 }
+/** The currencies the signs in a file leave open. Empty when it has none, or names its currency, or has several. */
+export const openCurrencies = (table: readonly string[][], columns: Columns) => statementCurrency(table, columns) ? [] : unitsOf(table, columns).codes;

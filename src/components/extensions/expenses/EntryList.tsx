@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useOptionalToast } from "@/components/primitives/Toast";
-import { amountOf, filled, isOwed, kindOf, sumMoney, type EntryRow, type Shop } from "@/lib/extensions/expense-book";
+import { amountOf, filled, isOwed, kindOf, sumMoney, wholeOf, type EntryRow, type Shop } from "@/lib/extensions/expense-book";
 import { needsConversion, transactionCurrency } from "@/lib/extensions/ledger";
 import { announceExtensionsChanged } from "../extensions-client";
 import { book, type Ctx } from "./client";
@@ -80,10 +80,10 @@ function Entry({ row, open, toggle, ctx, choices }: { row: EntryRow; open: boole
   const unit = transactionCurrency(data) || home;
   const label = kind === "transfer" ? copy("Transfer", "转账", "振替") : kind === "income" ? option?.label ?? copy("Income", "收入", "収入")
     : filled(data.category) ? option?.label : copy("No category", "未分类", "カテゴリなし");
-  const details = [data.item, data.tag, data.note].filter(filled);
+  const details = [data.item, data.tag, data.note].filter(filled), whole = money(wholeOf(data) ?? 0, unit, locale);
   const marks = [
     amount < 0 && kind === "spend" && copy("Refund", "退款", "返金"),
-    isOwed(data) && copy(`Paid ${money(Number(data.paid ?? 0), unit, locale)} for several people`, `共付 ${money(Number(data.paid ?? 0), unit, locale)}`, `合計 ${money(Number(data.paid ?? 0), unit, locale)} を立て替え`),
+    isOwed(data) && copy(`Paid ${whole} for several people`, `共付 ${whole}`, `合計 ${whole} を立て替え`),
     foreign && copy("Not in totals yet", "尚未计入合计", "合計には未反映"),
   ].filter(Boolean);
   return <button type="button" id={`entry-${row.id}`} className={styles.entry} aria-expanded={open} onClick={toggle} onKeyDown={e => { if (open && e.key === "Escape") toggle(); }} data-kind={kind} data-foreign={foreign || undefined}>

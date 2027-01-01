@@ -29,6 +29,8 @@ const NEWER_FIELDS: Record<string, string[]> = {
 const rules: Record<string, RecordRules> = {
   [NUTRITION]: { check: measureProblems, owns: { [MEASURES]: { collection: READINGS, field: "measure", key: "key" } } },
   [EXPENSE_BOOK]: {
+    // A limit was set for its own category. Moved to Other with the entries, it would replace the limit there.
+    owns: { categories: { collection: "budgets", field: "category", key: "key" } },
     // Older versions reject an edit to a record that holds a field they don't know, so empty
     // newer fields (an unlinked payment's bill_id, an entry that isn't income or shared) are
     // left out and the record stays editable after a downgrade.

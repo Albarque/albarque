@@ -214,7 +214,9 @@ export async function billOverview(c: ExtensionContext, findPatterns = false): P
     // A payment entered for a later day settles its date, but hasn't been made.
     if (date > c.today) continue;
     const known = billId && tracked.some(b => b.id === billId) ? billId : null;
-    if (known && !latest.has(known)) latest.set(known, { date, period });
+    // The newest payment can be a late one, for a date before the last one paid.
+    const last = known && latest.get(known);
+    if (known) latest.set(known, last ? { date: last.date, period: period > last.period ? period : last.period } : { date, period });
     if (waiting) continue;
     if (known && !links.has(known)) links.set(known, { date, amount });
     charges.push(charge);

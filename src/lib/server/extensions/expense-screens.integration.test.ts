@@ -60,6 +60,8 @@ describe("totals", () => {
     expect(found.rows).toHaveLength(200);
     expect(found.count).toBe(2300 / 7 > 328 ? 329 : 328);
     expect((await findEntries(book, { q: "shop 3", offset: 300 }, "en")).rows).toHaveLength(found.count - 300);
+    const status = expensesExtension.tools.find(t => t.name === "month_status") as Extract<ExtensionTool, { kind: "compute" }>;
+    expect(await compute(book, status)).toMatchObject({ ok: true, outputs: { spent_month: 210, count: 2100, last_30_days: 210 } });
   });
 
   it("leaves out later days, unconverted amounts, income and transfers, and nets refunds", async () => {
@@ -212,6 +214,45 @@ describe("statements", () => {
   });
 });
 
+describe("the same lines again", () => {
+  it("recognises lines the user filed another way than the file suggested", async () => {
+    await saveStatement(book, batch("import-again1", [line(2, { merchant: "J Smith", amount: 900, kind: "income" }), line(3, { merchant: "Shoe store", amount: -60, category: "shopping" }), line(4, { merchant: "City water", amount: 31 })]));
+    const checked = await checkStatement(book, [line(2, { merchant: "J Smith", amount: 900, unsure: true }), line(3, { merchant: "Shoe store", amount: 60, kind: "income" }), line(4, { merchant: "City water", amount: 31 })]);
+    expect(checked.map(r => r.repeat?.merchant)).toEqual(["J Smith", "Shoe store", "City water"]);
+  });
+
+  it("doesn't take the first days of a statement for the last days of the one before", async () => {
+    const fares = (...days: number[]) => days.map(day => line(day, { merchant: "Metro", amount: 3.2, date: `2026-12-${String(day).padStart(2, "0")}` }));
+    await saveStatement(book, batch("import-fares1", fares(8, 9, 10, 11)));
+    expect((await checkStatement(book, fares(11, 12, 13, 14))).map(r => r.repeat?.date ?? null)).toEqual(["2026-12-11", null, null, null]);
+  });
+
+  it("leaves the currency out only where it is the home currency as the line is saved", async () => {
+    await add({ date: "2026-12-10", amount: 4.5, merchant: "Cafe" });
+    expect((await checkStatement(book, [line(2, { merchant: "Cafe", amount: 4.5, currency: "USD" })]))[0].repeat).toMatchObject({ sure: true });
+    await saveStatement(book, batch("import-home1", [line(2, { merchant: "Bar", currency: "USD" })]));
+    await settings({ currency: "JPY" });
+    await saveStatement(book, batch("import-home1", [line(3, { merchant: "Kiosk", currency: "USD" })]));
+    expect((await all()).filter(r => r.merchant !== "Cafe").map(r => [r.merchant, r.currency ?? null]).sort()).toEqual([["Bar", null], ["Kiosk", "USD"]]);
+  });
+
+  it("keeps what was changed or deleted between two tries to save them", async () => {
+    await book.records.insert("category_rules", { match: "amazon", value: "shopping" }, { key: "rule:amazon" });
+    const rows = [line(2, { merchant: "Cafe", category: "dining" }), line(3, { merchant: "Kiosk", amount: 3 }), line(4, { merchant: "Amazon", amount: 20, category: "gifts" })];
+    await saveStatement(book, batch("import-lost1", rows));
+    const id = async (name: string) => (await book.records.list("expenses")).find(r => r.data.merchant === name)!.id;
+    await book.records.update("expenses", await id("Cafe"), { category: "gifts" });
+    await deleteEntries(book, [await id("Kiosk")]);
+    await saveStatement(book, batch("import-lost1", rows));
+    expect((await all()).map(r => [r.merchant, r.category]).sort()).toEqual([["Amazon", "gifts"], ["Cafe", "gifts"]]);
+    expect((await checkStatement(await open(), [line(9, { merchant: "Cafe" })]))[0].category).toBe("gifts");
+    // A save that stopped between adding a line and filing it is finished.
+    await database.pg.query(`update public.extension_records set data = data || '{"category":"shopping"}', updated_at = created_at where data->>'merchant' = 'Amazon'`);
+    await saveStatement(book, batch("import-lost1", rows));
+    expect((await all()).find(r => r.merchant === "Amazon")).toMatchObject({ category: "gifts" });
+  });
+});
+
 describe("answers given in the review", () => {
   it("leaves a line without a category when that was chosen, although its shop is remembered", async () => {
     await book.records.insert("category_rules", { match: "amazon", value: "shopping" }, { key: "rule:amazon" });
@@ -333,8 +374,8 @@ describe("currencies", () => {
     expect((await month(await open())).summary).toMatchObject({ spent: 150, unconverted: 0 });
     await changeHome(await open(), "USD", { mode: "relabel" });
     const back = await open();
-    expect((await month(back)).summary).toMatchObject({ spent: 0, unconverted: 2 });
-    expect((await back.records.get("expenses", id))!.data).toMatchObject({ amount: 100, currency: "EUR" });
+    expect((await month(back)).summary).toMatchObject({ spent: 110, unconverted: 1 });
+    expect((await back.records.get("expenses", id))!.data).toMatchObject({ amount: 110, currency: "USD", original_amount: 100, original_currency: "EUR" });
     expect((await back.records.get("expenses", euros))!.data).toMatchObject({ amount: 50, currency: "EUR" });
     // An older version left the currency empty and the original as it was.
     await changeHome(back, "EUR", { mode: "relabel" });
@@ -342,6 +383,83 @@ describe("currencies", () => {
     await older.records.rewrite([{ record, data: { ...record.data, amount: 60, currency: null } }]);
     await changeHome(await open(), "USD", { mode: "relabel" });
     expect((await (await open()).records.get("expenses", euros))!.data).toMatchObject({ amount: 60, currency: "EUR" });
+  });
+
+  describe("a wrong unit changed back", () => {
+    const money = (data: RecordData) => Object.fromEntries(["amount", "currency", "paid", "owed", "original_amount", "original_currency", "original_paid"].filter(k => data[k] != null).map(k => [k, data[k]]));
+    const by = async () => Object.fromEntries((await all(await open())).map(r => [String(r.merchant), money(r)]));
+    const relabel = async (to: string) => changeHome(await open(), to, { mode: "relabel" });
+    const book3 = async () => {
+      const hotel = await add({ date: "2026-12-02", amount: 100, merchant: "Hotel", currency: "EUR" });
+      await book.records.update("expenses", hotel, { amount: 113.7, currency: "USD", original_amount: 100, original_currency: "EUR" });
+      const dinner = await add({ date: "2026-12-03", amount: 25, paid: 100, owed: 75, merchant: "Dinner", currency: "EUR" });
+      // The total on the card statement, and two of the others have paid since.
+      await book.records.update("expenses", dinner, { amount: 28.09, paid: 112.35, currency: "USD", original_amount: 25, original_currency: "EUR" });
+      await book.records.update("expenses", dinner, { owed: 28.1 });
+      await add({ date: "2026-12-04", amount: 40, merchant: "Waiting", currency: "EUR" });
+      await add({ date: "2026-12-05", amount: 10, merchant: "Shared waiting", paid: 30, owed: 20, currency: "EUR" });
+      await add({ date: "2026-12-06", amount: 7, merchant: "Blank" });
+      await add({ date: "2026-12-07", amount: 8, paid: 16, owed: 8, merchant: "Dollars", currency: "USD" });
+      await add({ date: "2026-12-08", amount: 9, merchant: "Pounds", currency: "GBP" });
+      return { hotel, dinner };
+    };
+
+    it("restores what a card charged, what was waiting and what was never foreign, also for shared costs", async () => {
+      await book3();
+      const before = await by(), { summary } = await month();
+      expect(before.Hotel).toEqual({ amount: 113.7, currency: "USD", original_amount: 100, original_currency: "EUR" });
+      expect(before.Dinner).toEqual({ amount: 28.09, paid: 112.35, owed: 28.1, currency: "USD", original_amount: 25, original_currency: "EUR", original_paid: 100 });
+      for (let round = 0; round < 2; round++) {
+        await relabel("EUR");
+        expect(await by()).toMatchObject({ Hotel: { amount: 100, currency: "EUR" }, Dinner: { amount: 25, paid: 100 }, Waiting: { amount: 40, currency: "EUR" }, Dollars: { amount: 8, currency: "EUR" } });
+        expect((await month(await open())).summary).toMatchObject({ spent: 190, unconverted: 1 });
+        await relabel("USD");
+        expect(await by()).toEqual(before);
+        expect((await month(await open())).summary).toEqual(summary);
+      }
+    });
+
+    it("gives the same book by way of a second wrong unit as without one", async () => {
+      await book3();
+      await relabel("EUR"); await relabel("GBP");
+      const round = await by(), { summary } = await month(await open());
+      expect(round.Hotel).toEqual({ amount: 113.7, currency: "GBP", original_amount: 100, original_currency: "EUR" });
+      expect(round.Waiting).toEqual({ amount: 40, currency: "EUR" });
+      expect(summary).toMatchObject({ unconverted: 2 });
+      await relabel("USD");
+      expect((await by()).Hotel).toEqual({ amount: 113.7, currency: "USD", original_amount: 100, original_currency: "EUR" });
+    });
+
+    it("keeps what was changed while the wrong unit was set", async () => {
+      const { hotel, dinner } = await book3();
+      await relabel("EUR");
+      const euros = await open();
+      await euros.records.update("expenses", hotel, { amount: 120, paid: null, owed: null, currency: null });
+      await euros.records.update("expenses", dinner, { note: "With Kim", owed: 0 });
+      await relabel("USD");
+      // A corrected amount is known in euros only. What the card charged still stands for the dinner.
+      expect(await by()).toMatchObject({ Hotel: { amount: 120, currency: "EUR" }, Dinner: { amount: 28.09, paid: 112.35, owed: 0, currency: "USD", original_amount: 25, original_paid: 100 } });
+      expect((await (await open()).records.get("expenses", dinner))!.data.note).toBe("With Kim");
+      expect((await by()).Hotel).not.toHaveProperty("original_currency");
+    });
+
+    it("keeps a book that had moved together when its old currency is picked by mistake", async () => {
+      await add({ date: "2026-12-02", amount: 10, merchant: "Old" });
+      await changeHome(book, "EUR", { mode: "convert", rate: 0.9 });
+      await add({ date: "2026-12-03", amount: 5, merchant: "New" }, await open());
+      await relabel("USD");
+      await relabel("EUR");
+      expect((await month(await open())).summary).toMatchObject({ spent: 14, unconverted: 0 });
+      expect((await by()).Old).toEqual({ amount: 9, currency: "EUR", original_amount: 10, original_currency: "USD" });
+    });
+
+    it("forgets what an entry came to once its conversion was undone", async () => {
+      const { hotel } = await book3();
+      await relabel("EUR"); await relabel("USD");
+      await undoConversion(await open(), [hotel]);
+      await relabel("EUR"); await relabel("USD");
+      expect((await by()).Hotel).toEqual({ amount: 100, currency: "EUR" });
+    });
   });
 
   it("doesn't call an entry edited because the home currency changed", async () => {
@@ -365,6 +483,44 @@ describe("currencies", () => {
     expect(calls).toBe(1);
     await changeHome(await open(), "USD", { mode: "relabel" });
     expect((await month(await open())).summary).toMatchObject({ spent: 25, unconverted: 0 });
+  });
+
+  /** Many entries, one of which the database refuses to change while `work` runs. */
+  const refusing = async (count: number, currency: string, work: () => Promise<unknown>) => {
+    const at = "2026-12-01T00:00:00.000Z";
+    await book.records.restore(Array.from({ length: count }, (_, i) => ({ id: `rec_long_${String(i).padStart(3, "0")}`, collection: "expenses", source: null, createdAt: at, updatedAt: at,
+      data: { date: "2026-12-10", amount: 1, merchant: "Shop", currency } })));
+    await database.pg.exec(`create function public.refuse_update() returns trigger language plpgsql as $$ begin raise exception 'no'; end $$;
+      create trigger refuse_update before update on public.extension_records for each row when (old.id = 'rec_long_${count - 1}') execute function public.refuse_update();`);
+    try { await expect(work()).rejects.toThrow(); }
+    finally { await database.pg.exec("drop trigger refuse_update on public.extension_records; drop function public.refuse_update();"); }
+  };
+
+  it("changes the unit of a long book whole or not at all", async () => {
+    await refusing(300, "USD", () => changeHome(book, "EUR", { mode: "relabel" }));
+    expect((await month(await open()))).toMatchObject({ home: "USD", summary: { spent: 300, unconverted: 0 } });
+    await changeHome(await open(), "EUR", { mode: "relabel" });
+    expect((await month(await open()))).toMatchObject({ home: "EUR", summary: { spent: 300, unconverted: 0 } });
+    await changeHome(await open(), "USD", { mode: "relabel" });
+    expect((await month(await open()))).toMatchObject({ home: "USD", summary: { spent: 300, unconverted: 0 } });
+  });
+
+  it("converts a long book on a move whole or not at all, with what was waiting in the new currency", async () => {
+    await add({ date: "2026-12-10", amount: 5, merchant: "Waiting", currency: "EUR" });
+    await refusing(300, "USD", () => changeHome(book, "EUR", { mode: "convert", rate: 2 }));
+    expect((await month(await open()))).toMatchObject({ home: "USD", summary: { spent: 300, unconverted: 1 } });
+    expect((await all()).some(r => r.original_currency)).toBe(false);
+    await changeHome(await open(), "EUR", { mode: "convert", rate: 2 });
+    expect((await month(await open()))).toMatchObject({ home: "EUR", summary: { spent: 605, unconverted: 0 } });
+  });
+
+  it("converts many entries at one rate whole or not at all, so Undo takes all of them back", async () => {
+    await refusing(300, "EUR", () => convertEntries(book, "EUR", 2));
+    expect((await month()).summary).toMatchObject({ spent: 0, unconverted: 300 });
+    const { ids, count } = await convertEntries(book, "EUR", 1.1);
+    expect(count).toBe(300);
+    await undoConversion(book, ids);
+    expect((await month()).summary).toMatchObject({ spent: 0, unconverted: 300 });
   });
 
   it("undoes a conversion after the cost was shared or split anew, with shares that add up", async () => {
@@ -517,6 +673,19 @@ describe("bills in the month", () => {
     expect(await states()).toEqual([["2026-12-28", "paid"]]);
   });
 
+  it("doesn't call a paid date missed when last month's late payment was recorded after it", async () => {
+    const id = await bill({ anchor: "2026-01-10", remind_days: 3 });
+    const early = await add({ date: "2026-12-05", amount: 60, merchant: "Internet", bill_id: id, bill_due: "2026-12-10" });
+    await add({ date: "2026-12-08", amount: 60, merchant: "Internet", bill_id: id, bill_due: "2026-11-10" });
+    const overview = async () => billOverview(await open(ANA, "2026-12-12T03:00:00Z"));
+    const { rows, dates } = await overview();
+    expect(dates[id]).toMatchObject({ open: [], earlier: [] });
+    expect(rows[0]).toMatchObject({ due: "2027-01-10", lastPayment: { date: "2026-12-08" } });
+    expect(rows[0].missed).toBeUndefined();
+    await deleteEntries(book, [early]);
+    expect((await overview()).rows[0].missed).toBe("2026-12-10");
+  });
+
   it("skips one date and leaves the next one due", async () => {
     const id = await bill({});
     await book.records.update("bills", id, { skipped: "2026-12-05" });
@@ -654,6 +823,24 @@ describe("limits, screens and views", () => {
     expect((await month()).limits).toEqual({ dining: 300 });
     await setLimit(book, "dining", null);
     expect(await book.records.list("budgets")).toEqual([]);
+  });
+
+  it("drops the limit of a deleted category, and keeps those of Other and of a built-in one that gets its own name back", async () => {
+    const pets = await book.records.insert("categories", { name: "Pets" }), food = await book.records.insert("categories", { key: "dining", name: "Food" });
+    for (const [category, monthly] of [["Pets", 400], ["other", 50], ["dining", 200]] as const) await setLimit(book, category, monthly);
+    // An older version left two.
+    await book.records.insert("budgets", { category: "Pets", monthly: 300 });
+    const vet = await add({ date: "2026-12-01", amount: 60, merchant: "Vet", category: "Pets" });
+    await book.records.remove("categories", pets.id);
+    await book.records.remove("categories", food.id);
+    const c = await open();
+    expect((await month(c)).limits).toEqual({ other: 50, dining: 200 });
+    expect((await c.records.list("budgets")).map(r => r.data.category).sort()).toEqual(["dining", "other"]);
+    expect((await c.records.get("expenses", vet))!.data.category).toBe("other");
+    const bare = await c.records.insert("categories", { name: "Garden" });
+    await setLimit(c, "other", null); await setLimit(c, "Garden", 30);
+    await c.records.remove("categories", bare.id);
+    expect((await month(await open())).limits).toEqual({ dining: 200 });
   });
 
   it("works out usual spending from whole earlier months", async () => {

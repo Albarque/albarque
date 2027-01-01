@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { digitsOf, parseAmount, parseRate } from "@/lib/extensions/expense-book";
 import type { BudgetsData, EditableOption } from "@/lib/server/extensions/expense-book";
@@ -23,6 +23,14 @@ export function BudgetsScreen({ initial, ctx }: { initial: BudgetsData; ctx: Ctx
   const { copy, locale } = ctx;
   const { data, failed, load } = useScreen<BudgetsData>(ctx, initial, always);
   const [editing, setEditing] = useState<string | null>(null);
+  const closed = useRef<string | null>(null);
+  const close = (option: string) => { closed.current = option; setEditing(current => current === option ? null : current); };
+  useEffect(() => {
+    const option = closed.current;
+    closed.current = null;
+    // Focus goes back to the button that opened the editor, unless it has moved on during the save.
+    if (option && document.activeElement === document.body) document.getElementById(`edit-${option}`)?.focus();
+  }, [editing]);
   const saved = useSaved(ctx);
   const { home, categories, incomes, usual, usualTotal, months, limits, spent } = data;
   const show = (value: number) => money(value, home, locale);
@@ -33,23 +41,23 @@ export function BudgetsScreen({ initial, ctx }: { initial: BudgetsData; ctx: Ctx
   const planned = visible.reduce((sum, o) => sum + (limits[o.key] ?? 0), 0);
   const row = (option: EditableOption) => <li key={option.key} data-hidden={option.hidden || undefined}>
     <span className={styles.budgetName}><Dot color={option.color} /><span>{option.label}</span>
-      <button type="button" className={styles.icon} aria-expanded={editing === `c:${option.key}`} aria-label={copy(`Edit ${option.label}`, `编辑 ${option.label}`, `${option.label} を編集`)} onClick={() => setEditing(editing === `c:${option.key}` ? null : `c:${option.key}`)}><Pencil size={14} aria-hidden="true" /></button></span>
+      <button type="button" id={`edit-c:${option.key}`} className={styles.icon} aria-expanded={editing === `c:${option.key}`} aria-label={copy(`Edit ${option.label}`, `编辑 ${option.label}`, `${option.label} を編集`)} onClick={() => setEditing(editing === `c:${option.key}` ? null : `c:${option.key}`)}><Pencil size={14} aria-hidden="true" /></button></span>
     <span className={styles.sum} data-label={copy("This month", "本月", "今月")} data-over={limits[option.key] && (spent[option.key] ?? 0) > limits[option.key] ? true : undefined}>{spent[option.key] ? show(spent[option.key]) : "–"}</span>
     <span className={styles.sum} data-label={copy("Usually", "平时", "ふだん")}>{usual[option.key] ? show(usual[option.key]) : "–"}</span>
-    <AmountCell key={`${limits[option.key]}:${home}`} label={copy(`Monthly limit for ${option.label}`, `${option.label} 的每月上限`, `${option.label} の月の上限`)} short={copy("Limit", "上限", "上限")} value={limits[option.key] ?? null} home={home} ctx={ctx}
+    <AmountCell key={home} label={copy(`Monthly limit for ${option.label}`, `${option.label} 的每月上限`, `${option.label} の月の上限`)} short={copy("Limit", "上限", "上限")} value={limits[option.key] ?? null} home={home} ctx={ctx}
       save={value => saved(async () => {
         const before = limits[option.key] ?? null;
         await book.limit(ctx, option.key, value);
         return () => book.limit(ctx, option.key, before);
       }, value === null ? copy(`${option.label} has no limit now.`, `已取消 ${option.label} 的上限。`, `${option.label} の上限をなくしました。`) : copy(`${option.label} is limited to ${show(value)} a month.`, `${option.label} 的每月上限为 ${show(value)}。`, `${option.label} の上限を月 ${show(value)} にしました。`))} />
-    {editing === `c:${option.key}` ? <OptionEditor option={option} store="categories" ctx={ctx} close={() => setEditing(null)} last={visible.length <= 1} /> : null}
+    {editing === `c:${option.key}` ? <OptionEditor option={option} store="categories" ctx={ctx} close={() => close(`c:${option.key}`)} last={visible.length <= 1} /> : null}
   </li>;
   return <div className={styles.screen}>
     {failed ? <Stale copy={copy} retry={() => void load()} /> : null}
     <section className={styles.panel} data-tour="expense-budget">
       <header><h2>{copy("Monthly budget", "每月预算", "月の予算")}</h2><CurrencyChange key={home} data={data} ctx={ctx} /></header>
       <div className={styles.budgetTop}>
-        <AmountCell key={`${data.budget}:${home}`} label={copy("Everything you plan to spend in a month", "每月计划支出总额", "1か月に使う予定の総額")} value={data.budget} home={home} ctx={ctx} wide
+        <AmountCell key={home} label={copy("Everything you plan to spend in a month", "每月计划支出总额", "1か月に使う予定の総額")} value={data.budget} home={home} ctx={ctx} wide
           save={value => saved(async () => {
             const before = data.budget;
             await settings({ month_budget: value });
@@ -73,8 +81,8 @@ export function BudgetsScreen({ initial, ctx }: { initial: BudgetsData; ctx: Ctx
       <header><h2>{copy("Income sources", "收入来源", "収入源")}</h2></header>
       <ul className={styles.chips}>{incomes.map(option => <li key={option.key} data-hidden={option.hidden || undefined}>
         <span className={styles.budgetName}><Dot color={option.color} /><span>{option.label}</span>{option.hidden ? <small>{copy("hidden", "已隐藏", "非表示")}</small> : null}
-          <button type="button" className={styles.icon} aria-expanded={editing === `i:${option.key}`} aria-label={copy(`Edit ${option.label}`, `编辑 ${option.label}`, `${option.label} を編集`)} onClick={() => setEditing(editing === `i:${option.key}` ? null : `i:${option.key}`)}><Pencil size={14} aria-hidden="true" /></button></span>
-        {editing === `i:${option.key}` ? <OptionEditor option={option} store="income_categories" ctx={ctx} close={() => setEditing(null)} last={incomes.filter(o => !o.hidden).length <= 1} /> : null}</li>)}</ul>
+          <button type="button" id={`edit-i:${option.key}`} className={styles.icon} aria-expanded={editing === `i:${option.key}`} aria-label={copy(`Edit ${option.label}`, `编辑 ${option.label}`, `${option.label} を編集`)} onClick={() => setEditing(editing === `i:${option.key}` ? null : `i:${option.key}`)}><Pencil size={14} aria-hidden="true" /></button></span>
+        {editing === `i:${option.key}` ? <OptionEditor option={option} store="income_categories" ctx={ctx} close={() => close(`i:${option.key}`)} last={incomes.filter(o => !o.hidden).length <= 1} /> : null}</li>)}</ul>
       <AddOption store="income_categories" ctx={ctx} label={copy("New income source", "新收入来源", "新しい収入源")} />
     </section>
     {data.rules.length ? <section className={styles.panel}>
@@ -103,8 +111,17 @@ function AmountCell({ label, short, value, home, ctx, save, wide }: { label: str
   const [text, setText] = useState<string | null>(null);
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [busy, setBusy] = useState(false);
+  const [focused, setFocused] = useState(false);
+  // What was typed for the amount that is on its way here. Until it arrives there is nothing more to save.
+  const [sent, setSent] = useState<string | null>(null);
+  const [last, setLast] = useState(value);
+  // The field stays the same one when its amount changes, so the focus stays in it and so does anything typed since.
+  if (last !== value) {
+    setLast(value); setSent(null);
+    if (text !== null && (text === sent || text === (last === null ? "" : String(last)))) setText(focused ? plain : null);
+  }
   const commit = async (written = text) => {
-    if (busy || written === null) return;
+    if (busy || written === null || written === sent) return;
     // Leaving it untouched changes nothing, even an amount with more decimals than the currency has now.
     if (written === plain) { setText(null); setProblem(null); return; }
     let next: number | null = null;
@@ -116,16 +133,16 @@ function AmountCell({ label, short, value, home, ctx, save, wide }: { label: str
     }
     setProblem(null);
     if (next === value) { setText(null); return; }
-    setText(written); setBusy(true);
-    await save(next);
+    setText(written); setSent(written); setBusy(true);
+    if (!await save(next)) setSent(null);
     setBusy(false);
   };
   return <span className={styles.amountCell} data-wide={wide || undefined} data-label={short}>
     <label htmlFor={id} className={wide ? undefined : styles.hidden}>{label}</label>
     <span className={styles.amountInput}><input id={id} inputMode="decimal" autoComplete="off" value={text ?? resting} placeholder={copy("None", "未设", "なし")} aria-invalid={Boolean(problem) || undefined} aria-describedby={problem ? `${id}-problem` : undefined} aria-busy={busy}
-      onFocus={() => setText(current => current ?? plain)} onChange={e => { setText(e.target.value); setProblem(null); }} onBlur={() => void commit()} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void commit(); } if (e.key === "Escape") { setText(plain); setProblem(null); } }} />
+      onFocus={() => { setFocused(true); setText(current => current ?? plain); }} onChange={e => { setText(e.target.value); setProblem(null); }} onBlur={() => { setFocused(false); void commit(); }} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void commit(); } if (e.key === "Escape") { setText(plain); setProblem(null); } }} />
       <span aria-hidden="true">{home}</span></span>
-    {problem ? <NumberProblem id={`${id}-problem`} problem={problem} unit={{ currency: home, digits }} copy={copy} locale={locale} choose={next => void commit(next)} /> : null}
+    {problem ? <NumberProblem id={`${id}-problem`} problem={problem} unit={{ currency: home, digits }} copy={copy} locale={locale} choose={next => { document.getElementById(id)?.focus(); void commit(next); }} /> : null}
   </span>;
 }
 

@@ -360,6 +360,9 @@ export async function undoDelete(c: ExtensionContext, token: string) {
   return { count: kept.records.length };
 }
 
+/** The ids of what was deleted lately and can still be put back. */
+const deletedLately = (c: ExtensionContext) => new Set([...trash.values()].filter(kept => kept.owner === c.records.userId && Date.now() - kept.at <= TRASH_MS).flatMap(kept => kept.records.map(r => r.id)));
+
 /* ---------- Statements ---------- */
 
 export type StatementEntry = Incoming & { kind: EntryKind; category?: string | null };
@@ -400,16 +403,21 @@ export async function checkStatement(c: ExtensionContext, rows: StatementEntry[]
   return checked;
 }
 
-/** Saves reviewed lines. Each has its own key, so sending a part again after a lost reply adds nothing twice. */
+/** Saves reviewed lines. Each has its own key, so sending a part again after a lost reply adds nothing twice and undoes nothing that was changed in between. */
 export async function saveStatement(c: ExtensionContext, input: { import: string; file: string; at: string; rows: (StatementEntry & { line: number })[] }) {
   const source = { kind: "import", import: input.import, file: input.file, at: input.at };
+  const { home } = await settingsOf(c), deleted = deletedLately(c);
   for (const row of input.rows) {
-    const key = `statement:${input.import}:${row.line}`;
+    const key = `statement:${input.import}:${row.line}`, id = c.records.keyedId(key);
+    if (deleted.has(id)) continue;
     const wanted = { kind: row.kind, category: row.kind === "spend" ? row.category ?? null : null };
-    const saved = await c.records.importOnce(ENTRIES, {
-      date: row.date, amount: row.amount, merchant: row.merchant, currency: row.currency ?? null, ...wanted, source: "statement",
-    }, { key, source, defaults: {} }) ?? await c.records.get(ENTRIES, c.records.keyedId(key));
+    const added = await c.records.importOnce(ENTRIES, {
+      date: row.date, amount: row.amount, merchant: row.merchant, currency: row.currency === home ? null : row.currency ?? null, ...wanted, source: "statement",
+    }, { key, source, defaults: {} });
+    const saved = added ?? await c.records.get(ENTRIES, id);
     if (!saved) throw new ExtensionError("unavailable");
+    // One that was there and has been written since is filed already, here or by the user.
+    if (!added && saved.updatedAt !== saved.createdAt) continue;
     // A remembered shop is filed the remembered way as it is saved. What was chosen in the review comes first.
     if (kindOf(saved.data) !== wanted.kind || (wanted.kind === "spend" && (filled(saved.data.category) ? saved.data.category : null) !== wanted.category)) {
       // Leaving one line without a category isn't an answer about the shop, so that isn't remembered.
@@ -475,10 +483,28 @@ export async function undoConversion(c: ExtensionContext, ids: string[]) {
   return { count: rows.length };
 }
 
+type Figures = { amount: number; paid: number | null; owed: number | null };
+/** What an entry came to when a change of unit turned it back into its original, and that original. */
+type Counted = { was: Figures; became: Figures };
+const figuresOf = (data: RecordData): Figures => ({ amount: amountOf(data), paid: typeof data.paid === "number" ? data.paid : null, owed: typeof data.owed === "number" ? data.owed : null });
+const withNote = (record: StoredRecord, counted?: Counted): StoredRecord => counted || record.source?.counted ? { ...record, source: { ...record.source, counted } } : record;
+
+/** The entry as it counted before, unless its cost has been changed since. */
+function countedAgain({ data, source }: StoredRecord, to: string): RecordData | undefined {
+  const counted = source?.counted as Counted | undefined;
+  if (!counted || amountOf(data) !== counted.became.amount || wholeOf(data) !== wholeOf(counted.became)) return;
+  const { was, became } = counted, owed = Number(data.owed ?? 0);
+  return {
+    ...data, ...was, currency: to, original_amount: amountOf(data), original_currency: data.original_currency, original_paid: wholeOf(data),
+    // What has been paid back since stays paid back.
+    ...(owed === Number(became.owed ?? 0) ? {} : { owed: roundMoney(owed * (wholeOf(was) ?? 0) / (wholeOf(data) || 1), digitsOf(to)) }),
+  };
+}
+
 /**
  * Changes the home currency. "relabel" is for a currency picked by mistake: the numbers stay and
  * their unit changes. "convert" is for a move: what was recorded is converted at the user's rate and
- * keeps its original amount. The setting is saved last, so a change cut short can be run again.
+ * keeps its original amount. Everything is saved together, so a change that fails has changed nothing.
  */
 export async function changeHome(c: ExtensionContext, to: string, how: { mode: "relabel" } | { mode: "convert"; rate: number }) {
   const { home } = await settingsOf(c);
@@ -489,25 +515,32 @@ export async function changeHome(c: ExtensionContext, to: string, how: { mode: "
     const entries = all.filter(r => !needsConversion(r.data, home) && transactionCurrency(r.data) !== to);
     // An entry in the new currency counts from now on. It keeps a note of what it was, so changing back doesn't take it for one of the others.
     const own = (data: RecordData) => ({ ...data, currency: to, original_currency: to, original_amount: amountOf(data), original_paid: wholeOf(data) });
-    const waiting = all.filter(r => transactionCurrency(r.data) === to && !filled(r.data.original_currency)).map(record => ({ record, data: own(record.data), keepTime: true }));
+    const waiting = all.filter(r => transactionCurrency(r.data) === to && !filled(r.data.original_currency)).map(record => ({ record: withNote(record), data: own(record.data), keepTime: true }));
     const waited = (data: RecordData) => data.original_currency === home && (transactionCurrency(data) || home) === home;
     // An amount that was in the new currency to begin with goes back to exactly what it was. What it came to in the old one is kept, as a card may have charged that.
     const wasIn = (data: RecordData) => data.original_currency === to && typeof data.original_amount === "number";
     const bills = await c.records.list("bills"), limits = await c.records.list("budgets"), settings = await c.records.single("settings");
     if (how.mode === "relabel") {
-      const relabelled = (data: RecordData) => wasIn(data) ? own(unconvert(data)) : waited(data) ? { ...data, currency: home, original_currency: null, original_amount: null, original_paid: null } : { ...data, currency: to };
-      // All at once, so a change cut short doesn't leave some behind that look as if they had been waiting.
+      const relabelled = (record: StoredRecord) => {
+        const { data } = record;
+        if (wasIn(data)) {
+          const back = own(unconvert(data));
+          // A card may have charged what it came to, so that is kept in case this unit is the wrong one.
+          return { record: withNote(record, { was: figuresOf(data), became: figuresOf(back) }), data: back, keepTime: true };
+        }
+        if (!waited(data)) return { record, data: { ...data, currency: to }, keepTime: true };
+        return { record: withNote(record), data: countedAgain(record, to) ?? { ...data, currency: home, original_currency: null, original_amount: null, original_paid: null }, keepTime: true };
+      };
       await c.records.rewrite([...waiting,
-        ...entries.filter(({ data }) => transactionCurrency(data) || wasIn(data) || waited(data)).map(record => ({ record, data: relabelled(record.data), keepTime: true })),
+        ...entries.filter(({ data }) => transactionCurrency(data) || wasIn(data) || waited(data)).map(relabelled),
         ...bills.filter(r => r.data.currency === home).map(record => ({ record, data: { ...record.data, currency: to } })),
         ...(settings ? [{ record: settings, data: { ...settings.data, currency: to } }] : [])]);
       if (settings) return;
     } else {
-      await c.records.rewrite(waiting);
-      await c.records.rewrite(entries.map(record => ({ record, keepTime: true,
-        data: wasIn(record.data) ? { ...unconvert(record.data), original_currency: home, original_amount: amountOf(record.data), original_paid: wholeOf(record.data) } : converted(record.data, home, to, how.rate) })));
       const change = (value: unknown) => typeof value === "number" ? roundMoney(value * how.rate, digitsOf(to)) : value ?? null;
-      await c.records.rewrite([
+      await c.records.rewrite([...waiting,
+        ...entries.map(record => ({ record, keepTime: true,
+          data: wasIn(record.data) ? { ...unconvert(record.data), original_currency: home, original_amount: amountOf(record.data), original_paid: wholeOf(record.data) } : converted(record.data, home, to, how.rate) })),
         // A bill is still charged in the currency it was charged in.
         ...bills.filter(r => !filled(r.data.currency)).map(record => ({ record, data: { ...record.data, currency: home } })),
         ...limits.map(record => ({ record, data: { ...record.data, monthly: change(record.data.monthly) as number } })),

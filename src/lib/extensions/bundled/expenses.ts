@@ -201,7 +201,7 @@ export const expensesExtension: ExtensionManifest = {
     { kind: "insert", name: "save_category", collection: "categories", description: "Add a category (pass name), or rename or hide one (pass its key, the name, and hidden). Only when the user asks." },
     { kind: "frequent", name: "top_merchants", collection: "expenses", field: "merchant", range: "90d", where: SPEND, description: "The merchants paid most often in the last 90 days, with counts and an example expense." },
     { kind: "query", name: "get_settings", collection: "settings", description: "Read the home currency and the overall monthly budget." },
-    { kind: "insert", name: "set_settings", collection: "settings", description: "Save the home currency and overall monthly budget (replaces both; keep values the user did not change)." },
+    { kind: "insert", name: "set_settings", collection: "settings", description: "Save a first home currency or the overall monthly budget. Leave out what the user did not change. A home currency that is already set can only be changed by the user, on the page under Budgets & categories." },
     { kind: "query", name: "list_budgets", collection: "budgets", limit: 50, description: "List category limits with their ids." },
     { kind: "insert", name: "add_budget", collection: "budgets", description: "Add a monthly limit for one category." },
     { kind: "update", name: "update_budget", collection: "budgets", description: "Change a category limit by id." },

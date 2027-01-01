@@ -12,6 +12,7 @@ import { withinReadingScope, companionSettings, PROPOSAL_DAYS, type CompanionSet
 import { isPendingAlba, mentionsOf, PROPOSAL_LOOKBACK, proposalDay } from "./companion-records";
 import { pinsOf, placeKey, waitingPlaces, type PlacePin } from "./places";
 import { expenseScreen, monthHeading, workingBlocks, type ScreenData } from "./expense-book";
+import { readAll } from "./read-all";
 import { ExtensionError, ExtensionRecords, getInstall, RECORD_READ_LIMIT, type ExtensionInstall, type StoredRecord } from "./store";
 import { nutritionView } from "./nutrition-view";
 import { busyDays, computeTrends, moodScores, TREND_WEEKS, type Trends } from "./trends";
@@ -109,8 +110,7 @@ async function homeRows(context: ExtensionContext, collection: string, rows: Sto
 function lister(context: ExtensionContext): Lister {
   const cache = new Map<string, Promise<StoredRecord[]>>();
   return (collection, range, excludeToday, where) => {
-    // Filters the database can apply narrow the read before its cap, so an old unsettled split
-    // isn't pushed out by newer entries; the rest are applied in memory by filtered().
+    // Filters the database can apply keep the read short; the rest are applied in memory by filtered().
     const pushed = pushableWhere(where);
     const key = `${collection}:${range}:${excludeToday ? 1 : 0}:${pushed ? JSON.stringify(pushed) : ""}`;
     if (!cache.has(key)) {
@@ -118,7 +118,7 @@ function lister(context: ExtensionContext): Lister {
       const from = rangeStart(range, base, context.period);
       // Only an unrestricted list (for example, planned sessions) can extend into the future.
       const to = rangeEnd(range, base, context.period) ?? (range === "all" && !excludeToday ? undefined : base);
-      cache.set(key, context.records.list(collection, { from, to, where: pushed }).then(rows => homeRows(context, collection, rows)));
+      cache.set(key, readAll(context, { from, to, where: pushed }, collection).then(rows => homeRows(context, collection, rows)));
     }
     return cache.get(key)!;
   };
@@ -259,9 +259,9 @@ async function resolveSources(context: ExtensionContext, block: Extract<ViewBloc
   const monthStart = rangeStart("month", context.today)!;
   const rangeFrom = rangeStart(block.range, context.today, context.period);
   const rangeTo = to < context.today ? to : context.today;
-  const records = filtered(await homeRows(context, block.collection, await context.records.list(block.collection, {
+  const records = filtered(await homeRows(context, block.collection, await readAll(context, {
     from: rangeFrom && rangeFrom < monthStart ? rangeFrom : rangeFrom ? monthStart : undefined, to: context.today, where: pushableWhere(block.where),
-  })), block.where);
+  }, block.collection)), block.where);
   const mail = context.manifest.mail!;
   const senders = (await context.records.list(mail.senders.collection, { limit: 200 }))
     .map((r) => ({ id: r.id, address: cleanSender(r.data[mail.senders.field]), label: typeof r.data.label === "string" ? r.data.label.trim() : "" }))
@@ -681,7 +681,7 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
         const stored = new Map((await context.records.list(store, { limit: 200 })).map((r) => [String(r.data.key), r]));
         const counts = new Map<string, number>();
         const dated = context.records.collection(block.collection).dateField;
-        for (const r of await context.records.list(block.collection, dated ? { from: addDays(context.today, -89) } : {})) {
+        for (const r of await readAll(context, dated ? { from: addDays(context.today, -89) } : {}, block.collection)) {
           const key = r.data[block.field];
           if (typeof key === "string") counts.set(key, (counts.get(key) ?? 0) + 1);
         }
@@ -697,9 +697,9 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
       case "limits": {
         const by = context.records.collection(block.collection).fields.find((f) => f.name === block.by)!;
         // Spending so far: an entry dated later this month doesn't count yet, as in the desktop alert.
-        const sums = sumBy(filtered(await homeRows(context, block.collection, await context.records.list(block.collection, {
+        const sums = sumBy(filtered(await homeRows(context, block.collection, await readAll(context, {
           from: rangeStart(block.range, context.today, context.period), to: context.today, where: pushableWhere(block.where),
-        })), block.where), block.by, block.field, by);
+        }, block.collection)), block.where), block.by, block.field, by);
         const rows = [...await limitsOf(context, block.limits)].filter(([, limit]) => limit > 0)
           .map(([key, limit]) => ({ key, label: by.optionLabels?.[key] ? text(by.optionLabels[key]) : key, value: round(sums.get(key) ?? 0, 2), limit }))
           .filter((r) => r.value >= r.limit * block.near)
@@ -737,7 +737,7 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
         const entries = recent.filter((r) => dayOf(context, block.collection, r) === context.today).map((r) => journalEntry(context, block.collection, block.fields, r, true));
         const companion = companionFlags(context, block.collection);
         if (companion) {
-          const mentions = await mentionsOf(context, entries.map((e) => e.id), context.today, context.today);
+          const mentions = await mentionsOf(context, entries.map((e) => e.id));
           for (const entry of entries) entry.mentions = mentions.filter((m) => m.data.entry === entry.id).map(mentionOf);
         }
         // Someone who writes most days may want to fill the gap. After a longer break nothing is said.

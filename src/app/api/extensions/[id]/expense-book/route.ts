@@ -58,7 +58,7 @@ function statementRows(value: unknown, limit: number) {
       || typeof row.merchant !== "string" || !row.merchant.trim() || row.merchant.length > 120 || !KINDS.includes(row.kind as EntryKind)
       || (row.kind === "income" && row.amount < 0) || !Number.isInteger(row.line) || !(row.currency == null || CODE.test(String(row.currency))) || !(row.category == null || typeof row.category === "string")) return;
     rows.push({ line: row.line as number, date: String(row.date), amount: row.amount, merchant: row.merchant, kind: row.kind as EntryKind,
-      currency: row.currency as string | null, category: row.category as string | null });
+      currency: row.currency as string | null, category: row.category as string | null, unsure: row.unsure === true });
   }
   return rows;
 }

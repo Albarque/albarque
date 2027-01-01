@@ -261,43 +261,48 @@ export function billDates(data: RecordData, from: string, to: string) {
 /** What was paid for a shared cost, also where an old entry only says what is owed. Null for one that isn't shared. */
 export const wholeOf = (data: RecordData) => typeof data.paid === "number" ? data.paid : Number(data.owed ?? 0) > 0 ? amountOf(data) + Number(data.owed) : null;
 
-export type Incoming = { date: string; amount: number; merchant: string; currency?: string | null; kind?: EntryKind };
+export type Incoming = { date: string; amount: number; merchant: string; currency?: string | null; kind?: EntryKind; /** Nothing says which way the money went, so its kind is only a stand-in. */ unsure?: boolean };
 export type Repeat = { id: string; date: string; merchant: string; sure: boolean };
 
 const sameShop = (a: string, b: string) => a.length > 1 && b.length > 1 && (a === b || (Math.min(a.length, b.length) >= 3 && (a.includes(b) || b.includes(a))));
 
 /**
  * Finds the entry each incoming row repeats, if any. The amount must match and the dates lie
- * within three days. The same shop makes it sure; another name on the same day is a maybe.
+ * within three days, or be the same where the entry came from a statement too, as that has the
+ * bank's own date. The same shop makes it sure; another name on the same day is a maybe.
  * An entry explains one row at most, so two equal coffees stay two coffees.
  */
 export function findRepeats(incoming: readonly Incoming[], existing: readonly EntryRow[], home: string | null): (Repeat | null)[] {
   const unit = (currency: string) => currency || (home ?? "");
   type Entry = { row: EntryRow; date: string; shop: string; /** The incoming row it explains. */ by: number | null };
-  const byCost = new Map<string, Entry[]>();
+  const byCost = new Map<string, { entry: Entry; amount: number }[]>();
   for (const row of existing) {
     const { data } = row;
     const entry: Entry = { row, date: String(data.date), shop: matchText(data.merchant), by: null };
     // A shared cost is on the statement as what was paid. A converted one as what it was before.
     const seen = new Set<string>();
     const add = (amount: unknown, currency: string) => {
-      const key = `${amount} ${unit(currency)} ${entry.date}`;
-      if (typeof amount !== "number" || seen.has(key)) return;
+      if (typeof amount !== "number") return;
+      const key = `${Math.abs(amount)} ${unit(currency)} ${entry.date}`;
+      if (seen.has(key)) return;
       seen.add(key);
       const same = byCost.get(key);
-      if (same) same.push(entry); else byCost.set(key, [entry]);
+      if (same) same.push({ entry, amount }); else byCost.set(key, [{ entry, amount }]);
     };
     add(wholeOf(data) ?? data.amount, transactionCurrency(data));
     if (filled(data.original_currency)) add(typeof data.original_paid === "number" ? data.original_paid : data.original_amount, data.original_currency);
   }
   const found: (Repeat | null)[] = incoming.map(() => null);
-  // Money that was earned never repeats a purchase, whatever the amount.
-  const opposite = (row: Incoming, { row: { data } }: Entry) => row.kind !== undefined && row.kind !== kindOf(data) && row.kind !== "transfer" && kindOf(data) !== "transfer";
+  // Money that came in never repeats a purchase, whatever the amount. It may have been filed as income, as money back or as a transfer.
+  const came = (kind: EntryKind, amount: number) => kind === "transfer" ? 0 : kind === "income" || amount < 0 ? 1 : -1;
   /** The entries each row may repeat, nearest day first. */
   const near = incoming.map(row => {
-    const shop = matchText(row.merchant);
-    return [0, 1, -1, 2, -2, 3, -3].flatMap(by => (byCost.get(`${row.amount} ${unit(row.currency ?? "")} ${addDays(row.date, by)}`) ?? [])
-      .filter(entry => !opposite(row, entry)).map(entry => ({ entry, apart: Math.abs(by), same: sameShop(entry.shop, shop) })));
+    const shop = matchText(row.merchant), way = row.unsure ? 0 : came(row.kind ?? "spend", row.amount);
+    return [0, 1, -1, 2, -2, 3, -3].flatMap(by => (byCost.get(`${Math.abs(row.amount)} ${unit(row.currency ?? "")} ${addDays(row.date, by)}`) ?? []).flatMap(({ entry, amount }) => {
+      const { data } = entry.row, same = sameShop(entry.shop, shop);
+      const other = way * came(kindOf(data), amount) < 0 || (amount !== row.amount && !same) || (by !== 0 && data.source === "statement");
+      return other ? [] : [{ entry, apart: Math.abs(by), same }];
+    }));
   });
   const explain = (index: number, entry: Entry, sure: boolean) => {
     entry.by = index;

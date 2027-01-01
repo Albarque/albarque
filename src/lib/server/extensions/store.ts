@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdmin } from "@/lib/server/supabase-admin";
 import type { DateRange, ExtensionCollection, ExtensionManifest, RecordFilter } from "@/lib/extensions/manifest";
 import { addDays, checkRecord, cleanSender, matchText, rangeEnd, rangeStart, tidyVocabulary, vocabularyOf, type RecordData } from "@/lib/extensions/records";
-import { mergeMediaIds } from "@/lib/extensions/journal";
+import { mergeMediaIds, mergeRichText } from "@/lib/extensions/journal";
 import { effectiveManifest, optionCollections, optionKey } from "@/lib/extensions/options";
 import type { TipsState } from "@/lib/extensions/option-tips";
 import { companionSettings, companionState, type CompanionSettings, type CompanionState } from "@/lib/extensions/companion";
@@ -48,8 +48,8 @@ const RECORD_COLUMNS = "id,collection,data,source,created_at,updated_at";
 export const RECORD_READ_LIMIT = 2000;
 /** Records one extension may keep for one user. */
 export const RECORD_LIMIT = 50_000;
-/** Records written or deleted in one statement. */
-const WRITE_CHUNK = 200;
+/** Records deleted in one statement. Their ids go in the address of the request, which can't be much longer. */
+const DELETE_CHUNK = 200;
 export class ExtensionError extends Error {
   constructor(readonly code: "not_installed" | "needs_consent" | "disabled" | "invalid" | "not_found" | "limit" | "unavailable" | "locked", readonly problems: string[] = []) {
     super(code === "invalid" ? `EXTENSION_INVALID_INPUT: ${problems.join("; ")}` : `EXTENSION_${code.toUpperCase()}`);
@@ -337,9 +337,10 @@ export class ExtensionRecords {
   /**
    * Add a record. A single-record collection keeps one row, which this replaces.
    * `key` makes the write idempotent: the same key always writes the same row,
-   * so a retried chat turn does not log a meal twice.
+   * so a retried chat turn does not log a meal twice. With `was` too, one already written is changed
+   * as `update` does, so what was added to it since stays.
    */
-  async insert(collectionId: string, input: unknown, options: { key?: string; source?: Record<string, unknown>; defaults?: RecordData; beforeWrite?: () => Promise<void> } = {}): Promise<StoredRecord> {
+  async insert(collectionId: string, input: unknown, options: { key?: string; source?: Record<string, unknown>; defaults?: RecordData; was?: RecordData; beforeWrite?: () => Promise<void> } = {}): Promise<StoredRecord> {
     // A single record is read, merged and written whole, so its saves run one at a time.
     if (this.collection(collectionId).single) return (await this.singleWrite(collectionId, () => this.insertInternal(collectionId, input, options)))!;
     return (await this.insertInternal(collectionId, input, options))!;
@@ -349,7 +350,7 @@ export class ExtensionRecords {
     return oneAtATime(`single:${this.userId}:${this.manifest.id}:${collectionId}`, work);
   }
 
-  private async insertInternal(collectionId: string, input: unknown, options: { key?: string; source?: Record<string, unknown>; defaults?: RecordData; ignoreDuplicate?: boolean; beforeWrite?: () => Promise<void> }) {
+  private async insertInternal(collectionId: string, input: unknown, options: { key?: string; source?: Record<string, unknown>; defaults?: RecordData; was?: RecordData; ignoreDuplicate?: boolean; beforeWrite?: () => Promise<void> }) {
     const collection = this.collection(collectionId);
     const owners = optionCollections(this.base);
     let prepared = input;
@@ -389,6 +390,7 @@ export class ExtensionRecords {
       ? this.keyedId(options.key)
       : `rec_${randomUUID().replace(/-/g, "").slice(0, 24)}`;
     if (options.beforeWrite) await options.beforeWrite();
+    if (options.key && options.was && await this.get(collectionId, id)) return this.update(collectionId, id, input, { was: options.was });
     const saved = options.ignoreDuplicate
       ? await this.writeOnce(id, collection, checked.value, options.source)
       : await this.write(id, collection, checked.value, options.source);
@@ -459,7 +461,8 @@ export class ExtensionRecords {
     this.tidy(collection, checkedPatch.value);
     const sentMedia = recordMedia(this.manifest, collectionId, checkedPatch.value);
     for (const { name, type } of collection.fields) {
-      if (type === "media" && name in checkedPatch.value && options.was && name in options.was) checkedPatch.value[name] = mergeMediaIds(options.was[name], checkedPatch.value[name], current.data[name]);
+      const merge = type === "media" ? mergeMediaIds : type === "richtext" ? mergeRichText : undefined;
+      if (merge && name in checkedPatch.value && options.was && name in options.was) checkedPatch.value[name] = merge(options.was[name], checkedPatch.value[name], current.data[name]);
     }
     await this.checkPatchRules(collectionId, current.data, checkedPatch.value);
     if (this.manifest.id === EXPENSE_BOOK && collectionId === "expenses" && checkedPatch.value.original_currency) {
@@ -516,7 +519,9 @@ export class ExtensionRecords {
     const owned = recordRules(this.manifest.id)?.owns?.[collectionId];
     const current = owners || owned ? await this.get(collectionId, id) : undefined;
     // First, so a delete that stops half way can be tried again.
-    if (owned && typeof current?.data[owned.key] === "string") await this.removeOwned(owned.collection, owned.field, String(current.data[owned.key]));
+    // A built-in option only loses its own name and color here. It stays, and so does what belongs to it.
+    const key = owned && current?.data[owned.key];
+    if (owned && typeof key === "string" && !this.base.collections.find((c) => c.id === owned.collection)?.fields.find((f) => f.name === owned.field)?.options?.includes(key)) await this.removeOwned(owned.collection, owned.field, key);
     const { data, error } = await this.scoped().delete().eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId).eq("id", id).select("data");
     if (error) throw new ExtensionError("unavailable");
     if (!data?.length) throw new ExtensionError("not_found");
@@ -602,9 +607,9 @@ export class ExtensionRecords {
   async removeMany(collectionId: string, ids: readonly string[]) {
     this.collection(collectionId);
     const removed: StoredRecord[] = [];
-    for (let i = 0; i < ids.length; i += WRITE_CHUNK) {
+    for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
       const { data, error } = await this.scoped().delete().eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId)
-        .in("id", ids.slice(i, i + WRITE_CHUNK)).select(RECORD_COLUMNS);
+        .in("id", ids.slice(i, i + DELETE_CHUNK)).select(RECORD_COLUMNS);
       if (error) throw new ExtensionError("unavailable");
       removed.push(...((data ?? []) as RecordRow[]).map(recordFromRow));
     }
@@ -625,7 +630,7 @@ export class ExtensionRecords {
     await this.writeMany(records.map((record) => ({ record, data: record.data })), true);
   }
 
-  /** Change several records at once. Each is checked like any other edit before any is written. `keepTime` is for a change that isn't an edit of the record, such as its unit. */
+  /** Change several records at once. Each is checked like any other edit before any is written, and they are saved together or not at all. `keepTime` is for a change that isn't an edit of the record, such as its unit. */
   async rewrite(changes: readonly { record: StoredRecord; data: RecordData; keepTime?: boolean }[]) {
     await this.writeMany(changes, false);
   }
@@ -640,9 +645,11 @@ export class ExtensionRecords {
       return { id: record.id, user_id: this.userId, extension_id: this.manifest.id, collection: collection.id, data: value,
         record_date: this.dateOf(collection, value), source: record.source, created_at: record.createdAt, updated_at: ignoreDuplicates || keepTime ? record.updatedAt : now };
     });
-    for (let i = 0; i < rows.length; i += WRITE_CHUNK) {
-      const { error } = await this.scoped().upsert(rows.slice(i, i + WRITE_CHUNK), { onConflict: "id", ignoreDuplicates });
-      if (error) throw new ExtensionError("unavailable");
-    }
+    if (!rows.length) return;
+    // supabase-js gathers the column names by copying its list again for every row, which takes half a minute for a full book. All rows here have the same ones.
+    Object.assign(rows, { reduce: () => Object.keys(rows[0]) });
+    // A single statement, so it can't stop with some of them changed.
+    const { error } = await this.scoped().upsert(rows, { onConflict: "id", ignoreDuplicates });
+    if (error) throw new ExtensionError("unavailable");
   }
 }

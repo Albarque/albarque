@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NextIntlClientProvider } from "next-intl";
 import messages from "../../../../messages/en.json";
@@ -33,11 +33,20 @@ const budgets = (more: Partial<BudgetsData> = {}): BudgetsData => ({
 } as BudgetsData);
 
 let asked: (string | null)[] = [], wait = 0, sent: Record<string, unknown>[] = [], fails = false, found = 1, later: (() => void) | null = null, holds = false;
+/** What the budgets screen has saved so far. */
+let stored: Partial<BudgetsData> = {};
 beforeEach(() => {
-  asked = []; wait = 0; sent = []; fails = false; found = 1; later = null; holds = false;
+  asked = []; wait = 0; sent = []; fails = false; found = 1; later = null; holds = false; stored = {};
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") { sent.push(JSON.parse(String(init.body)) as Record<string, unknown>); return Response.json({ undo: "u", count: 3, record: {} }); }
+    if (init?.method === "POST") {
+      const body = JSON.parse(String(init.body)) as { action?: string; category?: string; monthly?: number | null; data?: Record<string, number | null> };
+      sent.push(body);
+      if (fails) return Response.json({}, { status: 500 });
+      if (body.action === "limit") stored = { ...stored, limits: body.monthly ? { [body.category!]: body.monthly } : {} };
+      if (body.data && "month_budget" in body.data) stored = { ...stored, budget: body.data.month_budget };
+      return Response.json({ undo: "u", count: 3, record: {} });
+    }
     const query = new URL(url, "http://localhost").searchParams, at = query.get("at");
     if (query.has("screen")) asked.push(at);
     if (wait) await new Promise(done => setTimeout(done, wait));
@@ -49,7 +58,7 @@ beforeEach(() => {
       return Response.json({ rows: [row], count: found, spent: 4, income: 0, unconverted: 0, home: "USD", digits: 2 } satisfies EntriesData);
     }
     if (query.get("screen") === "import") return Response.json({ screen: "import", today, home: "USD", categories, imports: [] });
-    if (query.get("screen") === "budgets") return Response.json(budgets());
+    if (query.get("screen") === "budgets") return Response.json(budgets(stored));
     return Response.json(query.get("screen") === "year" ? year(at ?? undefined) : month(at ?? undefined));
   }));
 });
@@ -93,6 +102,62 @@ it("takes a digit off a limit without turning it into a small one, and asks when
   fireEvent.focus(total); fireEvent.change(total, { target: { value: "1,200" } });
   await act(async () => { fireEvent.blur(total); });
   expect(sent.at(-1)).toMatchObject({ data: { month_budget: 1200 } });
+});
+
+it.each(["Monthly limit for Eating out", "Everything you plan to spend in a month"])("keeps the focus in the field when %s is saved with Enter", async label => {
+  render(<NextIntlClientProvider locale="en" messages={messages}><BudgetsScreen initial={budgets()} ctx={ctx} /></NextIntlClientProvider>);
+  const field = screen.getByLabelText(label) as HTMLInputElement;
+  const enter = async (value: string) => { fireEvent.change(field, { target: { value } }); await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); }); };
+  act(() => field.focus());
+  await enter("4,200");
+  await act(async () => { await new Promise(done => setTimeout(done, 20)); });
+  expect(document.activeElement).toBe(screen.getByLabelText(label));
+  // Without the mark for thousands, as the next digit may be taken off.
+  expect(field.value).toBe("4200");
+  // Saved once, also when leaving the field follows at once.
+  await enter("5100");
+  await act(async () => { field.blur(); });
+  expect(sent).toHaveLength(2);
+  await waitFor(() => expect(field.value).toBe("5,100"));
+  // What couldn't be saved stays as it was typed, and can be sent again.
+  act(() => field.focus());
+  fails = true; await enter("6000");
+  expect([field.value, document.activeElement]).toEqual(["6000", field]);
+  fails = false; await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+  await act(async () => { field.blur(); });
+  expect(sent).toHaveLength(4);
+  await waitFor(() => expect(field.value).toBe("6,000"));
+});
+
+it("gives the focus back after choosing which amount was meant, and after editing a category", async () => {
+  render(<NextIntlClientProvider locale="en" messages={messages}><BudgetsScreen initial={budgets()} ctx={ctx} /></NextIntlClientProvider>);
+  const limit = screen.getByLabelText("Monthly limit for Eating out") as HTMLInputElement;
+  act(() => limit.focus());
+  fireEvent.change(limit, { target: { value: "1.200" } });
+  await act(async () => { limit.blur(); });
+  const meant = within(screen.getByRole("alert")).getAllByRole("button")[0];
+  act(() => meant.focus());
+  await act(async () => { fireEvent.click(meant); });
+  expect(sent).toHaveLength(1);
+  expect(document.activeElement).toBe(limit);
+  for (const leave of [(name: HTMLElement) => fireEvent.submit(name.closest("form")!), (name: HTMLElement) => fireEvent.keyDown(name, { key: "Escape" })]) {
+    await press("Edit Eating out");
+    await act(async () => { leave(screen.getByLabelText("Name")); });
+    await waitFor(() => expect(screen.queryByLabelText("Name")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit Eating out" })));
+  }
+});
+
+it("keeps what is being typed in one amount when another one is saved", async () => {
+  render(<NextIntlClientProvider locale="en" messages={messages}><BudgetsScreen initial={budgets()} ctx={ctx} /></NextIntlClientProvider>);
+  const limit = screen.getByLabelText("Monthly limit for Eating out") as HTMLInputElement;
+  act(() => limit.focus());
+  fireEvent.change(limit, { target: { value: "27" } });
+  stored = { limits: { dining: 900 } };
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect([limit.value, document.activeElement]).toEqual(["27", limit]);
+  fireEvent.keyDown(limit, { key: "Escape" });
+  expect(limit.value).toBe("900");
 });
 
 it("asks which rate was meant and shows what it makes of the user's own figures", async () => {

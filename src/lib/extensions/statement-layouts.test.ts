@@ -5,7 +5,7 @@ import { detectColumns, detectReading, NO_COLUMNS, parseTable, readStatement, st
  * Made-up statements in the shapes banks and cards use. For each: the lines as they should be
  * recorded, and what the page has to ask first because the file doesn't say it clearly.
  */
-type Expected = [merchant: string, amount: number, kind: "spend" | "income" | "transfer"];
+type Expected = [merchant: string, amount: number, kind: "spend" | "income" | "transfer", currency?: string | null];
 const today = "2026-12-30";
 function read(text: string, chosen: Partial<Reading> = {}) {
   const table = parseTable(text), columns = detectColumns(table) ?? NO_COLUMNS;
@@ -94,6 +94,22 @@ const CLEAR: Record<string, [string, Expected[]]> = {
     [["セブンイレブン", 540, "spend"], ["ヨドバシカメラ", 12800, "spend"], ["スターバックス", 620, "spend"]]],
   "Chinese bank with signed amounts": [lines("记账日期,货币,交易金额,联机余额,交易摘要,对手信息", "2026-12-01,人民币,-12.50,987.50,快捷支付,便利蜂", "2026-12-02,人民币,-300.00,687.50,信用卡还款,信用卡还款", "2026-12-10,人民币,8000.00,8687.50,代发工资,示例公司"),
     [["快捷支付", 12.5, "spend"], ["信用卡还款", 300, "transfer"], ["代发工资", 8000, "income"]]],
+  "Alipay, with purchases paid from 余额宝": [lines(
+    "交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态", "2026-12-14 08:10:00,餐饮美食,便利蜂,a***@example.com,早餐,支出,12.50,余额宝,交易成功", "2026-12-14 19:00:00,日用百货,超市,/,日用品,支出,88.00,余额宝,交易成功",
+    "2026-12-15 08:00:00,交通出行,地铁,/,地铁出行,支出,4.00,花呗,交易成功", "2026-12-15 12:00:00,转账红包,小明,/,转账,收入,50.00,余额宝,交易成功", "2026-12-16 09:00:00,投资理财,示例基金,/,余额宝-单次转入,不计收支,300.00,示例银行储蓄卡,交易成功"),
+  [["便利蜂", 12.5, "spend"], ["超市", 88, "spend"], ["地铁", 4, "spend"], ["小明", 50, "income"], ["示例基金", 300, "transfer"]]],
+  "WeChat, with purchases paid from 零钱通": [lines(
+    "交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态", "2026-12-14 08:10:00,商户消费,便利蜂,早餐,支出,¥12.50,零钱通,支付成功", "2026-12-14 19:00:00,商户消费,海底捞,晚餐,支出,¥238.00,零钱,支付成功",
+    "2026-12-15 12:00:00,转账,小明,/,收入,¥50.00,零钱通,已存入零钱通", "2026-12-16 09:00:00,转入零钱通-来自零钱,/,/,/,¥100.00,零钱,支付成功"),
+  [["便利蜂", 12.5, "spend"], ["海底捞", 238, "spend"], ["小明", 50, "income"], ["/", 100, "transfer"]]],
+  ...Object.fromEntries(["SAVINGS ACCOUNT", "SALARY ACCOUNT", "JOINT CREDIT CARD"].map((name): [string, [string, Expected[]]] => [`UK account its owner named ${name}`, [lines(
+    "Date,Type,Description,Value,Balance,Account Name,Account Number", `14/12/2026,DD,COUNCIL TAX,-120.00,880.00,${name},000000-12345678`, `15/12/2026,BAC,ACME LTD SALARY,500.00,1380.00,${name},000000-12345678`, `16/12/2026,POS,TESCO,-12.50,1367.50,${name},000000-12345678`),
+  [["COUNCIL TAX", 120, "spend"], ["ACME LTD SALARY", 500, "income"], ["TESCO", 12.5, "spend"]]]])),
+  "Japanese card whose way to pay is a wallet that was charged": [lines("利用日,利用店名,支払方法,利用金額", "2026/12/14,ローソン,PayPayチャージ残高,540", "2026/12/15,ヨドバシ,カード1回払い,12800"),
+    [["ローソン", 540, "spend"], ["ヨドバシ", 12800, "spend"]]],
+  "a card that says Debit and Credit, with a reversal below zero": [lines("Date,Description,Type,Amount", ...Array.from({ length: 10 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")},SHOP ${i},Debit,${i + 5}.50`),
+    "2026-12-13,ACME SALARY,Credit,2000.00", "2026-12-14,SHOP 3,Debit,-7.50"),
+  [...Array.from({ length: 10 }, (_, i): Expected => [`SHOP ${i}`, i + 5.5, "spend"]), ["ACME SALARY", 2000, "income"], ["SHOP 3", -7.5, "spend"]]],
   "Korean bank with 찾으신금액 and 맡기신금액": [lines("거래일시,적요,기재내용,찾으신금액,맡기신금액,거래후잔액", '2026-12-01 12:00:00,체크카드,스타벅스,"5,500",,"194,500"', '2026-12-25 09:00:00,급여,예시회사,,"3,000,000","3,194,500"'),
     [["체크카드", 5500, "spend"], ["급여", 3000000, "income"]]],
   "amounts without a sign beside a balance that shows which way they went": [lines("Date,Description,Amount,Balance", "2026-12-19,ACME LTD SALARY,1900.00,2031.00", "2026-12-21,CITY WATER,31.00,2000.00", "2026-12-22,CORNER CAFE,4.50,1995.50", "2026-12-23,J SMITH,20.00,2015.50"),
@@ -137,7 +153,7 @@ const TRICKY: Record<string, [string, Expected[]]> = {
     [["Bäckerei", 3.5, "spend"], ["Lohn Beispiel GmbH", 2900, "income"], ["Miete", 850, "spend"]]],
   "a foreign amount before the local one": [lines("Transaction Date,Description,Transaction Amount(Foreign),Transaction Amount(Local)", "2026-12-14,TOKYO HOTEL,12000.00,105.40", "2026-12-15,KYOTO CAFE,800.00,7.10"), [["TOKYO HOTEL", 105.4, "spend"], ["KYOTO CAFE", 7.1, "spend"]]],
   "a fee before the total": [lines("Date,Merchant,Fee Amount,Total Amount", "2026-12-14,HOTEL,0.55,120.55", "2026-12-15,CAFE,0.10,7.10"), [["HOTEL", 120.55, "spend"], ["CAFE", 7.1, "spend"]]],
-  "交易金额 before 入账金额": [lines("交易日期,交易描述,交易币种,交易金额,入账金额", "2026-12-14,TOKYO HOTEL,JPY,12000.00,560.00", "2026-12-15,KYOTO CAFE,JPY,800.00,38.20"), [["TOKYO HOTEL", 560, "spend"], ["KYOTO CAFE", 38.2, "spend"]]],
+  "交易金额 before 入账金额": [lines("交易日期,交易描述,交易币种,交易金额,入账金额", "2026-12-14,TOKYO HOTEL,JPY,12000.00,560.00", "2026-12-15,KYOTO CAFE,JPY,800.00,38.20"), [["TOKYO HOTEL", 560, "spend", null], ["KYOTO CAFE", 38.2, "spend", null]]],
   "現地通貨金額 before ご利用金額": [lines("ご利用日,ご利用店名,現地通貨金額,ご利用金額", "2026/12/14,NEW YORK HOTEL,120.00,19800", "2026/12/15,NEW YORK CAFE,8.00,1320"), [["NEW YORK HOTEL", 19800, "spend"], ["NEW YORK CAFE", 1320, "spend"]]],
   "withdrawals and lodgements with zeros": [lines("Date,Details,Withdrawals,Lodgements,Balance", "2026-12-14,TESCO,12.50,0.00,1987.50", "2026-12-15,ACME SALARY,0.00,2000.00,3987.50"), [["TESCO", 12.5, "spend"], ["ACME SALARY", 2000, "income"]]],
   "Retiros and Depósitos with zeros": [lines("Fecha,Descripción,Retiros,Depósitos,Saldo", "2026-12-14,PANADERIA,12.50,0.00,1987.50", "2026-12-15,NOMINA EJEMPLO,0.00,2000.00,3987.50"), [["PANADERIA", 12.5, "spend"], ["NOMINA EJEMPLO", 2000, "income"]]],
@@ -154,20 +170,29 @@ const TRICKY: Record<string, [string, Expected[]]> = {
     [["CAFE", 4.5, "spend"], ["AMAZON RETURN", -20, "spend"], ["DEVOLUCION COMPRA", -10, "spend"], ["返品 ヨドバシ", -30, "spend"], ["카드취소", -5, "spend"]]],
   "account numbers beside a plain amount": [lines("Date,Debit Account,Credit Account,Amount,Description", "2026-12-14,12345678,87654321,45.00,TESCO", "2026-12-15,12345678,11223344,8.00,CAFE"), [["TESCO", 45, "spend"], ["CAFE", 8, "spend"]]],
   "decimals split by a comma that isn't quoted": [lines("Date,Description,Amount", "14.12.2026,REWE,-3,50", "15.12.2026,EDEKA,-44,20"), [["REWE", 3.5, "spend"], ["EDEKA", 44.2, "spend"]]],
+  "thousands split by a comma that isn't quoted": [lines("Date,Description,Amount", "2026-12-14,RENT,-1,250.00", "2026-12-15,TESCO,-4.20", "2026-12-16,LIDL,-5.00"), [["RENT", 1250, "spend"], ["TESCO", 4.2, "spend"], ["LIDL", 5, "spend"]]],
+  "thousands split in the amount and the balance": [lines("Date,Description,Amount,Balance", "2026-12-14,RENT,-1,250.00,3,750.00", "2026-12-15,TESCO,-4.20,3,745.80", "2026-12-16,BONUS PAYROLL,1,250,000.00,1,253,745.80", "2026-12-17,CAR,-1,253,000.00,745.80"),
+    [["RENT", 1250, "spend"], ["TESCO", 4.2, "spend"], ["BONUS PAYROLL", 1250000, "income"], ["CAR", 1253000, "spend"]]],
+  "yen in thousands split by a comma that isn't quoted": [lines("日付,摘要,出金,入金,残高", "2026/12/14,家賃,85,000,,200,000", "2026/12/15,ローソン,540,,199,460"), [["家賃", 85000, "spend"], ["ローソン", 540, "spend"]]],
+  "thousands split below an introduction with dates": [lines("Period,2026-12-01,2026-12-31", "", "Date,Description,Amount", "2026-12-14,RENT,-1,250.00", "2026-12-15,TESCO,-4.20"), [["RENT", 1250, "spend"], ["TESCO", 4.2, "spend"]]],
+  "a decimal comma and four decimals": [lines("Datum;Text;Betrag", "2026-12-14;REWE;-12,5000", "2026-12-15;LIDL;-3,1000"), [["REWE", 12.5, "spend"], ["LIDL", 3.1, "spend"]]],
+  "a decimal point and four decimals": [lines("Datum;Text;Betrag", "2026-12-14;REWE;-12.5000", "2026-12-15;LIDL;-1,203.1000"), [["REWE", 12.5, "spend"], ["LIDL", 1203.1, "spend"]]],
   "a yen sign that arrives as a backslash": [lines("利用日,利用店名,利用金額", "2026/12/14,ローソン,\\540", '2026/12/15,ヨドバシ,"\\12,800"'), [["ローソン", 540, "spend"], ["ヨドバシ", 12800, "spend"]]],
   "an Indian account that writes Dr. and Cr.": [lines("Date,Particulars,Amount,Description", "2026-12-14,x,450.00 Dr.,GROCER", "2026-12-15,x,9000.00 Cr.,ACME SALARY"), [["GROCER", 450, "spend"], ["ACME SALARY", 9000, "income"]]],
   "lines that never went through": [lines("Type,Started Date,Description,Amount,State,Balance", "CARD_PAYMENT,2026-12-14,Cafe,-4.50,COMPLETED,95.50", "CARD_PAYMENT,2026-12-15,Hotel,-90.00,REVERTED,", "CARD_PAYMENT,2026-12-16,Kiosk,-3.00,COMPLETED,92.50"), [["Cafe", 4.5, "spend"], ["Kiosk", 3, "spend"]]],
 };
 describe("statements with words or columns that could mislead", () => {
   it.each(Object.entries(TRICKY))("%s", (_, [text, expected]) => {
-    const { short, doubts, reading, columns } = read(text);
+    const { rows, doubts, reading, columns } = read(text);
+    const short = rows.map((r, i) => [r.merchant, r.amount, r.kind, ...(expected[i]?.length === 4 ? [r.currency] : [])]);
     expect({ short, doubts }, JSON.stringify({ reading, columns })).toEqual({ short: expected, doubts: [] });
   });
 });
 
 describe("statements that say what they mean", () => {
   it.each(Object.entries(CLEAR))("%s", (_, [text, expected]) => {
-    const { short, doubts, reading, columns } = read(text);
+    const { rows, doubts, reading, columns } = read(text);
+    const short = rows.map((r, i) => [r.merchant, r.amount, r.kind, ...(expected[i]?.length === 4 ? [r.currency] : [])]);
     expect({ short, doubts }, JSON.stringify({ reading, columns })).toEqual({ short: expected, doubts: [] });
   });
 });
@@ -211,6 +236,27 @@ describe("statements that leave something open", () => {
     const [plus] = UNCLEAR["mostly plus with a minus or two and no words to go by"];
     expect(read(plus, { spending: "positive" }).short).toEqual([["ALPHA", 40, "spend"], ["BETA", 60, "spend"], ["GAMMA", -10, "spend"], ["DELTA", 25, "spend"]]);
     expect(read(plus, { spending: "negative", account: "bank" }).short).toEqual([["ALPHA", 40, "income"], ["BETA", 60, "income"], ["GAMMA", 10, "spend"], ["DELTA", 25, "income"]]);
+  });
+});
+
+describe("debits and credits that are both plain numbers", () => {
+  const debits = Array.from({ length: 15 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")},SHOP ${i},Debit,${i + 5}.50`);
+  const credits = ["2026-12-16,NORTHWIND LTD,Credit,2000.00", "2026-12-17,J SMITH,Credit,20.00"];
+  const file = (...more: string[]) => lines("Date,Description,Type,Amount", ...debits, ...credits, ...more);
+  it("go by their names, and a minus takes one back", () => {
+    const more = ["2026-12-18,J SMITH,Credit,-20.00", "2026-12-18,SHOP 3,Debit,-7.50"];
+    // Without a word for it a credit may be income or a refund, as it is in the same file without the minus.
+    expect(read(file()).doubts).toEqual(["account"]);
+    expect(read(file(...more)).doubts).toEqual(["account"]);
+    const { doubts, short } = read(file(...more), { account: "bank" });
+    expect({ doubts, short: short.slice(14) }).toEqual({ doubts: [], short: [["SHOP 14", 19.5, "spend"], ["NORTHWIND LTD", 2000, "income"], ["J SMITH", 20, "income"], ["J SMITH", 20, "spend"], ["SHOP 3", -7.5, "spend"]] });
+  });
+  it("go by their names when there are more credits than debits", () => {
+    const { doubts, short } = read(lines("Date,Description,Type,Amount", "2026-12-01,CAFE,Debit,4.50", "2026-12-02,MARKET,Debit,32.10", ...Array.from({ length: 10 }, (_, i) => `2026-12-${i + 10},CLIENT ${i} PAYROLL,Credit,90.00`), "2026-12-21,CLIENT 3 PAYROLL,Credit,-90.00"));
+    expect({ doubts, short: [...short.slice(0, 3), short.at(-1)] }).toEqual({ doubts: [], short: [["CAFE", 4.5, "spend"], ["MARKET", 32.1, "spend"], ["CLIENT 0 PAYROLL", 90, "income"], ["CLIENT 3 PAYROLL", 90, "spend"]] });
+  });
+  it("leave a line whose word isn't known to the user", () => {
+    expect(read(file("2026-12-18,EXAMPLE LTD,Whatever,-30.00"), { account: "bank" }).rows.at(-1)).toMatchObject({ merchant: "EXAMPLE LTD", amount: 30, unsure: true });
   });
 });
 
@@ -306,6 +352,36 @@ describe("the currency of a line", () => {
   ] as [string, string[], string | null, unknown[]][])("isn't the one a purchase had abroad: %s", (heading, rows, file, expected) => {
     expect(money(lines(heading, ...rows))).toEqual({ doubts: [], file, rows: expected });
   });
+  const MONZO = "Transaction ID,Date,Time,Type,Name,Emoji,Category,Amount,Currency,Local amount,Local currency,Notes and #tags,Address,Receipt,Description,Category split";
+  it.each([
+    ["the shop's own in columns of its own", [`${MONZO},Money Out,Money In`, "tx_1,14/12/2026,10:00:00,Card payment,CAFE ROMA,,Eating out,-10.00,GBP,-12.00,EUR,,,,CAFE ROMA,,-10.00,", "tx_2,15/12/2026,11:00:00,Card payment,TESCO,,Groceries,-20.00,GBP,-20.00,GBP,,,,TESCO,,-20.00,"], [["CAFE ROMA", 10, "spend", "GBP"], ["TESCO", 20, "spend", "GBP"]]],
+    ["the same without money out and in", [MONZO, "tx_1,14/12/2026,10:00:00,Card payment,CAFE ROMA,,Eating out,-10.00,GBP,-12.00,EUR,,,,CAFE ROMA,", "tx_2,15/12/2026,11:00:00,Card payment,TESCO,,Groceries,-20.00,GBP,-20.00,GBP,,,,TESCO,"], [["CAFE ROMA", 10, "spend", "GBP"], ["TESCO", 20, "spend", "GBP"]]],
+    ["a local currency and none for the amount", ["Date,Description,Amount,Local amount,Local currency", "2026-12-14,CAFE ROMA,-10.00,-12.00,EUR", "2026-12-15,TESCO,-20.00,-20.00,GBP"], [["CAFE ROMA", 10, "spend", null], ["TESCO", 20, "spend", null]]],
+    ["money out and in beside a local amount", ["Date,Description,Currency,Money Out,Money In,Local amount,Local currency", "2026-12-14,CAFE ROMA,GBP,10.00,,12.00,EUR", "2026-12-15,ACME SALARY,GBP,,900.00,900.00,GBP"], [["CAFE ROMA", 10, "spend", "GBP"], ["ACME SALARY", 900, "income", "GBP"]]],
+    ["the original amount in columns of its own", ["Date,Description,Amount,Currency,Original amount,Original currency", "2026-12-14,CAFE ROMA,-10.00,GBP,-12.00,EUR", "2026-12-15,TESCO,-20.00,GBP,-20.00,GBP"], [["CAFE ROMA", 10, "spend", "GBP"], ["TESCO", 20, "spend", "GBP"]]],
+    ["the transaction's currency before what was billed", ["Date,Description,Transaction Currency,Transaction Amount,Billing Amount", "2026-12-14,HOTEL TOKYO,JPY,12000.00,620.00", "2026-12-15,CAFE TOKYO,JPY,800.00,41.30"], [["HOTEL TOKYO", 620, "spend", null], ["CAFE TOKYO", 41.3, "spend", null]]],
+    ["a plain currency beside the transaction's amount", ["Date,Description,Currency,Transaction Amount,Billing Amount", "2026-12-14,HOTEL TOKYO,JPY,12000.00,620.00", "2026-12-15,CAFE TOKYO,JPY,800.00,41.30"], [["HOTEL TOKYO", 620, "spend", null], ["CAFE TOKYO", 41.3, "spend", null]]],
+    ["a plain currency beside what was billed", ["Date,Description,Transaction Amount,Billing Amount,Currency", "2026-12-14,HOTEL TOKYO,12000.00,620.00,HKD", "2026-12-15,CAFE TOKYO,800.00,41.30,HKD"], [["HOTEL TOKYO", 620, "spend", "HKD"], ["CAFE TOKYO", 41.3, "spend", "HKD"]]],
+    ["both currencies, each beside its amount", ["交易日期,交易描述,交易币种,交易金额,入账币种,入账金额", "2026-12-14,TOKYO HOTEL,JPY,12000.00,CNY,560.00", "2026-12-15,KYOTO CAFE,JPY,800.00,CNY,38.20"], [["TOKYO HOTEL", 560, "spend", "CNY"], ["KYOTO CAFE", 38.2, "spend", "CNY"]]],
+    ["a total with a tip, in the currency the file names", ["Date,Description,Currency,Amount,Total Amount", "2026-12-14,BISTRO,EUR,40.00,44.00", "2026-12-15,CAFE,EUR,5.00,5.50"], [["BISTRO", 44, "spend", "EUR"], ["CAFE", 5.5, "spend", "EUR"]]],
+  ] as [string, string[], Expected[]][])("goes with the amount that counts: %s", (_, rows, expected) => {
+    const found = read(lines(...rows));
+    expect({ doubts: found.doubts, rows: found.rows.map(r => [r.merchant, r.amount, r.kind, r.currency]) }, JSON.stringify(found.columns)).toEqual({ doubts: [], rows: expected });
+  });
+  it("is read from a name or another common code", () => {
+    const chinese = money(lines("交易日期,摘要,币种,支出,收入,余额", "2026-12-14,便利店,RMB,12.50,,987.50", "2026-12-15,工资,RMB,,8000.00,8987.50"));
+    expect(chinese.rows).toEqual([["便利店", 12.5, "CNY"], ["工资", 8000, "CNY"]]);
+    const card = (...codes: string[]) => money(lines("交易日期,交易描述,币种,金额", ...codes.map((code, i) => `2026-12-${14 + i},SHOP ${i},${code},15.49`))).rows.map(row => row[2]);
+    expect(card("人民币", "人民币", "人民币", "美元", "港币", "日元", "欧元", "英镑", "CNH")).toEqual(["CNY", "CNY", "CNY", "USD", "HKD", "JPY", "EUR", "GBP", "CNY"]);
+    expect(card("美元", "美元")).toEqual(["USD", "USD"]);
+    expect(card("JPY", "円", "JPY", "米ドル", "ドル", "ユーロ", "US Dollar", "€", "usd")).toEqual(["JPY", "JPY", "JPY", "USD", "USD", "EUR", "USD", "EUR", "USD"]);
+  });
+  it("is never taken for the statement's own where it can't be read", () => {
+    const { rows, skipped } = read(lines("Date,Description,Currency,Amount", "2026-12-14,CAFE,GBP,-4.50", "2026-12-15,TESCO,GBP,-20.00", "2026-12-16,KIOSK,,-3.00", "2026-12-17,MARKET,GBP,-9.00", "2026-12-18,NETFLIX,Doubloons,-15.49", "2026-12-19,HOTEL,XQQ,-80.00"));
+    expect(rows.map(r => [r.merchant, r.currency])).toEqual([["CAFE", "GBP"], ["TESCO", "GBP"], ["KIOSK", null], ["MARKET", "GBP"]]);
+    expect(skipped.map(({ line, reason }) => [line, reason])).toEqual([[6, "currency"], [7, "currency"]]);
+    expect(read(lines("Date,Description,Currency,Amount", "2026-12-14,CAFE,Doubloons,-4.50")).skipped).toMatchObject([{ line: 2, reason: "currency" }]);
+  });
   it("is found under German, Swedish and Finnish names", () => {
     for (const name of ["Waehrung", "Divisa", "Account currency", "Valuutta"]) expect(money(lines(`Buchungstag;Beguenstigter/Zahlungspflichtiger;Betrag;${name}`, "14.12.2026;REWE;-12,50;EUR")).rows).toEqual([["REWE", 12.5, "EUR"]]);
     expect(money(lines("Datum;Beskrivning;Valuta;Utl. belopp;Belopp", "2026-12-14;HOTEL;EUR;100,00;-1120,00", "2026-12-15;ICA;;;-85,00")).rows).toEqual([["HOTEL", 1120, null], ["ICA", 85, null]]);
@@ -357,6 +433,32 @@ describe("cells that aren't what they look like", () => {
 });
 
 describe("lines that are hard to read", () => {
+  it("names a line that commas cut in a way that could be joined differently, or that moved the amount along", () => {
+    const yen = read(lines("日付,摘要,出金,入金,残高", "2026/12/14,家賃,85,000,,200,000", "2026/12/15,ローソン,540,,199,460", "2026/12/25,給与,,280,000,479,460"));
+    expect(yen).toMatchObject({ doubts: [], short: [["家賃", 85000, "spend"], ["ローソン", 540, "spend"]], skipped: [{ line: 4, reason: "cells" }] });
+    const moved = read(lines("Date,Description,Amount", "2026-12-14,CAFE,-4.50", "2026-12-15,LUNCH FOR 2, 12,-31.00", "2026-12-16,MARKET,-9.00,a note"));
+    expect(moved).toMatchObject({ doubts: [], short: [["CAFE", 4.5, "spend"], ["MARKET", 9, "spend"]], skipped: [{ line: 3, reason: "cells" }] });
+    const halves = read(lines("Date,Description,Money out,Money in,Note", "2026-12-14,CAFE,4.50,,", "2026-12-15,JONES, SMITH,31.00,,", "2026-12-16,LUNCH FOR 2, 12,31.00,,work", "2026-12-17,MARKET,9.00,,, a note"));
+    expect(halves).toMatchObject({ doubts: [], short: [["CAFE", 4.5, "spend"], ["MARKET", 9, "spend"]], skipped: [{ line: 3, reason: "cells" }, { line: 4, reason: "cells" }] });
+    // The question comes up when no line can be joined. Its answer doesn't make the lines any clearer.
+    const open = UNCLEAR["a decimal comma that could belong to either amount"][0], table = parseTable(open), columns = { ...detectColumns(table)!, amount: 2 };
+    expect(readStatement(table, columns, detectReading(table, columns, today).reading)).toMatchObject({ rows: [], skipped: [{ line: 2, reason: "cells" }, { line: 3, reason: "cells" }] });
+  });
+  it("reads a second table with the same columns, and names the lines of one with others", () => {
+    const pending = ["Pending transactions", "Date,Description,Amount", "2026-12-15,CAFE,-4.50", "2026-12-16,TAXI,-18.00"];
+    const posted = ["Posted transactions", "Date,Description,Amount,Balance", "2026-12-10,TESCO,-12.50,987.50", "2026-12-12,SHOES,-60.00,927.50"], all = [["CAFE", 4.5, "spend"], ["TAXI", 18, "spend"], ["TESCO", 12.5, "spend"], ["SHOES", 60, "spend"]];
+    for (const rows of [[...pending, ...posted], [...pending, "", "Date,Description,Amount", ...posted.slice(2).map(row => row.replace(/,[^,]*$/, ""))]]) expect(read(lines(...rows))).toMatchObject({ doubts: [], skipped: [], short: all });
+    expect(read(lines(...posted, ...pending)).short).toEqual([...all.slice(2), ...all.slice(0, 2)]);
+    const other = ["Fees", "Date,Amount,Fee Amount,Description", "2026-12-15,-4.50,-0.10,WIRE", "2026-12-16,-18.00,-0.20,LOAN"];
+    expect(read(lines(...other.slice(0, 2).map(row => row.replace(",Fee Amount", "")), "2026-12-15,-4.50,WIRE", ...posted))).toMatchObject({ doubts: [], short: all.slice(2), skipped: [{ line: 3, reason: "table", text: "2026-12-15 · -4.50 · WIRE" }] });
+    expect(read(lines(...posted, ...other))).toMatchObject({ doubts: [], short: all.slice(2), skipped: [{ line: 7, reason: "table" }, { line: 8, reason: "table" }] });
+  });
+  it("names a dated balance above the table as a balance", () => {
+    expect(read(lines("Account 12345,2026-12-31", 'Opening balance,2026-12-01,"1,200.00"', "Date,Description,Amount", "2026-12-10,CAFE,-4.50"))).toMatchObject({ short: [["CAFE", 4.5, "spend"]], skipped: [{ line: 2, reason: "balance" }] });
+  });
+  it("names an amount written another way than the rest instead of misreading it", () => {
+    expect(read(lines("Date;Description;Amount", "2026-12-14;CAFE;-4.50", "2026-12-15;HOTEL;-1.250,00", "2026-12-16;TAXI;-18,50", "2026-12-17;RENT;-1,250.00"))).toMatchObject({ short: [["CAFE", 4.5, "spend"], ["RENT", 1250, "spend"]], skipped: [{ line: 3, reason: "amount" }, { line: 4, reason: "amount" }] });
+  });
   it("names lines by where they are in the file, with the empty ones counted", () => {
     const { rows, skipped } = read(lines("Statement of December", "", "", "Date,Description,Amount", "2026-12-01,CAFE,-3.00", "", "2026-12-02,SHOP,", '2026-12-03,"TWO', 'LINES",-5.00', "2026-12-04,END,-6.00"));
     expect(rows.map(r => r.line)).toEqual([5, 8, 10]);

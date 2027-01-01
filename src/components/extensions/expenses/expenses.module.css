@@ -200,7 +200,7 @@ fieldset.fields { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .currencyGroup ul { display: grid; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .rate { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--text-sm); }
 .statementUnit { padding-block: var(--space-3); }
-.screen .statementUnit input { inline-size: 5rem; }
+.screen .statementUnit select { inline-size: 15rem; max-inline-size: 100%; text-overflow: ellipsis; }
 .rate > span:first-child { margin-inline-end: var(--space-2); }
 .rate input { inline-size: 7.5rem; font-variant-numeric: tabular-nums; }
 .rate small { color: var(--muted); }

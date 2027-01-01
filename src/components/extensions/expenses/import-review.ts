@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { digitsOf, type EntryKind } from "@/lib/extensions/expense-book";
 import { matchText } from "@/lib/extensions/records";
 import {
-  decodeStatement, detectColumns, detectReading, NO_COLUMNS, parseTable, statementCurrency, STATEMENT_ROWS,
+  currencyColumn, decodeStatement, detectColumns, detectReading, NO_COLUMNS, openCurrencies, parseTable, statementCurrency, STATEMENT_ROWS,
   type Columns, type Doubt, type Encoding, type FileProblem, type Reading, type StatementRow, type StatementSkip,
 } from "@/lib/extensions/statement";
 import type { StatementCheck } from "@/lib/server/extensions/expense-book";
@@ -24,8 +24,12 @@ export type Review = {
   at: string | null;
   name: string; bytes: Uint8Array; encoding: Encoding; table: string[][];
   columns: Columns; chosen: Partial<Reading>; reading: Reading; doubts: Doubt[]; signs: boolean;
-  /** Empty for the home currency. */
+  /** Empty for the home currency, unless it is chosen, the file names it or the lines were checked in it. */
   currency: string;
+  /** The currencies a shared sign such as ¥ or $ leaves open, until there is one in `currency`. */
+  open: string[];
+  /** The user chose the currency, or the column with it, so picking another amount no longer changes that. */
+  currencyChosen: boolean; columnChosen: boolean;
   lines: Line[] | null; skipped: StatementSkip[];
   /** Counts changes to how the file is read, so an answer about older settings is dropped. */
   turn: number;
@@ -69,10 +73,18 @@ export const currentReview = (id: string) => held?.review.id === id ? held.revie
 
 type Setting = { today: string; home: string | null };
 const interpret = (table: string[][], columns: Columns, chosen: Partial<Reading>, currency: string, { today, home }: Setting) =>
-  ({ columns, chosen, ...detectReading(table, columns, today, chosen, digitsOf(currency || home)) });
+  ({ columns, chosen, currency, open: currency ? [] : openCurrencies(table, columns), ...detectReading(table, columns, today, chosen, digitsOf(currency || home)) });
 
-/** The currency the file names, unless it is the home currency, which is left blank. */
-const named = (table: string[][], columns: Columns, { home }: Setting) => { const code = statementCurrency(table, columns); return code && code !== home ? code : ""; };
+/** The currency the user chose, or else the one the file names. Without either it stays as it was, unless the columns used before had named it or the signs rule it out. */
+function currencyFor(table: string[][], columns: Columns, before?: Review) {
+  if (before?.currencyChosen) return before.currency;
+  const code = statementCurrency(table, columns);
+  if (code || !before || before.currency === statementCurrency(before.table, before.columns)) return code ?? "";
+  const open = openCurrencies(table, columns);
+  return open.length && !open.includes(before.currency) ? "" : before.currency;
+}
+/** Whether the amounts have a sign that the home currency doesn't use, so their currency has to be chosen. */
+export const asksCurrency = ({ currency, open }: Review, home: string | null) => !currency && open.length > 0 && !(home && open.includes(home));
 
 /** Opens a file, or says why it can't be read. `again` is the open review when only its encoding changes. */
 export function openStatement(name: string, bytes: Uint8Array, setting: Setting, again?: Review, encoding?: Encoding): Review | FileProblem | "rows" {
@@ -81,32 +93,34 @@ export function openStatement(name: string, bytes: Uint8Array, setting: Setting,
   if (table.length > STATEMENT_ROWS) return "rows";
   if (table.length < 1) return "empty";
   if (!encoding && table.every(row => row.length < 2)) return "binary";
-  const columns = detectColumns(table) ?? NO_COLUMNS, currency = again?.currency || named(table, columns, setting);
+  const columns = detectColumns(table) ?? NO_COLUMNS, currency = currencyFor(table, columns, again);
   return {
-    id: again?.id ?? newKey(), at: null, name, bytes, encoding: decoded.encoding, table, currency, ...interpret(table, columns, {}, currency, setting),
+    id: again?.id ?? newKey(), at: null, name, bytes, encoding: decoded.encoding, table, currencyChosen: again?.currencyChosen ?? false, columnChosen: false, ...interpret(table, columns, {}, currency, setting),
     lines: null, skipped: [], turn: again ? again.turn + 1 : 0, checking: false, busy: false, trouble: null, only: false, limit: SHOWN, sent: new Set(), trying: new Set(),
   };
 }
 
 /** Reads the file another way. What was listed before no longer holds, so it is checked again. */
 export function rereadStatement(review: Review, next: { columns?: Columns; chosen?: Partial<Reading>; currency?: string }, setting: Setting): Partial<Review> {
-  const currency = next.currency ?? (review.currency || (next.columns ? named(review.table, next.columns, setting) : ""));
-  return { currency, ...interpret(review.table, next.columns ?? review.columns, { ...review.chosen, ...next.chosen }, currency, setting), lines: null, skipped: [], checking: false, trouble: null, turn: review.turn + 1 };
+  const currency = next.currency ?? (next.columns ? currencyFor(review.table, next.columns, review) : review.currency);
+  return { currencyChosen: review.currencyChosen || next.currency !== undefined, ...interpret(review.table, next.columns ?? review.columns, { ...review.chosen, ...next.chosen }, currency, setting), lines: null, skipped: [], checking: false, trouble: null, turn: review.turn + 1 };
 }
 
 type Picked = Exclude<keyof Columns, "header" | "direction" | "balance">;
 /** Gives a column a job. It has only one, and an amount is either one column or a pair. */
 export function pickColumn(review: Review, name: Picked, index: number, setting: Setting): Partial<Review> {
-  const columns = { ...review.columns };
+  const columns = { ...review.columns }, columnChosen = review.columnChosen || name === "currency";
   if (index >= 0) {
     for (const role of ["date", "merchant", "amount", "debit", "credit", "currency", "direction", "balance"] as const) if (columns[role] === index) columns[role] = -1;
     if (name === "amount") { columns.debit = -1; columns.credit = -1; }
     if (name === "debit" || name === "credit") columns.amount = -1;
   }
   columns[name] = index;
+  // Another amount can have its currency in another column.
+  if (!columnChosen) columns.currency = currencyColumn(review.table, columns);
   // An answer about the old column says nothing about the new one.
   const forget: Partial<Reading> = name === "date" ? { order: undefined } : ["amount", "debit", "credit"].includes(name) ? { decimal: undefined, spending: undefined, account: undefined } : {};
-  return rereadStatement(review, { columns, chosen: forget }, setting);
+  return { ...rereadStatement(review, { columns, chosen: forget }, setting), columnChosen };
 }
 
 /* ---------- Filing lines ---------- */

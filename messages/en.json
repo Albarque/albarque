@@ -2996,8 +2996,8 @@
       "smtpHost": "Sending server (SMTP)",
       "smtpPort": "Sending port",
       "username": "Login name, if it isn’t your address",
-      "sort": "Sort the last 7 days with AI",
-      "sortHint": "Alba reads that mail and shows on Today what needs you.",
+      "sort": "Sort the last 7 days and new mail with AI",
+      "sortHint": "Alba reads this mail and shows on Today what needs you. You can turn this off for the account in Settings.",
       "range": "Mail to bring in",
       "rangeLabel": "Start with",
       "days": "Last {days} days",
@@ -3626,7 +3626,7 @@
       },
       "expense-book": {
         "title": "Record expenses and recurring bills",
-        "body": "Open Expense book. Under This month, type an amount and where you spent it, then press Enter. A shop you've used before fills in its category. Choose the currency beside the amount when you paid in another one. Choose More to add a card, tag or note, or to split a cost. Select an entry to change or delete it. After deleting one, choose Undo in the message to put it back. This month also shows where the money went, which bills are due and where the month is likely to end. Year compares the months. Import reads a CSV statement. When the file doesn't say which column is the amount, or whether money was spent or received, Import asks. You check each line before it is saved, and you can undo the whole import. Amounts in other currencies count once you convert them. Future entries stay out of the totals until their date. A new book starts with the currency that goes with the app's language: yen for Japanese, yuan for Chinese and US dollars for English. Changing the language later doesn't change it. Set another home currency, a budget and category limits under Budgets & categories. Choose Guide for a short tour."
+        "body": "Open Expense book. Under This month, type an amount and where you spent it, then press Enter. A shop you've used before fills in its category. Choose the currency beside the amount when you paid in another one. Choose More to add a card, tag or note, or to split a cost. Select an entry to change or delete it. After deleting one, choose Undo in the message to put it back. This month also shows where the money went, which bills are due and where the month is likely to end. Year compares the months. Import reads a CSV statement. When the file doesn't say which column is the amount, which currency it is in, or whether money was spent or received, Import asks. You check each line before it is saved, and you can undo the whole import. Amounts in other currencies count once you convert them. Future entries stay out of the totals until their date. A new book starts with the currency that goes with the app's language: yen for Japanese, yuan for Chinese and US dollars for English. Changing the language later doesn't change it. Set another home currency, a budget and category limits under Budgets & categories. Choose Guide for a short tour."
       },
       "nutrition-log": {
         "title": "Keep a nutrition log",
@@ -3666,7 +3666,7 @@
       },
       "diary-writing": {
         "title": "Write in the diary",
-        "body": "Open Diary and type on today's page, or tap a mood. It saves as you write, and the line under the page says when something isn't saved yet. The arrows next to the date open earlier days. At the start of a line, type \"- \" for a list, \"[] \" for a checklist, \"# \" for a heading or \"> \" for a quote. Tick a checklist item with its box, or press Ctrl+Enter (⌘+Enter on a Mac) while you write in it. Template, above the page, changes the paper and can add questions to answer. After you delete an entry, Undo brings it back for 10 seconds."
+        "body": "Open Diary and type on today's page, or tap a mood. It saves as you write, and the line under the page says when something isn't saved yet. The arrows next to the date open earlier days. At the start of a line, type \"- \" for a list, \"[] \" for a checklist, \"# \" for a heading or \"> \" for a quote. Tick a checklist item with its box, or press Ctrl+Enter (⌘+Enter on a Mac) while you write in it. Template, above the page, changes the paper and can add questions to answer. After you delete an entry, Undo brings it back for 10 seconds, or until you leave the window."
       },
       "diary-entries": {
         "title": "Read and search diary entries",

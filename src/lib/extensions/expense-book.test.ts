@@ -213,6 +213,25 @@ describe("telling a repeat from a new purchase", () => {
     expect(findRepeats([{ date: "2026-12-10", amount: 50, merchant: "Ana", kind: "income" }, { date: "2026-12-12", amount: 80, merchant: "Savings", kind: "spend" }], [spent, moved], "USD").map(r => r?.id)).toEqual([undefined, moved.id]);
   });
 
+  it("finds an entry the user filed another way than the file suggests", () => {
+    const income = row("2026-12-10", 900, "J SMITH", { kind: "income" }), back = row("2026-12-11", -60, "Shoe store", { category: "shopping" }), moved = row("2026-12-12", 25, "Wallet", { kind: "transfer" });
+    const ids = (...lines: Parameters<typeof findRepeats>[0]) => findRepeats(lines, [income, back, moved], "USD").map(r => r?.id);
+    // The file doesn't say which way this money went, and the next one was offered as income, then as a transfer.
+    expect(ids({ date: "2026-12-10", amount: 900, merchant: "J Smith", kind: "spend", unsure: true })).toEqual([income.id]);
+    expect(ids({ date: "2026-12-11", amount: 60, merchant: "Shoe store", kind: "income" })).toEqual([back.id]);
+    expect(ids({ date: "2026-12-11", amount: 60, merchant: "Shoe store", kind: "transfer" })).toEqual([back.id]);
+    expect(ids({ date: "2026-12-12", amount: -25, merchant: "Wallet", kind: "spend" })).toEqual([moved.id]);
+    // A purchase isn't its own refund, and money in from someone else on that day is no more than the same number.
+    expect(ids({ date: "2026-12-11", amount: 60, merchant: "Shoe store", kind: "spend" }, { date: "2026-12-10", amount: 900, merchant: "J Smith", kind: "spend" }, { date: "2026-12-11", amount: 60, merchant: "Ana", kind: "income" })).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("matches an entry from an earlier statement only on the same day", () => {
+    const fares = (source: string) => [12, 13, 14, 15].map(day => row(`2026-12-${day}`, 3.2, "Metro", { source }));
+    const lines = [15, 16, 17, 18, 19].map(day => ({ date: `2026-12-${day}`, amount: 3.2, merchant: "Metro", kind: "spend" as const }));
+    expect(findRepeats(lines, fares("statement"), "USD").map(r => r?.date)).toEqual(["2026-12-15", undefined, undefined, undefined, undefined]);
+    for (const source of ["manual", "email"]) expect(findRepeats(lines, fares(source), "USD").filter(Boolean)).toHaveLength(4);
+  });
+
   it("compares a long file of equal amounts in good time", () => {
     const day = (i: number) => `2026-${String(1 + Math.floor(i / 28) % 12).padStart(2, "0")}-${String(1 + i % 28).padStart(2, "0")}`;
     const rows = Array.from({ length: 6000 }, (_, i) => row(day(i % 300), 2.5, "Metro"));
