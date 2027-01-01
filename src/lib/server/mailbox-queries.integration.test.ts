@@ -34,10 +34,12 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { await database?.close(); });
 
-const REFERENCE = "public.om_conversation_inbox_messages($1, $2, $3, $4)";
+// The reference has no `muted` option, so it is applied outside.
+const REFERENCE = "(select * from public.om_conversation_inbox_messages($1, $2, $3, $4::jsonb - 'muted') where $4::jsonb->>'muted' is null or user_muted_at is not null) full_rows";
 const views: Array<[string[], string[], object]> = [
   [[], [], {}], [["fyi"], [], {}], [["suggestions", "important"], ["project"], {}], [[], ["!project"], {}],
   [[], ["!"], {}], [["waiting"], ["!!"], {}], [[], [], { snoozed: true }], [[], [], { text: "mail-1" }],
+  [[], [], { muted: true }], [["fyi"], [], { text: "", muted: true }],
 ];
 it.each(views)("counts the same conversations as the full rows: %j %j %j", async (workflows, categories, spec) => {
   const [{ result }] = await rows<{ result: { counts: Record<string, number>; unreadCounts: Record<string, number>; hasPinned: boolean; hasUnpinned: boolean } }>(

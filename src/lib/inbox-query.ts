@@ -166,7 +166,7 @@ export function inboxQueryFilters(query: InboxQuery): InboxQueryFilters {
     ...(query.muted ? { muted: true as const } : {}),
   };
 }
-/** Ordinary Inbox count filters. Snoozed and Muted counts use the conversation list query. */
+/** Ordinary Inbox count filters, without the Snoozed and Muted views. */
 export function inboxCountFilters(query: InboxQuery): Omit<InboxQueryFilters, "unread" | "snoozed" | "muted"> {
   const { unread: _unread, snoozed: _snoozed, muted: _muted, ...filters } = inboxQueryFilters(query);
   return filters;

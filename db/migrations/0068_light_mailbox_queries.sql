@@ -1,6 +1,7 @@
 -- The mailbox queries below copied every conversation's newest email, body included, to count
 -- or pick a few rows. Each now works from the columns it needs and returns the same results.
 
+-- `muted` in the spec counts only muted conversations, as `snoozed` does for snoozed ones.
 create or replace function public.om_conversation_inbox_counts(
   p_user uuid, p_workflows text[], p_categories text[], p_spec jsonb, p_accounts uuid[] default null,
   p_priority text default null, p_flag text default null, p_flagged boolean default false,
@@ -12,7 +13,9 @@ as $function$
   with filters as (
     select array(select token from unnest(p_categories) token where left(token,1)<>'!') included,
            array(select substr(token,2) from unnest(p_categories) token where left(token,1)='!' and token not in ('!', '!!')) excluded,
-           coalesce('!'=any(p_categories),false) no_status_matches
+           coalesce('!'=any(p_categories),false) no_status_matches,
+           coalesce((p_spec->>'muted')::boolean,false) muted_only,
+           coalesce(p_spec,'{}'::jsonb)-'muted' spec
   ), head_ids as materialized (
     select distinct on (cm.conversation_id) m.id, cm.conversation_id
     from public.email_conversation_members cm
@@ -44,7 +47,8 @@ as $function$
     left join category_matches categories on categories.conversation_id=hm.conversation_id
     cross join filters f
     where not f.no_status_matches
-      and public.om_email_snooze_visible(h.user_snoozed_until,p_spec)
+      and public.om_email_snooze_visible(h.user_snoozed_until,f.spec)
+      and (not f.muted_only or h.user_muted_at is not null)
       and (cardinality(f.included)=0 or categories.included)
       and not coalesce(categories.excluded,false)
       and (coalesce('!!'=any(p_categories),false) or cardinality(f.included)>0 or not exists (
@@ -52,11 +56,11 @@ as $function$
         join public.email_labels l on l.user_id=p_user and l.id=ml.label_id and l.kind='custom'
         where ml.user_id=p_user and ml.message_id=h.id and ml.assignment_state='applied' and not l.show_in_unfiltered_inbox
       ))
-      and ((coalesce(p_spec,'{}'::jsonb)-'snoozed') in ('{}'::jsonb,'{"text":""}'::jsonb) or exists (
+      and ((f.spec-'snoozed') in ('{}'::jsonb,'{"text":""}'::jsonb) or exists (
         select 1 from public.email_conversation_members cm
         join public.email_messages m on m.user_id=cm.user_id and m.id=cm.message_id
         where cm.user_id=p_user and cm.conversation_id=hm.conversation_id
-          and m.triage_disposition<>'system_hidden' and public.om_conversation_message_matches(m,p_spec)
+          and m.triage_disposition<>'system_hidden' and public.om_conversation_message_matches(m,f.spec)
       ))
       and (p_include_outgoing or h.direction='incoming')
       and (coalesce(cardinality(p_accounts),0)=0 or h.account_id=any(p_accounts))

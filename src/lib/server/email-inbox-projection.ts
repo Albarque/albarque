@@ -99,38 +99,13 @@ export function inboxScopedMessagesQuery(
   if (!filters.includeOutgoing) query = query.eq("direction", "incoming");
   return query;
 }
-/** The ordinary count RPC omits Snoozed and cannot filter Muted. Read only the matching heads' count fields. */
+/** Counts for the Snoozed and Muted mailboxes, which are always grouped by conversation. */
 export async function getSpecialMailboxCounts(
   userId: string,
   filters: ListInboxMessagesFilters,
   db = createSupabaseAdmin(),
 ) {
-  const counts = emptyCounts();
-  const unreadCounts = emptyCounts();
-  const workflows = storedInboxWorkflows(filters.workflows);
-  let hasPinned = false;
-  let hasUnpinned = false;
-  const size = 1000;
-  for (let offset = 0; ; offset += size) {
-    const { data, error } = await inboxScopedMessagesQuery(userId, { ...filters, workflows: [], unread: false }, db)
-      .select("id,opened_at,user_pinned_at,conversation_open_request_id,triage_disposition,triage_queue")
-      .order("id", { ascending: true })
-      .range(offset, offset + size - 1);
-    if (error) throw new Error(error.message);
-    if (!Array.isArray(data)) throw new Error("Expected a list of conversation heads.");
-    for (const row of data) {
-      const status = row.conversation_open_request_id ? "suggestions" : mailStatusFor({
-        disposition: normalizeStoredDisposition(row.triage_disposition) ?? "inbox",
-        queue: normalizeTriageQueue(row.triage_queue) ?? "review",
-      });
-      counts[status]++;
-      if (!row.opened_at) unreadCounts[status]++;
-      if (workflows.length && !workflows.includes(status)) continue;
-      if (row.user_pinned_at) hasPinned = true;
-      else hasUnpinned = true;
-    }
-    if (data.length < size) return { counts, unreadCounts, hasPinned, hasUnpinned };
-  }
+  return getInboxCountBundle(userId, { ...filters, workflows: filters.workflows ?? [], conversations: true }, db);
 }
 
 export type ListRoutedEmailMessagesFilters = {
