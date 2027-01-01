@@ -39,17 +39,20 @@ function useDay(data: NutritionData, typing: boolean, openDay: (date?: string) =
   return stay ? kept : data;
 }
 /** The Nutrition screens, drawn from the `nutrition` part of a view instead of its blocks. */
-export function NutritionView({ data: latest, saves, failed, blocks, manifest, locale, copy, reload, openDay, selectView }: {
+export function NutritionView({ data: latest, at, saves, failed, blocks, manifest, locale, copy, reload, openDay, selectView }: {
   data: NutritionData; saves: Saves;
+  /** The earlier day the page is asked to open, which `data` can still be behind. */
+  at?: string;
   /** Whether the last load failed, so `data` can be another day than the one asked for. */
   failed: boolean;
   blocks: ResolvedBlock[]; manifest: ExtensionManifest; locale: string; copy: Copy;
   reload: () => void; openDay: (date?: string) => void; selectView: (view: string) => void;
 }) {
   const data = useDay(latest, useTyping(saves), openDay);
-  // The day asked for on Today, which the page may still be loading.
-  const [asked, setAsked] = useState<{ from: string; day: string } | null>(null);
-  const day = data.view !== "today" ? null : asked?.from === data.date ? asked.day : data.date;
+  // The day asked for on Today, which the page may still be loading. One typed there counts before the page goes to it.
+  const [asked, setAsked] = useState<{ at?: string; day: string } | null>(null);
+  if (asked && asked.at !== at) setAsked(null);
+  const day = data.view !== "today" ? null : asked && asked.at === at ? asked.day : at && at < data.today ? at : data.today;
   const actions = useNutrition({ id: manifest.id, copy, saves, scope: data.view === "today" ? (failed && day ? day : data.date) : data.view });
   const hasForm = (collection: string) => manifest.views.some((v) => v.blocks.some((b) => b.type === "form" && b.collection === collection));
   const screen: Screen = { manifest, locale, copy, actions, today: data.today, openDay, selectView, reload, canAddFood: hasForm("food_entries") };
@@ -64,7 +67,7 @@ export function NutritionView({ data: latest, saves, failed, blocks, manifest, l
   return (
     <div className={styles.screens} onKeyDownCapture={onKey} onClickCapture={onPress}>
       <Elsewhere screen={screen} />
-      {data.view === "today" ? <Today screen={screen} data={data} day={day!} ask={(next) => setAsked({ from: data.date, day: next })} failed={failed} /> : data.view === "week" ? <Week screen={screen} data={data} /> : data.view === "foods" ? <Foods screen={screen} data={data} /> : data.view === "measurements" ? <Measurements screen={screen} data={data} /> : <Goals screen={screen} data={data} editProfile={hasForm("profile")} />}
+      {data.view === "today" ? <Today screen={screen} data={data} at={at} day={day!} ask={(next) => setAsked(next ? { at, day: next } : null)} failed={failed} /> : data.view === "week" ? <Week screen={screen} data={data} /> : data.view === "foods" ? <Foods screen={screen} data={data} /> : data.view === "measurements" ? <Measurements screen={screen} data={data} /> : <Goals screen={screen} data={data} editProfile={hasForm("profile")} />}
       {rest.length ? <div className={styles.rest}><Blocks blocks={rest} ctx={{ manifest, locale, copy, reload }} /></div> : null}
     </div>
   );

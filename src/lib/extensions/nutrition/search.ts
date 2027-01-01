@@ -6,6 +6,8 @@ import { ALSO, BY_CUP, DRY, LEADS_TO, ONE, POURS, TYPICAL_FOODS, typicalData, ty
 /** What a food says about its own size, which is all a typed amount can be compared with. */
 export type Holds = {
   grams: number | null;
+  /** Its grams are only what its values are for, not an amount that people eat. */
+  reference?: boolean;
   /** How many it holds of what a number alone counts. Null when such a number has to be asked about. */
   alone: number | null;
   /** How many whole things it holds, for 个 and 個. Null when it is measured in slices, bowls or bags. */
@@ -33,7 +35,7 @@ const CUPS = ["茶碗", "glass", "mug", "cup", "杯"];
 
 /** How much of a choice an amount means, or null when the food doesn't say. The rule is in docs/nutrition-amounts.md. */
 export function shareOf(choice: FoodChoice, amount: Amount | null): number | null {
-  if (!amount) return 1;
+  if (!amount) return choice.holds.reference ? null : 1;
   if (amount.kind === "unclear") return null;
   const { holds } = choice;
   const share = amount.kind === "weight" ? (holds.grams && (holds.pours || !amount.volume) ? amount.grams / holds.grams : null) : counted(amount, holds);
@@ -160,7 +162,7 @@ function typicalChoice(food: TypicalFood, locale: string): FoodChoice {
 function moreChoice({ id, portion, data }: MoreFood, locale: string): FoodChoice {
   const measures = portion ? readMeasures(portion, locale).map((m) => ({ ...m, here: true })) : [];
   return { kind: "typical", id: `more:${id}`, name: data.item, portion: [portion, gramsText(data, locale)].filter(Boolean).join(" · "), data, count: 0,
-    holds: { grams: data.grams, alone: measures[0]?.count ?? null, items: wholeOf(measures), servings: portion ? 1 : null, measures, portions: Boolean(portion), pours: false } };
+    holds: { grams: data.grams, reference: !portion, alone: measures[0]?.count ?? null, items: wholeOf(measures), servings: portion ? 1 : null, measures, portions: Boolean(portion), pours: false } };
 }
 /** Saved meals, ready to log whole. */
 export const mealChoices = (rows: Row[]) => groupMeals(rows).map((m): FoodChoice & { kind: "meal" } =>

@@ -47,7 +47,7 @@ export async function nutritionView(context: ExtensionContext, view: string, com
   if (view === "foods") return { ...base, view, recent: (await recent()).foods, ...await saved() };
   if (view === "measurements") {
     const collections = context.manifest.collections.filter((c) => c.measures || c.id === READINGS);
-    const settings = [...new Map(collections.flatMap((c) => c.measures ?? []).flatMap((m) => (m.share ? [[`${m.share.collection}.${m.share.field}`, m.share] as const] : [])))];
+    const settings = [...new Map(collections.flatMap((c) => c.measures ?? []).flatMap(({ share }) => (share ? [share.field, ...share.also ?? []].map((field) => [`${share.collection}.${field}`, { collection: share.collection, field }] as const) : [])))];
     const [lists, own, profile, shared] = await Promise.all([
       Promise.all(collections.map((c) => records.list(c.id, { from: addDays(today, 1 - MEASURE_DAYS), to: today }))), records.list(MEASURES), records.single("profile"),
       Promise.all(settings.map(([, share]) => records.single(share.collection))),
@@ -73,10 +73,10 @@ export async function nutritionView(context: ExtensionContext, view: string, com
     const [food, water, exercise, weights] = await Promise.all([read("food_entries"), read("water"), read("exercise"), records.list("body_stats", { from: start, to: today })]);
     const days = dayTotals(start, to, food, water, exercise);
     const first = weights.findLast((r) => String(r.data.date) >= from) ?? undefined, last = weights[0];
-    const earlier = weights.find((r) => String(r.data.date) < from) ?? first;
+    const before = weights.find((r) => String(r.data.date) < from), earlier = before ?? first;
     return {
       ...base, view, days: days.slice(length), before: days.slice(0, length), foods: shares(food.filter((r) => String(r.data.date) >= from)),
-      weight: last && earlier && first && last.id !== earlier.id ? { from: Number(earlier.data.weight_kg), to: Number(last.data.weight_kg) } : null,
+      weight: last && earlier && first && last.id !== earlier.id ? { from: Number(earlier.data.weight_kg), to: Number(last.data.weight_kg), ...(!before && { within: true }) } : null,
     };
   }
   const date = context.at && context.at < today ? context.at : today;

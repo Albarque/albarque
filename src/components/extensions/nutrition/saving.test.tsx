@@ -4,12 +4,14 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nutritionExtension } from "@/lib/extensions/bundled/nutrition";
 import { groupMeals, knownFoods, type Row } from "@/lib/extensions/nutrition/model";
+import type { MoreFood } from "@/lib/extensions/nutrition/more-foods";
 import type { RecordData } from "@/lib/extensions/records";
 import { extensionsApi } from "../extensions-client";
 import { ExtensionPage } from "../ExtensionPage";
 
 // An edition can know more foods, and these tests add ones that no list has.
-vi.mock("@/lib/extensions/nutrition/more-foods", () => ({ moreFoods: () => [] }));
+const more = vi.hoisted(() => ({ foods: [] as MoreFood[] }));
+vi.mock("@/lib/extensions/nutrition/more-foods", () => ({ moreFoods: (name: string) => more.foods.filter((food) => food.data.item.toLowerCase().includes(name.toLowerCase())) }));
 vi.mock("@/lib/client-navigation", async (original) => ({ ...await original<object>(), useAppNavigation: () => vi.fn() }));
 vi.mock("@/components/manager-workspace/page-header", () => ({ WorkspacePageHeader: ({ tabs, actions }: { tabs: ReactNode; actions: ReactNode }) => <header>{tabs}{actions}</header> }));
 
@@ -17,7 +19,7 @@ const post = vi.spyOn(extensionsApi, "addRecords"), patch = vi.spyOn(extensionsA
 const list = vi.spyOn(extensionsApi, "list"), view = vi.spyOn(extensionsApi, "view");
 let today = "2026-12-30";
 /** What the server holds: records by collection, and the batches it has already saved. */
-let store: Record<string, Row[]>, batches: Set<string>, profile: RecordData | null, slow: number, loading: number, next: number;
+let store: Record<string, Row[]>, batches: Set<string>, profile: RecordData | null, sharing: Record<string, boolean>, slow: number, loading: number, next: number;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const wait = () => sleep(slow);
 /** Long enough for everything in flight to arrive and be drawn. */
@@ -30,7 +32,7 @@ function answer(name: string, at?: string) {
   const base = { targets: null, missing: [], waterGoal: null, today }, date = at && at < today ? at : today;
   const newest = [...rows("food_entries")].reverse().sort((a, b) => String(b.data.date).localeCompare(String(a.data.date)));
   if (name === "goals") return { ...base, view: "goals", weights: [...rows("body_stats")].reverse(), profile, logged: 0, weighDays: 0, targets: profile ? { kcal: 1800, kcal_low: 1620, kcal_high: 1980 } : null };
-  if (name === "measurements") return { ...base, view: "measurements", readings: { body_stats: [...rows("body_stats")].reverse(), measure_entries: [...rows("measure_entries")].reverse() }, own: rows("measures"), sharing: {}, profile, weighDays: 0 };
+  if (name === "measurements") return { ...base, view: "measurements", readings: Object.fromEntries(["body_stats", "measure_entries", "tape", "range"].map((c) => [c, [...rows(c)].reverse()])), own: rows("measures"), sharing, profile, weighDays: 0 };
   const saved = { savedFoods: rows("saved_foods"), savedMeals: [...rows("saved_meals")].reverse() };
   if (name === "foods") return { ...base, view: "foods", recent: knownFoods(newest), ...saved };
   const on = (collection: string) => rows(collection).filter((r) => r.data.date === date);
@@ -58,7 +60,7 @@ async function enter(text: string) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 30, 12, 30) });
   localStorage.clear();
-  today = "2026-12-30"; store = {}; batches = new Set(); profile = null; slow = 0; loading = 0; next = 0;
+  today = "2026-12-30"; store = {}; batches = new Set(); profile = null; sharing = {}; more.foods = []; slow = 0; loading = 0; next = 0;
   list.mockResolvedValue({ extensions: [{ manifest: nutritionExtension, state: "ready", install: { settings: {} } }] } as never);
   post.mockImplementation(async (_id, collection, items, batch) => {
     await wait();
@@ -69,7 +71,7 @@ beforeEach(() => {
   });
   patch.mockImplementation(async (_id, collection, id, data) => { await wait(); const row = rows(collection).find((r) => r.id === id); if (!row) throw Object.assign(new Error(), { status: 404 }); row.data = { ...row.data, ...data as RecordData }; return { record: row } as never; });
   del.mockImplementation(async (_id, collection, id) => { await wait(); store[collection] = rows(collection).filter((r) => r.id !== id); return { ok: true } as never; });
-  single.mockImplementation(async (_id, collection, data) => { await wait(); if (collection === "profile") profile = data as RecordData; else put(collection, data); return { record: {} } as never; });
+  single.mockImplementation(async (_id, collection, data) => { await wait(); /* Like the server: a single record keeps what a save leaves out. */ if (collection === "profile") profile = { ...profile, ...data as RecordData }; else put(collection, data); return { record: {} } as never; });
 });
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 const down = () => Object.assign(new Error(), { status: 503 });
@@ -103,6 +105,44 @@ describe("a typed amount, saved with Enter", () => {
     fireEvent.click(button(/values for 100 g/));
     expect(screen.getByLabelText("What was it?")).toHaveValue("Lasagne home");
     expect(screen.getByLabelText(/^Amount/)).toHaveValue("100");
+  });
+  describe("a food that comes without a usual portion", () => {
+    beforeEach(() => { more.foods = [{ id: "oil", data: { item: "Olive oil", grams: 100, kcal: 884, source: "text", confidence: "medium" } }, { id: "bar", portion: "1 bar", data: { item: "Oat bar", grams: 40, kcal: 180, source: "text", confidence: "medium" } }]; });
+    it.each([["Enter", "olive oil"], ["a click", "olive"]])("asks how much after only its name and %s, and offers 100 g", async (how, typed) => {
+      await open();
+      if (how === "Enter") await enter(typed); else {
+        fireEvent.change(await screen.findByRole("combobox"), { target: { value: typed } });
+        const option = screen.getByRole("option", { name: /^Olive oil/ });
+        expect(option).toHaveTextContent("choose an amount");
+        expect(option).not.toHaveTextContent("884");
+        fireEvent.click(option);
+      }
+      const ask = within(screen.getByRole("group", { name: "How much Olive oil?" }));
+      expect(eaten()).toEqual([]);
+      expect(ask.getByLabelText("Amount")).toHaveFocus();
+      fireEvent.click(ask.getByRole("button", { name: "100 g · ≈ 884 kcal" }));
+      await screen.findByText(/Olive oil logged/);
+      expect(eaten()).toEqual([expect.objectContaining({ item: "Olive oil", grams: 100 })]);
+    });
+    it("logs the weight that is typed then, and another food by its portion with one Enter", async () => {
+      await open();
+      await enter("olive oil");
+      type("Amount", "14");
+      fireEvent.click(button("Log it"));
+      await screen.findByText(/Olive oil logged/);
+      await enter("oat bar");
+      expect(eaten().map((e) => [e.item, e.grams, e.kcal])).toEqual([["Olive oil", 14, 124], ["Oat bar", 40, 180]]);
+    });
+    it("asks before it goes into a saved meal too", async () => {
+      put("saved_meals", { name: "Salad", item: "Leaves", kcal: 10 });
+      await open("foods");
+      fireEvent.click(await screen.findByRole("button", { name: /^Salad/ }));
+      fireEvent.click(button("Add a food"));
+      type("Which food?", "olive oil");
+      fireEvent.click(button(/^Olive oil/));
+      expect(screen.getByRole("group", { name: "How much Olive oil?" })).toBeVisible();
+      expect(rows("saved_meals")).toHaveLength(1);
+    });
   });
   it("carries a typed weight into the form for a new food", async () => {
     await open();
@@ -973,6 +1013,62 @@ describe("a second try after something else changed", () => {
     await screen.findByText("Rice updated.");
     expect(eaten()[0]).toMatchObject({ item: "Brown rice", kcal: 260 });
   });
+  const details = { sex: "female", age: 34, height_cm: 166, weight_kg: 68, activity: "light", goal: "lose", goal_weight_kg: 55 };
+  const edit = async () => { fireEvent.click(await screen.findByRole("button", { name: "Edit" })); return within(screen.getByRole("region", { name: "About you" })); };
+  it("leaves a goal that was changed elsewhere while the profile was open", async () => {
+    profile = details;
+    await open("goals");
+    const about = await edit();
+    profile = { ...details, goal: "maintain", goal_weight_kg: null };
+    fireEvent(window, new Event("focus"));
+    await settle();
+    type("Age", "36");
+    fireEvent.click(about.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(single.mock.calls.map((c) => c[2])).toEqual([{ age: 36 }]);
+    expect(profile).toEqual({ ...details, age: 36, goal: "maintain", goal_weight_kg: null });
+  });
+  it("sends nothing when the profile is saved as it was opened", async () => {
+    profile = details;
+    put("body_stats", { date: "2026-12-20", weight_kg: 66 });
+    await open("goals");
+    fireEvent.click((await edit()).getByRole("button", { name: "Save" }));
+    await screen.findByRole("button", { name: "Edit" });
+    expect(single).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+  it("doesn't put an older profile value back over a newer one", async () => {
+    profile = details;
+    await open("goals");
+    let about = await edit();
+    type("Age", "35"); type("Height", "167");
+    single.mockRejectedValueOnce(down());
+    fireEvent.click(about.getByRole("button", { name: "Save" }));
+    await screen.findByText("Your details didn't save.");
+    fireEvent.click(button("Foods"));
+    await screen.findByText("Your details didn't save.");
+    fireEvent.click(button("Goals"));
+    about = await edit();
+    type("Age", "40");
+    fireEvent.click(about.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    again();
+    await waitFor(() => expect(profile).toEqual({ ...details, age: 40, height_cm: 167 }));
+    expect(screen.queryByText("Your details didn't save.")).toBeNull();
+  });
+  it("leaves a target and a sharing choice that were changed elsewhere while a measurement was open", async () => {
+    const own = { key: "hr", name: "Heart rate", unit: "bpm", low: null, high: 70, share: false };
+    put("measures", own);
+    await open("measurements");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Heart rate" }));
+    rows("measures")[0].data = { ...own, high: 80, share: true };
+    fireEvent(window, new Event("focus"));
+    await settle();
+    type("Name", "Resting heart rate");
+    fireEvent.click(button("Save"));
+    await screen.findByText("Saved.");
+    expect(rows("measures")[0].data).toEqual({ ...own, name: "Resting heart rate", high: 80, share: true });
+  });
   it("sends a value that was typed back after a try whose answer was lost", async () => {
     rice();
     await open();
@@ -1144,6 +1240,81 @@ describe("weigh-ins on Measurements", () => {
   });
 });
 
+describe("measurements that an edition declares", () => {
+  const label = (en: string) => ({ en }), date = { name: "date", type: "date" as const, required: true, label: label("Date") };
+  const length = (name: string, en: string) => ({ name, type: "number" as const, unit: "cm", min: 1, max: 999, label: label(en) });
+  const share = { collection: "sharing", field: "sizes", also: ["tailor"] };
+  const declared = { ...nutritionExtension, collections: [...nutritionExtension.collections,
+    { id: "tape", dateField: "date", label: label("Tape"), measures: [{ id: "arm", fields: ["arm_cm"], share }, { id: "calf", fields: ["calf_cm"], share }], fields: [date, length("arm_cm", "Arm"), length("calf_cm", "Calf")] },
+    { id: "range", dateField: "date", label: label("Reach"), measures: [{ id: "reach", fields: ["far", "near"], descending: true, label: label("Reach") }], fields: [date, { ...length("far", "Far"), required: true }, { ...length("near", "Near"), required: true }] },
+    { id: "sharing", single: true, label: label("Sharing"), fields: [{ name: "sizes", type: "boolean" as const, label: label("Share sizes") }, { name: "tailor", type: "boolean" as const, label: label("Share sizes with a tailor") }] },
+  ], skill: "Made up, so that there is an assistant." };
+  const card = async (name: string) => within(await screen.findByRole("region", { name }));
+  beforeEach(() => { list.mockResolvedValue({ extensions: [{ manifest: declared, state: "ready", install: { settings: {} } }] } as never); });
+  it("keeps the one being filled in when another is picked", async () => {
+    await open("measurements");
+    fireEvent.click(await screen.findByRole("button", { name: "Arm" }));
+    fireEvent.change((await card("Arm")).getByLabelText("Arm"), { target: { value: "31" } });
+    fireEvent.click(button("Calf"));
+    expect((await card("Calf")).getByLabelText("Calf")).toBeVisible();
+    expect((await card("Arm")).getByLabelText("Arm")).toHaveValue("31");
+  });
+  it("still says that the first reading of one didn't save after another was picked, or after another tab", async () => {
+    await open("measurements");
+    fireEvent.click(await screen.findByRole("button", { name: "Arm" }));
+    fireEvent.change((await card("Arm")).getByLabelText("Arm"), { target: { value: "31" } });
+    offline(); slow = 30;
+    fireEvent.click((await card("Arm")).getByRole("button", { name: "Save" }));
+    fireEvent.click(button("Calf"));
+    await screen.findByText("The reading of 31 cm didn't save.");
+    fireEvent.click(button("Foods"));
+    await screen.findByText("The reading of 31 cm didn't save.");
+    fireEvent.click(button("Measurements"));
+    await card("Weight");
+    await screen.findByText("The reading of 31 cm didn't save.");
+    fireEvent.click(button("Try again"));
+    await screen.findByText("31 cm saved for Dec 30.");
+    expect(rows("tape").map((r) => r.data)).toEqual([{ date: today, arm_cm: 31 }]);
+  });
+  it("offers Undo after the only reading was removed", async () => {
+    put("tape", { date: "2026-12-20", arm_cm: 31 });
+    await open("measurements");
+    fireEvent.click((await card("Arm")).getByRole("button", { name: "See readings (1)" }));
+    fireEvent.click(button("Remove the reading of Dec 20"));
+    await screen.findByText("Reading removed.");
+    await settle();
+    fireEvent.click(button("Undo"));
+    await screen.findByText("Put back.");
+    expect(rows("tape").map((r) => r.data)).toEqual([{ date: "2026-12-20", arm_cm: 31 }]);
+  });
+  it("asks for the higher number first, beside the field, when a reading is added or changed", async () => {
+    put("range", { date: "2026-12-20", far: 90, near: 60 });
+    await open("measurements");
+    const reach = await card("Reach");
+    fireEvent.click(reach.getByRole("button", { name: "Add a reading" }));
+    fireEvent.change(reach.getByLabelText("Far"), { target: { value: "60" } }); fireEvent.change(reach.getByLabelText("Near"), { target: { value: "60" } });
+    fireEvent.click(reach.getByRole("button", { name: "Save" }));
+    expect(reach.getByLabelText("Far")).toHaveAccessibleDescription(/Far should be higher than near\./);
+    fireEvent.change(reach.getByLabelText("Far"), { target: { value: "91" } });
+    fireEvent.click(reach.getByRole("button", { name: "Save" }));
+    await screen.findByText("91/60 cm saved for Dec 30.");
+    fireEvent.click(reach.getByRole("button", { name: "See readings (2)" }));
+    fireEvent.click(reach.getByRole("button", { name: /^Dec 20/ }));
+    fireEvent.change(reach.getByLabelText("Near"), { target: { value: "95" } });
+    fireEvent.click(reach.getByRole("button", { name: "Save" }));
+    expect(reach.getByLabelText("Far")).toHaveAccessibleDescription(/Far should be higher than near\./);
+    expect(patch).not.toHaveBeenCalled();
+    expect(rows("range").map((r) => [r.data.far, r.data.near])).toEqual([[90, 60], [91, 60]]);
+  });
+  it.each([[true, "Alba no longer reads this when you ask about it, but “Share sizes with a tailor” is still on in Settings."], [false, "Alba can no longer read this."]])("says what can still be read once sharing is off: %s", async (tailor, words) => {
+    put("tape", { date: "2026-12-20", arm_cm: 31 });
+    sharing = { "sharing.sizes": true, "sharing.tailor": tailor };
+    await open("measurements");
+    fireEvent.click((await card("Arm")).getByRole("checkbox", { name: "Share sizes" }));
+    expect(await screen.findByText(words)).toBeVisible();
+    expect(single).toHaveBeenCalledWith(declared.id, "sharing", { sizes: false });
+  });
+});
 describe("saving and renaming a meal in more than one try", () => {
   const lunch = (...names: string[]) => put("food_entries", ...names.map((item) => ({ date: today, meal: "lunch", item, kcal: 100 })));
   const start = async (name: string) => { fireEvent.click(await screen.findByRole("button", { name: "Save as a meal" })); type("Name for this meal", name); };
@@ -1276,6 +1447,44 @@ describe("going to another day", () => {
     expect(window.location.search).toBe("?view=today&date=2026-12-29");
     fireEvent.click(button("Back to today"));
     expect(window.location.search).toBe("?view=today");
+  });
+  it.each([["while it is open", 0], ["while it is loading", 40]])("is on today again when the Today tab is clicked %s", async (_when, ms) => {
+    put("saved_foods", { name: "Toast", kcal: 200 });
+    await open();
+    await screen.findByRole("button", { name: /^Toast/ });
+    loading = ms;
+    fireEvent.click(button("Previous day"));
+    if (!ms) await settle();
+    fireEvent.click(button("Today"));
+    expect(screen.getByRole("heading", { name: "Today, Wednesday, December 30" })).toBeVisible();
+    await settle(120);
+    expect(screen.getByRole("heading", { name: "Today, Wednesday, December 30" })).toBeVisible();
+    expect(document.querySelector("[aria-busy=true]")).toBeNull();
+    fireEvent.click(button(/^Toast/));
+    await screen.findByText(/^Toast logged/);
+    expect(eaten().map((e) => e.date)).toEqual(["2026-12-30"]);
+  });
+  it("is on today again when the Today tab is clicked after a day that couldn't be loaded", async () => {
+    put("saved_foods", { name: "Toast", kcal: 200 });
+    await open();
+    await screen.findByRole("button", { name: /^Toast/ });
+    view.mockRejectedValueOnce(down());
+    fireEvent.click(button("Previous day"));
+    await screen.findByRole("alert");
+    fireEvent.click(button("Today"));
+    await screen.findByRole("heading", { name: "Today, Wednesday, December 30" });
+    fireEvent.click(button(/^Toast/));
+    await screen.findByText(/^Toast logged/);
+    expect(eaten().map((e) => e.date)).toEqual(["2026-12-30"]);
+  });
+  it("stays on another tab that was clicked straight after a typed date", async () => {
+    await open();
+    const day = await screen.findByLabelText("Go to a day"), foods = button("Foods");
+    typeDate(day, "2026-12-15");
+    fireEvent.pointerDown(foods); fireEvent.blur(day); fireEvent.pointerUp(foods); fireEvent.click(foods);
+    await settle(150);
+    expect(window.location.search).toBe("?view=foods");
+    expect(view.mock.lastCall?.slice(1)).toEqual(["foods", "en", 7, undefined]);
   });
   it("does nothing when the open tab is clicked", async () => {
     await open();

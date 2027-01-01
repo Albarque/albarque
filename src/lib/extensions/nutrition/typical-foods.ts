@@ -61,8 +61,9 @@ const ROWS: [string, number, number, (number | null)[], string[], string[]][] = 
     ["Mackerel, grilled", "烤鲭鱼", "焼きさば"], ["1 fillet", "1 块", "1切れ"]],
   ["prawns", 175180, 85, [99, 24, 0.3, 0.2, null, 0.28],
     ["Prawns, cooked", "虾（熟）", "えび（加熱）"], ["1 small bowl", "1 小碗", "小鉢1杯"]],
+  // Mostly rice, as in rolls. 寿司 counted in 貫 is nigiri, which has far more fish than these values.
   ["sushi", 2708959, 240, [94, 2.9, 0.7, 18.4, 1, 1.09],
-    ["Sushi", "寿司", "寿司"], ["8 pieces", "8 个", "8貫"]],
+    ["Sushi", "寿司", "巻き寿司"], ["8 pieces", "8 个", "8切れ"]],
   ["tofu", 172476, 150, [76, 8.1, 4.8, 1.9, 0.3, 0.02],
     ["Tofu", "豆腐", "豆腐"], ["½ block", "半块", "1/2丁"]],
   ["natto", 172443, 45, [211, 19.4, 11, 12.7, 5.4, 0.02],

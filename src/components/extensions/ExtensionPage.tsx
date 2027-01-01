@@ -66,7 +66,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
   const tour = useWalkthrough(id);
   const periods = listing?.manifest.views.find((v) => v.id === viewId)?.periods;
   const period: Period = periods === "months" ? month : days;
-  // Bumped on lock, so a view request that was in flight when the page locked is dropped.
+  // Bumped by every view request and on lock, so a late answer for another view or from before the lock is dropped.
   // `locking` is set as soon as locking starts and cleared on unlock, so no new request starts in between.
   const lockEpoch = useRef(0);
   const locking = useRef(false);
@@ -82,7 +82,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
   const load = useCallback((preserveDraft = false) => {
     if (!viewId || !id || listing?.state !== "ready" || locking.current) return;
     setFailed(false);
-    const epoch = partnerId(id) ? ++lockEpoch.current : lockEpoch.current;
+    const epoch = ++lockEpoch.current;
     return extensionsApi.view<ResolvedView>(id, viewId, locale, period, at).then((next) => {
       if (epoch !== lockEpoch.current) return;
       // A new initial object would reset the single-record form even with a stable React key.
@@ -136,7 +136,8 @@ export function ExtensionPage({ slug }: { slug: string }) {
     // Nothing would load the open view again.
     if (next === viewId && (id !== NUTRITION || at === undefined)) return;
     setViewId(next);
-    setView(null);
+    // The same view on another day stays on screen until that day is here.
+    if (next !== viewId) setView(null);
     if (id === NUTRITION) setAt(undefined);
     replaceQuery(`/extensions/${slug}?view=${encodeURIComponent(next)}`);
   };
@@ -221,7 +222,7 @@ export function ExtensionPage({ slug }: { slug: string }) {
             </div>
           ) : null}
           {failed ? <div className={styles.banner} role="alert"><p>{copy("This view could not load. Try again in a moment.", "视图加载失败，请稍后再试。", "表示を読み込めませんでした。しばらくしてからもう一度お試しください。")}</p><button type="button" className="om-button om-button-secondary" onClick={() => void load()}>{copy("Try again", "重试", "再試行")}</button></div> : null}
-          {shown?.nutrition ? <><NutritionView data={shown.nutrition} saves={saves} failed={failed} blocks={visible(shown.blocks)} manifest={manifest} locale={locale} copy={copy} reload={load} openDay={openDay} selectView={selectView} />{training}</>
+          {shown?.nutrition ? <><NutritionView data={shown.nutrition} at={at} saves={saves} failed={failed} blocks={visible(shown.blocks)} manifest={manifest} locale={locale} copy={copy} reload={load} openDay={openDay} selectView={selectView} />{training}</>
             : view && view.view === viewId ? <div className={styles.blocks}><Blocks key={viewId === "bills" ? viewId : loads} blocks={visible(view.blocks)} ctx={{ manifest, locale, copy, reload: load, setAt, open: selectView }} /></div>
             : !failed ? <p className={styles.muted}>{copy("Loading…", "加载中…", "読み込み中…")}</p> : null}
         </>

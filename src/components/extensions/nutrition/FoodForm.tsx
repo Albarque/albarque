@@ -189,9 +189,11 @@ export function NewFood({ screen, name, grams = null, submit, guess = true, keep
   const preview = food();
   const submitForm = (event: FormEvent) => {
     event.preventDefault();
-    // What was typed first, then the food it makes.
-    const typed = readDraft(screen, "food_entries", { item: draft.item, ...(mode === "guess" ? {} : { ...Object.fromEntries(["grams", ...EXTRA].map((n) => [n, draft[n]])) }) }).problems;
+    // What was typed first, then the food it makes. Sodium takes the place of salt, and isn't a field of the food itself.
+    const sodium = mode === "label" && salt === "sodium";
+    const typed = readDraft(screen, "food_entries", { item: draft.item, ...(mode === "guess" ? {} : { ...Object.fromEntries(["grams", ...EXTRA].filter((n) => !sodium || n !== "salt_g").map((n) => [n, draft[n]])) }) }).problems;
     const next = { ...typed };
+    if (sodium && readNumber(draft.sodium) === undefined) next.salt_g = copy("Sodium should be a number.", "钠应为数字。", "ナトリウムは数字で入力してください。");
     if (taken?.has(foodKey(draft.item))) next.item = copy("You already have this one. Change it in the list, or add a detail such as “large”.", "已有这种食物。请在列表中修改，或加上“大份”等说明。", "すでに登録されています。一覧で変更するか、「大」などの説明を付けてください。");
     const bad = copy("Use a number above 0.", "请填写大于 0 的数字。", "0より大きい数字を入力してください。");
     if (mode === "label") for (const field of ["per", "grams"]) if (!((readNumber(draft[field]) ?? 0) > 0)) next[field] = bad;

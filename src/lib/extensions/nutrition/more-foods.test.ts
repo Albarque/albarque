@@ -19,6 +19,16 @@ it("finds a food from a larger catalogue, by weight or by its own portion", () =
   const unclear = searchFoods(none, "2 okonomiyaki", "en");
   expect(shareOf(unclear.choices[0], unclear.amount)).toBeNull();
 });
+it("asks how much when only a name is typed and the food has no usual portion, and takes the portion of one that has", () => {
+  catalogue.foods = [{ id: "a", data: { item: "Olive oil", grams: 100, ...values } }, { id: "b", portion: "1 bar", data: { item: "Oat bar", grams: 40, ...values } }, { id: "c", portion: "1 bag", data: { item: "Trail mix", grams: 30, ...values } }];
+  const share = (typed: string) => { const found = searchFoods(none, typed, "en"); return [found.sure, shareOf(found.choices[0], found.amount)]; };
+  expect(share("olive oil")).toEqual([true, null]);
+  // Only the start of a name, so it has to be chosen, and choosing it asks as well.
+  expect(share("olive")).toEqual([false, null]);
+  expect(share("15 g olive oil")).toEqual([true, 0.15]);
+  expect(share("oat bar")).toEqual([true, 1]);
+  expect(share("trail mix")).toEqual([true, 1]);
+});
 it("keeps the user's own and the common foods first, and lists none twice", () => {
   const banana = searchFoods(none, "banana", "en").choices[0];
   catalogue.foods = [{ id: "x", data: { item: banana.name, grams: 100, ...values } }, { id: "y", data: { item: "Banana fritters", grams: 100, ...values } }];

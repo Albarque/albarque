@@ -4,12 +4,13 @@ import { dayRanges, standing, TRACKED, type DayRange, type DayRanges, type Stand
 export type NextStep =
   /** Too few whole days to say anything; `days` are the ones worth filling in. */
   | { kind: "log"; days: string[] }
-  /** Losing clearly faster than planned. */
-  | { kind: "pace" }
+  /** Losing clearly faster than planned, or at all when `low`: at or under the healthy range. */
+  | { kind: "pace"; low?: true }
   | { kind: "protein" | "fibre"; missed: number; known: number; gap: number; foods: { name: string; amount: number }[] }
   | { kind: "salt"; missed: number; known: number; foods: { name: string; amount: number }[] }
   | { kind: "above" | "below"; by: number; foods: { name: string; amount: number }[] }
-  | { kind: "steady" }
+  /** Nothing to change. `above`: the average is over the range, at a weight where that is no reason to eat less. */
+  | { kind: "steady"; above?: true }
   /** There is no profile, so there is nothing to compare with. */
   | { kind: "none" };
 export type Tally = { met: number; known: number; average: number | null };
@@ -104,16 +105,19 @@ export function reviewDays(input: { days: DayTotals[]; before: DayTotals[]; food
   const step = ((): NextStep => {
     if (whole.length < ENOUGH) return { kind: "log", days: [...partial, ...empty].sort().slice(-3) };
     if (!targets || average === null) return { kind: "none" };
-    if (targets.pace_known > 0 && targets.pace_gap < -0.3 && targets.trend_kg_week < 0) return { kind: "pace" };
+    // At or under the healthy range, losing any weight that weigh-ins can show is too much, and eating less is never the advice.
+    const low = targets.weight_now <= targets.healthy_min_kg;
+    if (targets.pace_known > 0 && targets.pace_gap < (low ? -0.15 : -0.3) && targets.trend_kg_week < 0) return { kind: "pace", ...(low && { low }) };
     // Eating too little matters more than any single nutrient.
     if (average < targets.kcal_low) return { kind: "below", by: Math.round((targets.kcal_low - average) / 10) * 10, foods: sources(foods, "kcal", 150) };
     const short = (field: "protein_g" | "fibre_g", t: Tally, least: number) =>
       ({ missed: t.known - t.met, known: t.known, gap: Math.max(1, Math.round(targets[field] - (t.average ?? targets[field]))), foods: sources(foods, field, least) });
     if (often(protein) && (protein.average ?? 0) < targets.protein_g) return { kind: "protein", ...short("protein_g", protein, 8) };
-    if (average > targets.kcal_high) return { kind: "above", by: Math.round((average - targets.kcal_high) / 10) * 10, foods: sources(foods, "kcal", 150, true) };
+    const above = average > targets.kcal_high;
+    if (above && !low) return { kind: "above", by: Math.round((average - targets.kcal_high) / 10) * 10, foods: sources(foods, "kcal", 150, true) };
     if (often(salt)) return { kind: "salt", missed: salt.known - salt.met, known: salt.known, foods: sources(foods, "salt_g", 0.8) };
     if (often(fibre) && (fibre.average ?? 0) < targets.fibre_g) return { kind: "fibre", ...short("fibre_g", fibre, 2) };
-    return { kind: "steady" };
+    return { kind: "steady", ...(above && { above }) };
   })();
   return {
     days: days.length, whole, partial, empty, average: average === null ? null : Math.round(average / 10) * 10,

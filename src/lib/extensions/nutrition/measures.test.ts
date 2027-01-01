@@ -30,6 +30,13 @@ describe("measurements", () => {
     expect(values(tracker.readings)).toEqual([[5], [5.5]]);
     expect(values(find({ glucose: [...readings].reverse().map((r, i) => ({ ...r, data: { ...r.data, date: `2026-12-${30 - i}` } })) }, "glucose").readings)).toEqual([[99], [90]]);
   });
+  it("keeps a decimal in values converted to a larger unit, also when the newest reading is a whole number", () => {
+    const tracker = find({ glucose: [row({ date: "2026-12-30", value: 6, unit: "mmol" }), row({ date: "2026-12-29", value: 99, unit: "mg" }), row({ date: "2026-12-28", value: 115, unit: "mg" })] }, "glucose");
+    expect(values(tracker.readings)).toEqual([[6.4], [5.5], [6]]);
+    expect(tracker.places).toBe(1);
+    // Whole numbers of a smaller unit need none.
+    expect(find({ glucose: [row({ date: "2026-12-30", value: 95, unit: "mg" }), row({ date: "2026-12-29", value: 5.4, unit: "mmol" })] }, "glucose").places).toBe(0);
+  });
   it("puts readings of one day in the order of their times, whenever they were typed in", () => {
     const tracker = find({ glucose: [row({ date: "2026-12-30", time: "07:30", value: 95, unit: "mg" }), row({ date: "2026-12-30", time: "19:00", value: 120, unit: "mg" }), row({ date: "2026-12-29", value: 100, unit: "mg" })] }, "glucose");
     expect(values(tracker.readings)).toEqual([[100], [95], [120]]);

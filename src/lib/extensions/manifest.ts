@@ -77,12 +77,14 @@ export type ExtensionMeasure = {
   id: string;
   /** One number field, or two that are read together, such as the two of a blood pressure. */
   fields: string[];
+  /** Whether the first of two fields is always the higher one. */
+  descending?: true;
   /** Its name, when that isn't the first field's. */
   label?: Localized;
   /** An enum field with each reading's unit, and what one of each unit is worth, so a trend has one scale. `usual` is where a new user starts. */
   unit?: { field: string; values: Record<string, number>; usual?: Partial<Record<ExtensionLocale, string>> };
-  /** The yes/no setting that lets an assistant read it. Without one, it is read like any other record. */
-  share?: { collection: string; field: string };
+  /** The yes/no setting that lets an assistant read it, and any others of that record that let it be read for something else. Without one, it is read like any other record. */
+  share?: { collection: string; field: string; also?: string[] };
 };
 /** A page look for records written in the composer. Templates are data: a paper, a font, a colour and optional section headings. */
 export type ExtensionTemplate = {
@@ -895,6 +897,7 @@ function checkMeasures(collections: Map<string, ExtensionCollection>, need: Need
       ids.add(measure.id);
       need(Array.isArray(measure.fields) && measure.fields.length > 0 && measure.fields.length <= 2 && new Set(measure.fields).size === measure.fields.length
         && measure.fields.every((f) => ["number", "integer"].includes(fieldOf(f)?.type ?? "")), `${where} needs one or two number fields`);
+      if (measure.descending !== undefined) need(measure.descending === true && measure.fields?.length === 2, `${where} descending must be true, for two number fields`);
       if (measure.label !== undefined) need(localized(measure.label), `${where} label needs English text`);
       if (measure.unit !== undefined) {
         const { field, values, usual } = measure.unit ?? {}, options = fieldOf(field)?.options;
@@ -902,8 +905,8 @@ function checkMeasures(collections: Map<string, ExtensionCollection>, need: Need
           && Object.entries(usual ?? {}).every(([locale, o]) => (EXTENSION_LOCALES as readonly string[]).includes(locale) && options.includes(String(o))), `${where} unit must give a number for every option of an enum field`);
       }
       if (measure.share !== undefined) {
-        const settings = collections.get(measure.share?.collection);
-        need(settings?.single && fieldOf(measure.share.field, settings)?.type === "boolean", `${where} share must name a yes/no field of a single-record collection`);
+        const settings = collections.get(measure.share?.collection), { field, also = [] } = measure.share ?? {};
+        need(settings?.single && Array.isArray(also) && [field, ...also].every((f) => fieldOf(f, settings)?.type === "boolean"), `${where} share must name yes/no fields of a single-record collection`);
       }
     }
   }

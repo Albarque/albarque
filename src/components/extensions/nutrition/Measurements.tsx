@@ -54,6 +54,11 @@ function Inputs({ screen, tracker, fields, draft, problems, set, today, focus }:
 function readReading(screen: Screen, tracker: Tracker, draft: Draft) {
   const { copy } = screen, { data, problems } = readDraft(screen, tracker.collection, draft);
   for (const { name, label } of tracker.fields) if (data[name] === null && !problems[name]) problems[name] = copy(`${text(label, screen.locale)} is needed.`, `请填写${text(label, screen.locale)}。`, `${text(label, screen.locale)}を入力してください。`);
+  const [first, second] = tracker.fields;
+  if (tracker.measure?.descending && !problems[first.name] && !problems[second.name] && Number(data[first.name]) <= Number(data[second.name])) {
+    const [high, low] = [first, second].map((f) => text(f.label, screen.locale));
+    problems[first.name] = copy(`${high} should be higher than ${low.toLowerCase()}.`, `${high}应高于${low}。`, `${high}は${low}より高い値にしてください。`);
+  }
   return { data, problems };
 }
 /** Add a reading: its numbers, and a day that is already filled in. */
@@ -163,7 +168,10 @@ function Sharing({ screen, data, tracker }: Props) {
   if (!hasAssistant(screen.manifest) || (!share && !tracker.own)) return null;
   const on = tracker.own ? tracker.own.data.share === true : data.sharing[`${share!.collection}.${share!.field}`] === true;
   const label = tracker.own ? copy("Share with Alba", "与 Alba 分享", "Alba と共有") : labelOf(screen, share!.collection, share!.field);
-  const said = on ? copy("Alba can no longer read this.", "Alba 不再能读取这项数据。", "Alba はこの項目を読めなくなりました。") : copy("Alba can read this when you ask about it.", "你询问时，Alba 可以读取这项数据。", "質問したときに Alba がこの項目を読めます。");
+  // Another setting can share it for something else, and then it isn't out of reach.
+  const still = share?.also?.find((field) => data.sharing[`${share.collection}.${field}`]), also = still && labelOf(screen, share!.collection, still);
+  const said = on ? also ? copy(`Alba no longer reads this when you ask about it, but “${also}” is still on in Settings.`, `你询问时，Alba 不再读取这项数据，但设置中的“${also}”仍然开启。`, `質問しても Alba はこの項目を読まなくなりましたが、設定の「${also}」はオンのままです。`)
+    : copy("Alba can no longer read this.", "Alba 不再能读取这项数据。", "Alba はこの項目を読めなくなりました。") : copy("Alba can read this when you ask about it.", "你询问时，Alba 可以读取这项数据。", "質問したときに Alba がこの項目を読めます。");
   const what = copy("The sharing choice", "分享设置", "共有の設定");
   const change = () => {
     if (tracker.own) actions.update(placeOf(tracker), MEASURES, [{ id: tracker.own.id, data: { share: !on }, before: { share: on } }], said, { what });
@@ -228,7 +236,7 @@ function MeasureForm({ screen, own, row, readings = 0, close }: { screen: Screen
   const [share, setShare] = useState(row?.data.share === true);
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [sure, setSure] = useState(false);
-  const form = useForm(actions, [draft, share]);
+  const form = useForm(actions, [draft, share]), changes = useChanges({ data: { ...row?.data, share: row?.data.share === true } });
   const set = (name: string) => (value: string) => setDraft((d) => ({ ...d, [name]: value }));
   const cancel = () => form.leave(() => close());
   const ideas: [string, string][] = [
@@ -245,7 +253,7 @@ function MeasureForm({ screen, own, row, readings = 0, close }: { screen: Screen
     if (Object.keys(found).length) return;
     const name = String(data.name), values = { ...data, share };
     if (!row) return actions.add("measures", MEASURES, [{ key, ...values }], copy(`${name} is ready. Add its first reading.`, `${name}已建好，可以添加第一条记录了。`, `${name}を作成しました。最初の記録を追加できます。`), { form: form.id, what: name, undo: false, done: form.saved(() => close(key)) });
-    const changed = Object.fromEntries(Object.entries(values).filter(([field, value]) => value !== (row.data[field] ?? (field === "share" ? false : null))));
+    const changed = changes(values);
     if (!Object.keys(changed).length) return cancel();
     actions.update(`measure:own:${row.data.key}`, MEASURES, [{ id: row.id, data: changed, before: Object.fromEntries(Object.keys(changed).map((field) => [field, row.data[field] ?? null])) }], copy("Saved.", "已保存。", "保存しました。"), { what: name, form: form.id, done: form.saved(() => close()) });
   };
@@ -278,20 +286,24 @@ function MeasureForm({ screen, own, row, readings = 0, close }: { screen: Screen
 const PERIODS = [30, 90, 365] as const;
 /** Weight, health readings and whatever else someone wants to follow, each with its trend. */
 export function Measurements({ screen, data }: { screen: Screen; data: Data }) {
-  const { copy } = screen;
+  const { copy, actions } = screen;
   const [days, setDays] = useState<number>(90);
-  // The one just picked below, which opens with its form.
-  const [picked, setPicked] = useState<string | null>(null);
+  // The ones picked below, which open with their form.
+  const [picked, setPicked] = useState<string[]>([]);
+  const pick = (id: string) => setPicked((ids) => [...ids, id]);
+  // One that was shown stays, also without readings: its form can be half filled in, and its messages are in it.
+  const [kept, setKept] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
   const { ref: opener, back } = useFocusBack();
   const all = trackers(screen.manifest, data.readings, data.own);
-  const shown = all.filter((t) => t.id === WEIGHT || t.own || t.rows.length || t.id === picked), rest = all.filter((t) => !shown.includes(t));
+  const shown = all.filter((t) => t.id === WEIGHT || t.own || t.rows.length || picked.includes(t.id) || kept.includes(t.id) || actions.failures.some((f) => f.place === placeOf(t))), rest = all.filter((t) => !shown.includes(t));
+  if (shown.some((t) => !kept.includes(t.id))) setKept(shown.map((t) => t.id));
   return (
     <div className={styles.root}>
       <div className={styles.titleRow}>
         <Choices label={copy("Period", "时间段", "期間")} value={String(days)} onChange={(v) => setDays(Number(v))} options={PERIODS.map((n) => ({ value: String(n), label: n === 30 ? copy("30 days", "30 天", "30日") : n === 90 ? copy("3 months", "3 个月", "3か月") : copy("1 year", "1 年", "1年") }))} />
         <div className={styles.small} role="group" aria-label={copy("Track something else", "记录其他项目", "ほかの項目を記録")}>
-          {rest.map((t) => <button key={t.id} type="button" onClick={() => setPicked(t.id)}><Plus size={14} aria-hidden="true" />{nameOf(screen, t)}</button>)}
+          {rest.map((t) => <button key={t.id} type="button" onClick={() => pick(t.id)}><Plus size={14} aria-hidden="true" />{nameOf(screen, t)}</button>)}
           <button ref={opener} type="button" aria-expanded={creating} onClick={() => setCreating(true)}><Plus size={14} aria-hidden="true" />{copy("Something of your own", "自定义项目", "自分で決めた項目")}</button>
         </div>
       </div>
@@ -299,10 +311,10 @@ export function Measurements({ screen, data }: { screen: Screen; data: Data }) {
       {creating ? <section className={styles.card} aria-label={copy("A measurement of your own", "自定义项目", "自分で決めた項目")}>
         <div><h2 className={styles.title}>{copy("What do you want to follow?", "你想记录什么？", "何を記録しますか？")}</h2>
           <p className={styles.sub}>{copy("Anything with a number: pick an idea or type your own. A target is drawn on its chart.", "任何能用数字表示的内容：选一个，或自己输入。设置目标后会画在图表上。", "数字で表せるものなら何でも。候補から選ぶか、自分で入力してください。目標はグラフに表示されます。")}</p></div>
-        <MeasureForm screen={screen} own={data.own} close={(added) => { setCreating(false); if (added) setPicked(`own:${added}`); else back(); }} />
+        <MeasureForm screen={screen} own={data.own} close={(added) => { setCreating(false); if (added) pick(`own:${added}`); else back(); }} />
       </section> : null}
       <div className={styles.halves}>
-        {shown.map((tracker) => <Card key={tracker.id} screen={screen} data={data} tracker={tracker} days={days} start={tracker.id === picked} />)}
+        {shown.map((tracker) => <Card key={tracker.id} screen={screen} data={data} tracker={tracker} days={days} start={picked.includes(tracker.id)} />)}
       </div>
     </div>
   );

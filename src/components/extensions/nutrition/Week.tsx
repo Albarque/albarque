@@ -24,7 +24,10 @@ function Next({ step, screen }: { step: NextStep; screen: Screen }) {
       <p>{copy("Three days with all their meals are enough to say something useful. You can still fill in a day you remember:", "有三天完整的饮食记录，就能给出有用的结论。记得的日子仍可以补上：", "3日分の食事がそろうと、役立つことがわかり始めます。覚えている日は今からでも追加できます。")}</p>
       <Days days={step.days} screen={screen} />
     </>;
-    case "pace": return <>
+    case "pace": return step.low ? <>
+      <h3>{copy("Eat a little more", "多吃一点", "もう少し食べる")}</h3>
+      <p>{copy("Your weight is going down, and it's already at or below the lower end of the usual healthy range for your height. Eating at the top of your range, or above it, is fine.", "你的体重在下降，而且已处于或低于该身高通常健康范围的下限。可以吃到范围的上限，超过也没关系。", "体重が減っていて、すでに身長に対する一般的な健康範囲の下限かそれ以下です。範囲の上限まで、またはそれ以上食べて大丈夫です。")}</p>
+    </> : <>
       <h3>{copy("Eat up to your range", "吃到你的范围", "範囲いっぱいまで食べる")}</h3>
       <p>{copy("Your weight is going down faster than planned. Eating nearer the top of your range is fine, and helps you keep it up.", "你的体重下降得比计划快。可以吃到范围的上限附近，这样也更容易坚持。", "体重が計画より速く減っています。範囲の上のほうまで食べて大丈夫です。そのほうが続けやすくなります。")}</p>
     </>;
@@ -50,7 +53,8 @@ function Next({ step, screen }: { step: NextStep; screen: Screen }) {
     </>;
     case "steady": return <>
       <h3>{copy("Nothing needs changing", "不需要调整", "変える必要はありません")}</h3>
-      <p>{copy("Your usual days fit your range and your minimums. Keep eating like this.", "你平时的饮食符合范围和最低量，照这样继续即可。", "普段の食事は範囲と目安に合っています。このまま続けてください。")}</p>
+      <p>{step.above ? copy("Your average is a little above your range. At your weight, there's no need to eat less.", "你的平均值略高于范围。以你目前的体重，不需要少吃。", "平均が範囲を少し上回っています。今の体重なら、食べる量を減らす必要はありません。")
+        : copy("Your usual days fit your range and your minimums. Keep eating like this.", "你平时的饮食符合范围和最低量，照这样继续即可。", "普段の食事は範囲と目安に合っています。このまま続けてください。")}</p>
     </>;
     case "none": return <>
       <h3>{copy("Compare it with a range of your own", "与你自己的范围对比", "自分の目安と比べる")}</h3>
@@ -200,7 +204,8 @@ function Facts({ review, data, screen }: { review: Review; data: WeekData; scree
   const change = data.weight ? Math.round(Math.round((data.weight.to - data.weight.from) * 1000) / 100) / 10 : null;
   const rows: [string, string, string][] = [
     ...(review.minutes ? [[copy("Exercise", "运动", "運動"), copy(`${f.number(review.minutes)} min in all`, `共 ${f.number(review.minutes)} 分钟`, `合計${f.number(review.minutes)}分`), copy(`on ${review.activeDays} ${review.activeDays === 1 ? "day" : "days"}`, `共 ${review.activeDays} 天`, `${review.activeDays}日`)] as [string, string, string]] : []),
-    ...(data.weight && change !== null ? [[copy("Weight", "体重", "体重"), `${f.number(data.weight.to, 1)} kg`, copy(`${f.signed(change)} kg since the period before`, `较上一时段 ${f.signed(change)} kg`, `前の期間から ${f.signed(change)} kg`)] as [string, string, string]] : []),
+    ...(data.weight && change !== null ? [[copy("Weight", "体重", "体重"), `${f.number(data.weight.to, 1)} kg`, data.weight.within ? copy(`${f.signed(change)} kg since your first weigh-in in this period`, `较本时段首次称重 ${f.signed(change)} kg`, `この期間の最初の記録から ${f.signed(change)} kg`)
+      : copy(`${f.signed(change)} kg since the period before`, `较上一时段 ${f.signed(change)} kg`, `前の期間から ${f.signed(change)} kg`)] as [string, string, string]] : []),
   ];
   if (!rows.length) return null;
   return <section className={styles.card} aria-label={copy("Also logged", "其他记录", "そのほかの記録")}>

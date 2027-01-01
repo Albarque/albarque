@@ -112,6 +112,17 @@ describe("the review", () => {
   it("puts losing weight too fast before everything else", () => {
     expect(review(week({ kcal: 1300 }), { ...targets, pace_known: 1, pace_gap: -0.6, trend_kg_week: -1.1 }).step).toEqual({ kind: "pace" });
   });
+  it("never suggests eating less at or under the healthy range, and takes any loss there seriously", () => {
+    const low = { ...targets, healthy_min_kg: 51 }, losing = { pace_known: 1, pace_gap: -0.2, trend_kg_week: -0.2 };
+    for (const weight_now of [43, 51]) {
+      expect(review(week({ kcal: 2300 }), { ...low, weight_now }).step).toEqual({ kind: "steady", above: true });
+      expect(review(week({ kcal: 2300, salt_g: 9 }), { ...low, weight_now }).step).toMatchObject({ kind: "salt" });
+      expect(review(week({ kcal: 2300 }), { ...low, ...losing, weight_now }).step).toEqual({ kind: "pace", low: true });
+      expect(review(week({}), { ...low, weight_now }).step).toEqual({ kind: "steady" });
+    }
+    expect(review(week({ kcal: 2300 }), { ...low, weight_now: 51.1 }).step).toMatchObject({ kind: "above" });
+    expect(review(week({}), { ...low, ...losing, weight_now: 60 }).step).toEqual({ kind: "steady" });
+  });
   it("doesn't call a day short of protein when some foods have no value", () => {
     const days = Array.from({ length: 5 }, (_, i) => day(i, { protein_g: 40 }, { protein_g: 900 }));
     expect(review(days)).toMatchObject({ protein: { known: 0, average: null }, step: { kind: "steady" } });

@@ -47,6 +47,8 @@ The user's own food comes before a common one: after they have logged “Dumplin
 
 The list stays open with a line saying so, and the arrow keys or a click choose. Matches on part of a name are offered the same way. Text inside an English word is never a match, so “tea” doesn't find steamed dumplings.
 
+A name without an amount means the food's usual portion. Some foods have no usual portion, only values for 100 g. For those, a name alone asks how much it was, whether it is typed or picked from the list.
+
 If nothing matches, Enter opens the form for a new food. A single typed weight goes into its amount. A typed count stays in the name, so “2 samosas” is remembered as two.
 
 ## When it asks
@@ -54,6 +56,6 @@ If nothing matches, Enter opens the form for a new food. A single typed weight g
 Nothing is saved. The page says the amount couldn't be worked out for that food and offers:
 
 - a box for the weight, if the food's own weight is known
-- the usual portion, with its weight and calories
+- the usual portion, or 100 g when there is none, with its weight and calories
 - two to five portions, if that is what was typed and the number doesn't clearly count something smaller
 - the form for a new food with the weight filled in, if the food has no weight of its own

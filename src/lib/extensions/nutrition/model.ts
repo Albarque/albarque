@@ -37,7 +37,8 @@ export type NutritionData = {
   today: string;
 } & (
   | { view: "today"; date: string; entries: Row[]; water: Row[]; exercise: Row[]; weight: { date: string; kg: number } | null; recent: KnownFood[]; past: PastMeal[]; savedFoods: Row[]; savedMeals: Row[]; activities: string[] }
-  | { view: "week"; days: DayTotals[]; before: DayTotals[]; foods: FoodShare[]; weight: { from: number; to: number } | null }
+  /** `weight.within`: its `from` is the first weigh-in of this period, as there is none before it. */
+  | { view: "week"; days: DayTotals[]; before: DayTotals[]; foods: FoodShare[]; weight: { from: number; to: number; within?: true } | null }
   | { view: "foods"; recent: KnownFood[]; savedFoods: Row[]; savedMeals: Row[] }
   | { view: "goals"; weights: Row[]; profile: RecordData | null; logged: number; weighDays: number }
   /** `readings` are newest first, by collection. `sharing` holds the settings that let an assistant read them, as `collection.field`. */

@@ -8,7 +8,7 @@ import { hasAssistant } from "@/lib/extensions/edition";
 import { Choices, Field, Select } from "./FoodForm";
 import { draftOf, fieldOf, fieldsOf, formats, metricLabel, rangeText, readDraft, readNumber, type Draft, type Screen } from "./fields";
 import { StatusLine } from "./StatusLine";
-import { useFocusBack, useForm } from "./use-nutrition";
+import { useChanges, useFocusBack, useForm } from "./use-nutrition";
 import styles from "./nutrition.module.css";
 type GoalsData = Extract<NutritionData, { view: "goals" }>;
 type Props = { screen: Screen; data: GoalsData };
@@ -140,7 +140,7 @@ function ProfileForm({ screen, data, close }: Props & { close?: () => void }) {
   });
   const [opened] = useState(draft.weight_kg);
   const [problems, setProblems] = useState<Record<string, string>>({});
-  const form = useForm(actions, draft);
+  const form = useForm(actions, draft), changes = useChanges({ data: { ...data.profile, weight_kg: readNumber(opened) ?? null } });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const { data: values, problems: found } = readDraft(screen, "profile", draft);
@@ -149,8 +149,10 @@ function ProfileForm({ screen, data, close }: Props & { close?: () => void }) {
     const weight = Number(values.weight_kg);
     // Targets follow the newest weigh-in, so a weight typed here has to become one. One that was in the form when it opened says nothing about today.
     const weighed = weight !== readNumber(opened) && weight !== current;
+    const changed = data.profile ? changes(values) : values;
+    if (!Object.keys(changed).length && close) return form.leave(close);
     const done = weighed ? copy(`Saved. ${f.number(weight, 1)} kg is also logged as today's weight.`, `已保存，并将 ${f.number(weight, 1)} 公斤记为今天的体重。`, `保存しました。${f.number(weight, 1)} kg を今日の体重としても記録しました。`) : copy("Saved.", "已保存。", "保存しました。");
-    actions.save("profile", "profile", values, done, { what: copy("Your details", "你的资料", "あなたの情報"), form: form.id, also: weighed ? { collection: "body_stats", items: [{ date: data.today, weight_kg: weight }] } : undefined, done: form.saved(() => close?.()) });
+    actions.save("profile", "profile", changed, done, { what: copy("Your details", "你的资料", "あなたの情報"), form: form.id, also: weighed ? { collection: "body_stats", items: [{ date: data.today, weight_kg: weight }] } : undefined, done: form.saved(() => close?.()) });
   };
   return (
     <form className={styles.profileForm} data-form={form.id} onSubmit={submit} noValidate>

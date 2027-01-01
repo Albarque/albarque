@@ -24,7 +24,8 @@ const list = vi.spyOn(extensionsApi, "list"), view = vi.spyOn(extensionsApi, "vi
 /** Open the real page on a view the server would send. */
 async function open(nutrition: NutritionData | undefined, { blocks = [], locale = "en" }: { blocks?: ResolvedBlock[]; locale?: string } = {}) {
   const name = nutrition?.view ?? "goals";
-  window.history.replaceState(null, "", `/extensions/nutrition?view=${name}`);
+  // An earlier day is only ever shown when the address asks for it.
+  window.history.replaceState(null, "", `/extensions/nutrition?view=${name}${nutrition?.view === "today" && nutrition.date !== today ? `&date=${nutrition.date}` : ""}`);
   view.mockImplementation(async () => ({ view: name, today, blocks, missing: [{ tool: "targets", fields: ["age"] }], ...(nutrition ? { nutrition } : {}) }) as never);
   render(<NextIntlClientProvider locale={locale} messages={{}}><ExtensionPage slug="nutrition" /></NextIntlClientProvider>);
   await waitFor(() => expect(view).toHaveBeenCalled());
@@ -85,6 +86,23 @@ describe("logging on Today", () => {
     fireEvent.click(button("Log it"));
     await screen.findByText(/Crisps logged/);
     expect(post.mock.calls[0][2]).toEqual([expect.objectContaining({ item: "Crisps", grams: 40, kcal: 200, salt_g: 0.51, protein_g: null, source: "label", confidence: "high", meal: "lunch", date: today })]);
+  });
+  it("asks for sodium again when it can't be read, and for nothing that isn't shown", async () => {
+    await open(day());
+    fireEvent.click(await screen.findByRole("button", { name: "New food" }));
+    type("What was it?", "Crisps");
+    fireEvent.click(button("From a label"));
+    type("I ate", "50"); type("Energy", "400"); type("Salt", "a pinch");
+    fireEvent.click(button("Label shows sodium"));
+    const sodium = screen.getByRole("textbox", { name: "Sodium" });
+    fireEvent.change(sodium, { target: { value: "800 mg" } });
+    fireEvent.click(button("Log it"));
+    expect(sodium).toHaveAccessibleDescription("Sodium should be a number.");
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.change(sodium, { target: { value: "800" } });
+    fireEvent.click(button("Log it"));
+    await screen.findByText(/Crisps logged/);
+    expect(post.mock.calls[0][2]).toEqual([expect.objectContaining({ item: "Crisps", grams: 50, kcal: 200, salt_g: 1.01 })]);
   });
   it("keeps a rough guess marked as one, and says what is missing in words", async () => {
     await open(day());
@@ -172,6 +190,17 @@ describe("the other screens", () => {
     fireEvent.click(button("Sun, Dec 27: 300 kcal, logged in part"));
     await waitFor(() => expect(view.mock.lastCall?.slice(1, 5)).toEqual(["today", "en", 7, "2026-12-27"]));
   });
+  it.each([
+    ["en", {}, "Your average is a little above your range. At your weight, there's no need to eat less."],
+    ["en", { pace_known: 1, pace_gap: -0.3, trend_kg_week: -0.3 }, "Eating at the top of your range, or above it, is fine."],
+    ["zh-CN", {}, "你的平均值略高于范围。以你目前的体重，不需要少吃。"], ["ja", {}, "平均が範囲を少し上回っています。今の体重なら、食べる量を減らす必要はありません。"],
+  ])("suggests no smaller portions at or under the healthy range: %s, %j", async (locale, t, words) => {
+    const days = [2300, 2350, 2400, 2300].map((kcal, i) => totals(`2026-12-${26 + i}`, kcal, 110));
+    await open({ view: "week", today, targets: { ...targets, weight_now: 43, healthy_min_kg: 47.4, ...t }, missing: [], waterGoal: null, days, before: [], weight: null, foods: [{ name: "Rice", count: 4, sums: { kcal: 900, protein_g: 10, fat_g: 0, carbs_g: 0, fibre_g: 0, salt_g: 0 } }] }, { locale });
+    const next = (await screen.findAllByRole("region")).find((e) => e.dataset.tour === "nutrition-next")!;
+    expect(next).toHaveTextContent(words);
+    expect(next).not.toHaveTextContent(/Take off|smaller|keep it up|减少|減らす$/);
+  });
   it("draws any amount by day, and lists them all against their ranges", async () => {
     const days = [1700, 1750, 1800, 1700, 300, 0, 1750].map((kcal, i) => ({ ...totals(`2026-12-${23 + i}`, kcal, i === 0 ? 105 : 60), water: i < 2 ? 1700 : null, salt_g: 3 }));
     days[1] = { ...days[1], unknown: { fibre_g: 900 } };
@@ -192,6 +221,14 @@ describe("the other screens", () => {
     expect(screen.getAllByRole("listitem").find((e) => e.textContent?.startsWith("Tofu"))).toHaveTextContent("Tofu ×230 g · 75%");
     fireEvent.click(button("Fibre"));
     expect(button("Thu, Dec 24: 30 g or more, as some foods have no value for it")).toBeVisible();
+  });
+  it.each([
+    ["en", {}, "49 kg−1 kg since the period before"], ["en", { within: true as const }, "49 kg−1 kg since your first weigh-in in this period"],
+    ["zh-CN", { within: true as const }, "49 kg较本时段首次称重 −1 kg"], ["ja", { within: true as const }, "49 kgこの期間の最初の記録から −1 kg"],
+  ])("says what the weight is compared with: %s, %j", async (locale, which, words) => {
+    await open({ view: "week", today, targets, missing: [], waterGoal: null, days: [totals("2026-12-29", 1700)], before: [], weight: { from: 50, to: 49, ...which }, foods: [] }, { locale });
+    expect(await screen.findByText(words.slice(5))).toBeVisible();
+    expect(screen.getByText(words.slice(5)).closest("dd")).toHaveTextContent(words);
   });
   it("says where the calories came from, in parts that add up", async () => {
     const days = [1700, 1750, 1800].map((kcal, i) => totals(`2026-12-${27 + i}`, kcal));
@@ -314,7 +351,7 @@ describe("the other screens", () => {
     fireEvent.change(weight, { target: { value: "65.5" } });
     fireEvent.click(within(about).getByRole("button", { name: "Save" }));
     await screen.findByText("Saved. 65.5 kg is also logged as today's weight.");
-    expect(single).toHaveBeenCalledWith(nutritionExtension.id, "profile", expect.objectContaining({ weight_kg: 65.5, goal: "lose_slow" }));
+    expect(single).toHaveBeenCalledWith(nutritionExtension.id, "profile", { weight_kg: 65.5 });
     expect(post).toHaveBeenCalledWith(nutritionExtension.id, "body_stats", [{ date: today, weight_kg: 65.5 }], expect.any(String));
   });
 });

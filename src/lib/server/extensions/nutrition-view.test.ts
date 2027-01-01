@@ -245,12 +245,15 @@ describe("the Nutrition screens' data", () => {
     expect(data.weight).toEqual({ from: 68, to: 67.5 });
     expect((await view("week", { period: 30 })).days).toHaveLength(30);
   });
+  it("says when the weight is compared with a weigh-in of the same period, as there is none before it", async () => {
+    expect((await view("week", {}, { body_stats: weighIns([5, 50], [1, 49]) })).weight).toEqual({ from: 50, to: 49, within: true });
+  });
   it("sorts foods the way people count, and counts whole days for the plan", async () => {
     expect((await view("foods")).savedFoods.map((r) => r.data.name)).toEqual(["Bar 2", "Bar 10"]);
     expect(await view("goals")).toMatchObject({ logged: 2, weighDays: 2, profile: null });
   });
   it("has a year of readings, the user's own measurements and which of them are shared", async () => {
-    const collections = nutritionExtension.collections.map((c) => c.id === "body_stats" ? { ...c, measures: [{ ...c.measures![0], share: { collection: "settings", field: "share_weight" } }] } : c);
+    const collections = nutritionExtension.collections.map((c) => c.id === "body_stats" ? { ...c, measures: [{ ...c.measures![0], share: { collection: "settings", field: "share_weight", also: ["share_all"] } }] } : c);
     const manifest = { ...nutritionExtension, collections };
     const own = { key: "hr", name: "Heart rate", unit: "bpm", share: true };
     const data = await view("measurements", { manifest }, {
@@ -259,7 +262,7 @@ describe("the Nutrition screens' data", () => {
     });
     expect(data.readings.body_stats.map((r) => r.data.weight_kg)).toEqual([67.5, 68, 69, 70]);
     expect(data.readings.measure_entries).toHaveLength(1);
-    expect(data).toMatchObject({ own: [{ data: own }], sharing: { "settings.share_weight": true }, weighDays: 2, profile: null });
+    expect(data).toMatchObject({ own: [{ data: own }], sharing: { "settings.share_weight": true, "settings.share_all": false }, weighDays: 2, profile: null });
   });
   it("adds nothing to other extensions or unknown views", async () => {
     const manifest = { ...nutritionExtension, views: [...nutritionExtension.views, { id: "extra", label: { en: "Extra" }, blocks: [] }] };

@@ -28,7 +28,7 @@ export type Tracker = {
   rows: Row[];
   /** The oldest first, all in one unit. */
   readings: Reading[];
-  /** Decimals that show every value as it was logged. */
+  /** Decimals that show every value as it was logged, and at least one when some come from a smaller unit. */
   places: number;
 };
 const day = (date: string) => Date.parse(`${date}T00:00:00Z`) / 864e5;
@@ -60,7 +60,8 @@ export function trackers(manifest: Pick<ExtensionManifest, "collections">, recor
     const { unit } = measure, unitOption = unit ? String(rows[0]?.data[unit.field] ?? "") || null : null;
     const worth = (option: unknown) => unit?.values[String(option)] ?? 1;
     const factor = (row: Row) => (unit && row.data[unit.field] !== unitOption ? worth(row.data[unit.field]) / worth(unitOption) : 1);
-    const places = Math.max(0, ...rows.filter((r) => factor(r) === 1).flatMap((r) => measure.fields.map((name) => decimals(num(r.data[name]) ?? 0))));
+    // Whole numbers of a small unit are fractions of a larger one.
+    const places = Math.max(rows.some((r) => factor(r) < 1) ? 1 : 0, ...rows.filter((r) => factor(r) === 1).flatMap((r) => measure.fields.map((name) => decimals(num(r.data[name]) ?? 0))));
     return { id: measure.id, collection: c.id, fields, measure, own: null, unitOption, rows, readings: readings(rows, measure.fields, factor, places), places };
   }));
   const value = manifest.collections.find((c) => c.id === READINGS)?.fields.filter((f) => f.name === "value") ?? [];

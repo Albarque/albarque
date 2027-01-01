@@ -194,7 +194,12 @@ export function useNutrition({ id, copy, scope, saves }: { id: string; copy: Cop
         const all = undo && parts.every((part) => part.saved?.length === part.items.length);
         return { text, undo: all ? (pressed) => removeParts(place, parts.map((part) => ({ collection: part.collection, rows: part.saved! })), undone, { what, on, undo: false, follow: true }, pressed) : undefined };
       },
-    }, (pressed) => addParts(place, wanted, text, { key, undo, what, form, done, on, follow }, pressed, parts), pressedIn);
+    }, (pressed) => {
+      // What has been saved again since then keeps its newer value.
+      const { fields } = saves.get().failures.find((f) => f.id === draft) ?? {}, [first, ...also] = wanted;
+      const still = first.one && fields ? { ...first, items: [Object.fromEntries(Object.entries(first.items[0]).filter(([name]) => fields.includes(`${first.collection}.${name}`)))] } : first;
+      addParts(place, [still, ...also], text, { key, undo, what, form, done, on, follow }, pressed, parts);
+    }, pressedIn);
   };
   /** Add records together. `text` is what to say when it worked, and `what` names them when it didn't. */
   const add = (place: Place, collection: string, items: RecordData[], text: string, { also, ...options }: AddOptions) => addParts(place, [{ collection, items }, ...(also ? [also] : [])], text, options);
@@ -255,8 +260,8 @@ export const useTyping = (saves: Saves) => useSyncExternalStore(saves.subscribe,
  * What an editor changes: the values that differ from those it opened with, so a newer change made
  * elsewhere to another field stays. A value from an earlier try is sent again, because that try may have arrived.
  */
-export function useChanges(row: Row) {
-  const [opened] = useState(row.data);
+export function useChanges({ data }: Pick<Row, "data">) {
+  const [opened] = useState(data);
   const sent = useRef(new Set<string>());
   return (data: RecordData): RecordData => {
     const changed = Object.entries(data).filter(([name, value]) => sent.current.has(name) || value !== (opened[name] ?? null));

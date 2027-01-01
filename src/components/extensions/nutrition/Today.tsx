@@ -34,7 +34,7 @@ function DayInput({ date, today, label, go }: { date: string; today: string; lab
  * is the one asked for, which can still be loading. It is in the heading at once, quick clicks on an
  * arrow each count from it, and whatever is logged in the meantime goes to it.
  */
-export function Today({ screen, data, day, ask, failed }: { screen: Screen; data: Extract<NutritionData, { view: "today" }>; day: string; ask: (day: string) => void; failed: boolean }) {
+export function Today({ screen, data, at, day, ask, failed }: { screen: Screen; data: Extract<NutritionData, { view: "today" }>; at?: string; day: string; ask: (day: string | null) => void; failed: boolean }) {
   const { copy, locale } = screen;
   const f = formats(locale);
   // Going to another day starts the forms afresh at once, so nothing typed while it loads is lost. Leaving
@@ -50,12 +50,14 @@ export function Today({ screen, data, day, ask, failed }: { screen: Screen; data
     for (const [name, on] of events) window.addEventListener(name, on, true);
     return () => { for (const [name, on] of events) window.removeEventListener(name, on, true); };
   }, []);
+  // The press that left the date field can also be one on a tab, and then the page stays where that went.
+  useEffect(() => () => { turn.current += 1; }, [at]);
   const go = (date: string, leaving = false) => {
     const next = date > data.today ? data.today : date, mine = ++turn.current;
-    ask(next);
     if (!leaving) setVisit((n) => n + 1);
-    const open = () => { if (mine === turn.current) screen.openDay(next === data.today ? undefined : next); };
+    const open = () => { if (mine === turn.current) { ask(null); screen.openDay(next === data.today ? undefined : next); } };
     if (!leaving || !pointer.current) return open();
+    ask(next);
     // The press that left the date field is meant for a button of this page, so the page stays until it is over.
     const events = ["pointerup", "pointercancel"];
     const over = () => { for (const name of events) window.removeEventListener(name, over); setTimeout(open, 50); };

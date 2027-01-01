@@ -91,7 +91,7 @@ describe("typed amounts, by the rule in docs/nutrition-amounts.md", () => {
     ["ご飯 150g", ["rice", 150]], ["ご飯１５０ｇ", ["rice", 150]], ["鶏むね肉 200グラム", ["chicken-breast", 200]], ["コーラ500ml", ["cola", 500]], ["ビール500ミリリットル", ["beer", 500]],
     ["ご飯2杯", ["rice", 300]], ["ご飯茶碗1杯", ["rice", 150]], ["茶碗1杯のご飯", ["rice", 150]], ["味噌汁一杯", ["miso-soup", 200]], ["食パン2枚", ["white-bread", 60]], ["大さじ1のピーナッツバター", ["peanut-butter", 16]], ["豆腐1丁", ["tofu", 300]], ["豆腐半丁", ["tofu", 150]],
     ["ビール1缶", ["beer", 350]], ["納豆1パック", ["natto", 45]], ["そば1玉", ["soba", 180]], ["アーモンドひとつかみ", ["almonds", 28]], ["ご飯1合", "ask"], ["ビール2杯", "ask"], ["ヨーグルト1杯", "ask"], ["すいか1切れ", "ask"],
-    ["卵2個", ["boiled-egg", 100]], ["たまご2個", ["boiled-egg", 100]], ["バナナ1本", ["banana", 118]], ["バナナ1本半", ["banana", 177]], ["りんご半分", ["apple", 91]], ["焼き餃子3個", ["dumplings", 60]], ["寿司8貫", ["sushi", 240]], ["いちご5粒", ["strawberries", 75]],
+    ["卵2個", ["boiled-egg", 100]], ["たまご2個", ["boiled-egg", 100]], ["バナナ1本", ["banana", 118]], ["バナナ1本半", ["banana", 177]], ["りんご半分", ["apple", 91]], ["焼き餃子3個", ["dumplings", 60]], ["巻き寿司8切れ", ["sushi", 240]], ["巻き寿司4個", ["sushi", 120]], ["巻き寿司", ["sushi", 240]], ["いちご5粒", ["strawberries", 75]],
     ["にんじん1本", ["carrot", 122]], ["さつまいも1本", ["sweet-potato", 228]], ["から揚げ4個", ["fried-chicken", 120]], ["きゅうり2本", ["cucumber", 200]], ["アーモンド10粒", "ask"],
     ["ご飯百五十グラム", ["rice", 150]], ["鶏むね肉二百五十グラム", ["chicken-breast", 250]], ["ご飯二百グラム", ["rice", 200]], ["ご飯約150g", ["rice", 150]], ["ご飯150gくらい", ["rice", 150]], ["ご飯150gx2", ["rice", 300]],
     ["ご飯1膳", ["rice", 150]], ["ご飯半膳", ["rice", 75]], ["お茶碗2杯のご飯", ["rice", 300]], ["味噌汁お椀1杯", ["miso-soup", 200]], ["豆乳コップ1杯", ["soy-milk", 243]], ["カレーライス1食", "new"], ["ビーフカレー1食", ["beef-curry", 250]],
@@ -103,6 +103,8 @@ describe("typed amounts, by the rule in docs/nutrition-amounts.md", () => {
     ["ビール350ml×2本", ["beer", 700]], ["唐揚げ30g×5個", ["fried-chicken", 150]], ["350ml×2缶のビール", ["beer", 700]], ["豆乳1カップ", ["soy-milk", 200]], ["豆乳半カップ", ["soy-milk", 100]], ["フライドチキン2ピース", ["fried-chicken", 60]],
     ["オートミール30g", "choose"], ["オートミール1カップ", "choose"], ["オートミール", ["oats", 234]],
     ["御飯1杯", ["rice", 150]], ["人参1本", ["carrot", 122]], ["蕎麦1玉", ["soba", 180]], ["苺5粒", ["strawberries", 75]], ["鶏の唐揚げ3個", ["fried-chicken", 90]], ["茹で玉子", ["boiled-egg", 50]], ["とうふ1丁", ["tofu", 300]], ["なっとう1パック", ["natto", 45]], ["胡瓜1本", ["cucumber", 100]], ["林檎1個", ["apple", 182]], ["珈琲1杯", ["black-coffee", 240]],
+    // 貫 counts nigiri, which hold more fish than the rolls these values are for
+    ["寿司8貫", "choose"], ["寿司10貫", "choose"], ["寿司1人前", "choose"], ["寿司", "choose"], ["巻き寿司8貫", "ask"],
     // a dish is its own food, and a word that leads to a food is not its name
     ["サーモン5切れ", "choose"], ["鮭2切れ", ["salmon", 200]], ["唐揚げ丼1杯", "new"], ["鮭丼", "new"], ["エピ", "new"], ["エピ100g", "new"], ["えび100g", ["prawns", 100]],
     ["ばなな", ["banana", 118]], ["ｂａｎａｎａ", ["banana", 118]], ["餃子6個", "choose"], ["6個の餃子", "choose"], ["チョコ", "choose"], ["梨", "choose"], ["水", "new"], ["お茶", "new"], ["半熟卵", "new"], ["おにぎり2個", "new"],
@@ -151,6 +153,12 @@ describe("typed amounts, by the rule in docs/nutrition-amounts.md", () => {
       for (const word of ALSO[food.id]?.[i] ?? []) expect([word, searchFoods(none, word, locale).choices.map((c) => c.id)]).toEqual([word, expect.arrayContaining([`typical:${food.id}`])]);
     }
   });
+});
+
+it("asks how many rolls it was when 寿司8貫 is meant to be the rolls in the list", () => {
+  const { amount, choices: [rolls] } = searchFoods(none, "寿司8貫", "ja");
+  expect(rolls.name).toBe("巻き寿司");
+  expect(shareOf(rolls, amount)).toBeNull();
 });
 
 describe("amounts of the user's own foods", () => {
