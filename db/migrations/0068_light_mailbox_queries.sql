@@ -1,3 +1,60 @@
+-- The conversations a search finds, in one pass over the stored search text. Deciding it message by
+-- message (om_conversation_message_matches) costs seconds in a large mailbox. Both follow the same rules.
+create or replace function public.om_conversation_search_ids(p_user uuid, p_spec jsonb) returns setof uuid
+language plpgsql stable security definer
+set search_path to 'public', 'pg_temp'
+as $$
+declare
+  v_text text := lower(coalesce(p_spec->>'text',''));
+  v_from text := lower(coalesce(p_spec->>'from',''));
+  v_subject text := lower(coalesce(p_spec->>'subject',''));
+  v_after timestamptz := (p_spec->>'after')::timestamptz;
+  v_before timestamptz := (p_spec->>'before')::timestamptz;
+  v_folder text := coalesce(p_spec->>'folder','');
+  v_attachment boolean := coalesce((p_spec->>'hasAttachment')::boolean,false) or coalesce(p_spec->>'filename','')<>'' or coalesce(p_spec->>'fileType','all')<>'all';
+begin
+  return query
+  with found as materialized (
+    select m.id from public.email_messages m where v_text='' and m.user_id=p_user
+    union
+    select s.message_id from public.email_message_search s where v_text<>'' and s.user_id=p_user and strpos(s.body,v_text)>0
+    union
+    select a.message_id from public.email_attachments a where v_text<>'' and a.user_id=p_user and strpos(lower(a.filename),v_text)>0
+    union
+    select m.id from public.email_messages m
+    where v_text<>'' and m.user_id=p_user and exists (
+      select 1 from jsonb_array_elements(case when jsonb_typeof(m.attachment_summaries)='array' then m.attachment_summaries else '[]'::jsonb end) a
+      where strpos(lower(coalesce(a->>'filename','')),v_text)>0)
+    union
+    select m.id from public.email_messages m
+    where v_text<>'' and m.user_id=p_user
+      -- Normally no message lacks its search text. A case keeps the whole email from being read before that is known.
+      and case when exists (select 1 from public.email_message_search s where s.message_id=m.id) then false
+        else strpos(lower(concat_ws(' ',m.sender,m.normalized_from_email,m.subject,m.card_preview,m.text_body,m.html_body)),v_text)>0 end
+  )
+  select distinct cm.conversation_id
+  from found
+  join public.email_messages m on m.id=found.id
+  join public.email_conversation_members cm on cm.user_id=m.user_id and cm.message_id=m.id
+  where m.user_id=p_user and m.triage_disposition<>'system_hidden'
+    and (v_from='' or strpos(lower(m.sender),v_from)>0 or strpos(lower(coalesce(m.normalized_from_email,'')),v_from)>0)
+    and (v_subject='' or strpos(lower(m.subject),v_subject)>0)
+    and (v_after is null or m.received_at>=v_after)
+    and (v_before is null or m.received_at<v_before)
+    and (not v_attachment
+      or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(m.attachment_summaries)='array' then m.attachment_summaries else '[]'::jsonb end) a
+        where public.om_conversation_attachment_matches(a->>'filename',a->>'contentType',p_spec))
+      or exists (select 1 from public.email_attachments a where a.user_id=p_user and a.message_id=m.id
+        and public.om_conversation_attachment_matches(a.filename,a.content_type,p_spec)))
+    and (v_folder='' or exists (
+      select 1 from public.email_account_folders f
+      join public.email_provider_messages pm on pm.user_id=f.user_id and pm.account_id=f.account_id
+      where f.user_id=p_user and f.id::text=v_folder and pm.message_id=m.id and not pm.removed
+        and case when f.role='label' then coalesce(pm.flags ? f.provider_id,false) else pm.folder_id=f.id end));
+end $$;
+revoke all on function public.om_conversation_search_ids(uuid,jsonb) from public;
+grant execute on function public.om_conversation_search_ids(uuid,jsonb) to service_role;
+
 -- The mailbox queries below copied every conversation's newest email, body included, to count
 -- or pick a few rows. Each now works from the columns it needs and returns the same results.
 
@@ -56,11 +113,8 @@ as $function$
         join public.email_labels l on l.user_id=p_user and l.id=ml.label_id and l.kind='custom'
         where ml.user_id=p_user and ml.message_id=h.id and ml.assignment_state='applied' and not l.show_in_unfiltered_inbox
       ))
-      and ((f.spec-'snoozed') in ('{}'::jsonb,'{"text":""}'::jsonb) or exists (
-        select 1 from public.email_conversation_members cm
-        join public.email_messages m on m.user_id=cm.user_id and m.id=cm.message_id
-        where cm.user_id=p_user and cm.conversation_id=hm.conversation_id
-          and m.triage_disposition<>'system_hidden' and public.om_conversation_message_matches(m,f.spec)
+      and ((f.spec-'snoozed') in ('{}'::jsonb,'{"text":""}'::jsonb) or hm.conversation_id in (
+        select id from public.om_conversation_search_ids(p_user,p_spec) id
       ))
       and (p_include_outgoing or h.direction='incoming')
       and (coalesce(cardinality(p_accounts),0)=0 or h.account_id=any(p_accounts))
@@ -237,11 +291,8 @@ CREATE OR REPLACE FUNCTION public.om_conversation_inbox_first_page(p_user uuid, 
         join public.email_labels l on l.user_id=p_user and l.id=ml.label_id and l.kind='custom'
         where ml.user_id=p_user and ml.message_id=h.id and ml.assignment_state='applied' and not l.show_in_unfiltered_inbox
       ))
-      and ((coalesce(p_spec,'{}'::jsonb)-'snoozed') in ('{}'::jsonb,'{"text":""}'::jsonb) or exists (
-        select 1 from public.email_conversation_members cm
-        join public.email_messages m on m.user_id=cm.user_id and m.id=cm.message_id
-        where cm.user_id=p_user and cm.conversation_id=hm.conversation_id
-          and m.triage_disposition<>'system_hidden' and public.om_conversation_message_matches(m,p_spec)
+      and ((coalesce(p_spec,'{}'::jsonb)-'snoozed') in ('{}'::jsonb,'{"text":""}'::jsonb) or hm.conversation_id in (
+        select id from public.om_conversation_search_ids(p_user,p_spec) id
       ))
       and (coalesce((p_options->>'includeOutgoing')::boolean,false) or h.direction='incoming')
       and (not (p_options ? 'accountIds') or h.account_id in (select value::uuid from jsonb_array_elements_text(p_options->'accountIds')))

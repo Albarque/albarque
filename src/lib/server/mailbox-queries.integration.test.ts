@@ -31,6 +31,13 @@ beforeAll(async () => {
         // A stated due date in the future holds these back, where the three-day default would not.
         waiting && index > 30 ? "Automatic conversation: waiting for an answer" : ""]);
   }
+  // Mail that only one part of a search finds: the body, either kind of attachment, or an email without stored search text.
+  await rows("update email_messages set text_body = 'Quarterly 100% Budget' where subject in ('mail-3', 'mail-14')");
+  await rows("update email_messages set attachment_summaries = '[{\"filename\": \"Budget.pdf\", \"contentType\": \"application/pdf\"}]' where subject = 'mail-6'");
+  await rows("insert into email_attachments(user_id, message_id, filename, content_type, size_bytes) select user_id, id, 'budget-old.PDF', 'application/pdf', 1 from email_messages where subject = 'mail-9'");
+  await rows("update email_messages set html_body = '<p>budget</p>', sender = 'Ann <ann@example.test>' where subject = 'mail-20'");
+  await rows("delete from email_message_search s using email_messages m where m.id = s.message_id and m.subject = 'mail-20'");
+  await rows("update email_messages set text_body = 'budget', triage_disposition = 'system_hidden' where subject = 'mail-21'");
 }, 120_000);
 afterAll(async () => { await database?.close(); });
 
@@ -50,6 +57,24 @@ it.each(views)("counts the same conversations as the full rows: %j %j %j", async
   }
   const [markers] = await rows(`select coalesce(bool_or(user_pinned_at is not null), false) pinned, coalesce(bool_or(user_pinned_at is null), false) unpinned from ${REFERENCE}`, [owner, workflows, categories, spec]);
   expect({ pinned: result.hasPinned, unpinned: result.hasUnpinned }).toEqual(markers);
+});
+
+const searches: Array<[object, number]> = [
+  [{ text: "BUDGET" }, 5], [{ text: "100%" }, 2], [{ text: "a" }, 47], [{ text: "nothing-like-this" }, 0], [{ text: "", from: "ann@" }, 1],
+  [{ text: "budget", subject: "MAIL-1" }, 1], [{ text: "", hasAttachment: true }, 2], [{ text: "budget", fileType: "pdf" }, 2], [{ text: "", filename: "old" }, 1],
+  [{ text: "budget", after: new Date(Date.now() - 10.5 * 86_400_000).toISOString(), before: new Date(Date.now() - 4.5 * 86_400_000).toISOString() }, 2],
+  [{ text: "budget", snoozed: true }, 0], [{ text: "", folder: "00000000-0000-4000-8000-00000000000f" }, 0],
+];
+it.each(searches)("finds the same conversations as checking every message: %j", async (spec, found) => {
+  const expected = await rows<{ id: string }>(`select distinct cm.conversation_id id from email_messages m join email_conversation_members cm on cm.message_id = m.id
+    where m.user_id = $1 and m.triage_disposition <> 'system_hidden' and om_conversation_message_matches(m, $2) order by 1`, [owner, spec]);
+  expect(await rows("select id from om_conversation_search_ids($1, $2) id order by 1", [owner, spec])).toEqual(expected);
+  const visible = (await rows<{ id: string }>(`select id from ${REFERENCE}`, [owner, null, null, spec])).map(row => row.id).sort();
+  const [{ page, counts }] = await rows<{ page: { rows: Array<{ id: string }> }; counts: { counts: Record<string, number> } }>(
+    "select om_conversation_inbox_first_page($1, null, null, $2, '{\"includeOutgoing\": true}', 51) page, om_conversation_inbox_counts($1, null, null, $2) counts", [owner, spec]);
+  expect(page.rows.map(row => row.id).sort()).toEqual(visible);
+  expect(Object.values(counts.counts).reduce((sum, count) => sum + count, 0)).toBe(visible.length);
+  if (!("snoozed" in spec)) expect(expected).toHaveLength(found);
 });
 
 it("opens the inbox and the Muted mailbox with the same rows in the same order", async () => {
