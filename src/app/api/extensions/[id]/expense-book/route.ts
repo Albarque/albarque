@@ -10,7 +10,7 @@ import {
   type StatementEntry,
 } from "@/lib/server/extensions/expense-book";
 import { openForPage } from "@/lib/server/extensions/lock";
-import { ExtensionError } from "@/lib/server/extensions/store";
+import { ExtensionError, RECORD_LIMIT } from "@/lib/server/extensions/store";
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
@@ -76,7 +76,8 @@ export const POST = withRouteAuth(async (user, request: NextRequest, context: Co
         if (typeof value !== "string" || !pattern.test(value)) throw new ExtensionError("invalid", [name]);
         return value;
       };
-      const list = (limit = STATEMENT_ROWS) => { const found = ids(body.ids, limit); if (!found) throw new ExtensionError("invalid", ["ids"]); return found; };
+      // A conversion covers every waiting entry, so its undo has to take as many as a book can hold.
+      const list = (limit = RECORD_LIMIT) => { const found = ids(body.ids, limit); if (!found) throw new ExtensionError("invalid", ["ids"]); return found; };
       switch (body.action) {
         case "add":
           if (!isObject(body.data)) throw new ExtensionError("invalid", ["data"]);

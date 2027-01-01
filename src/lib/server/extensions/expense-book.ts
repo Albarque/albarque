@@ -474,11 +474,8 @@ export async function convertEntries(c: ExtensionContext, from: string, rate: nu
 }
 
 export async function undoConversion(c: ExtensionContext, ids: string[]) {
-  const rows: StoredRecord[] = [];
-  for (const id of ids) {
-    const record = await c.records.get(ENTRIES, id);
-    if (record && filled(record.data.original_currency) && typeof record.data.original_amount === "number") rows.push(record);
-  }
+  const asked = new Set(ids);
+  const rows = (await readAll(c, { where: [{ field: "original_currency", set: true }] })).filter(r => asked.has(r.id) && typeof r.data.original_amount === "number");
   await c.records.rewrite(rows.map(record => ({ record, data: unconvert(record.data) })));
   return { count: rows.length };
 }
