@@ -3446,11 +3446,19 @@ h3 {
 .om-composer details[open] > summary { margin-block-end: 6px; }
 .om-composer .om-forward-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .om-composer-footer {
-  display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px;
-  padding-top: 9px; border-top: 1px solid var(--line);
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+  padding-top: 9px; border-top: 1px solid var(--line); container-type: inline-size;
 }
 .om-compose-body > .om-composer-footer { position: sticky; bottom: 0; z-index: 3; padding-block-end: 4px; background: var(--panel); }
-.om-composer-footer > .om-composer-revise { margin-inline-end: auto; color: var(--green-dark); }
+.om-composer-footer > .om-composer-revise { padding-inline: 10px; background: transparent; color: var(--green); }
+.om-composer-footer > .om-composer-revise, .om-composer-footer > .om-composer-revise:hover:not(:disabled) { border-color: transparent; }
+.om-composer-footer > .om-composer-revise:hover:not(:disabled) { background: var(--panel-soft); }
+/* Cancel, Save draft and Send wrap as one row, so Send never lands on a line of its own. */
+.om-composer-delivery { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-inline-start: auto; }
+@container (max-width: 340px) {
+  .om-composer-delivery { gap: 4px; }
+  .om-composer-delivery > .om-button { padding-inline: 8px; }
+}
 .om-composer-revision { flex: 0 0 100%; min-width: 0; margin: 0; padding: 10px; background: var(--green-soft); border-radius: 6px; }
 .om-composer-revision p { max-height: min(38vh, 240px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 8px; }
 .om-composer-revision small { display: block; margin-top: 4px; color: var(--muted); }
@@ -15631,8 +15639,6 @@ html[data-density="compact"] .om-empty { padding: var(--space-5) var(--space-4);
 .om-composer .om-inline-priority { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 
 .om-composer .om-reply-subject.om-subject-generating { grid-template-columns: 3.5rem minmax(0, 1fr) auto; }
-
-.om-composer-footer:has(.om-inline-priority) > .om-composer-revise { margin-inline-end: 0; }
 
 /* Snooze (shared picker dialog and list chips) */
 .om-snooze-dialog {

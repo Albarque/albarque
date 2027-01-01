@@ -1528,6 +1528,8 @@ export function EmailMessageCard({
   const sendingLabel = lc("Sending…", "正在发送…", "送信中…");
   const sendLabel = lc("Send", "发送", "送信");
   const draftWithLabel = lc(`Draft with ${managerName}`, `用 ${managerName} 起草`, `${managerName} で下書き`);
+  // Alba has one place in the reply footer: it drafts an empty message and revises a written one.
+  const composerOffersDraft = actionModel.canDraft && (!replyDraft || composerDraftActive) && !manualText.trim();
   const triageChips = (
     <>
       {message.triage.reviewState === "delayed" ? (
@@ -2059,13 +2061,15 @@ export function EmailMessageCard({
             <div className="om-row-actions om-composer-footer">
               <EmailRevision key={message.id} managerName={managerName} text={forwardNote} onApply={setForwardNote} disabled={Boolean(forwardSaving)} />
               <label className="om-inline-priority"><input type="checkbox" checked={forward.highPriority} disabled={Boolean(forwardSaving)} onChange={event => forward.setHighPriority(event.target.checked)} />{inlinePriorityLabel}</label>
-              <button type="button" className="om-button om-button-quiet" disabled={Boolean(forwardSaving)} onClick={() => { forwardFiles.clear(); forward.setAttachmentDraft(undefined); setForwardTarget(null); setActiveInlinePanel(null); }}>{cancelLabel}</button>
-              <button type="button" className="om-button om-button-secondary" disabled={Boolean(forwardSaving) || replySenderRequired} onClick={() => void handleForwardSave(false)}>
-                {forwardSaving === "save" ? savingLabel : saveDraftLabel}
-              </button>
-              <button type="button" className="om-button om-button-primary" disabled={Boolean(forwardSaving) || replySenderRequired} onClick={() => void handleForwardSave(true)}>
-                {forwardSaving === "send" ? sendingLabel : sendLabel}
-              </button>
+              <div className="om-composer-delivery">
+                <button type="button" className="om-button om-button-quiet" disabled={Boolean(forwardSaving)} onClick={() => { forwardFiles.clear(); forward.setAttachmentDraft(undefined); setForwardTarget(null); setActiveInlinePanel(null); }}>{cancelLabel}</button>
+                <button type="button" className="om-button om-button-secondary" disabled={Boolean(forwardSaving) || replySenderRequired} onClick={() => void handleForwardSave(false)}>
+                  {forwardSaving === "save" ? savingLabel : saveDraftLabel}
+                </button>
+                <button type="button" className="om-button om-button-primary" disabled={Boolean(forwardSaving) || replySenderRequired} onClick={() => void handleForwardSave(true)}>
+                  {forwardSaving === "send" ? sendingLabel : sendLabel}
+                </button>
+              </div>
             </div>
           </div>
         ) : null}
@@ -2277,22 +2281,25 @@ export function EmailMessageCard({
               </div>
             ) : null}
             <div className="om-row-actions om-reply-footer om-composer-footer">
-              {actionModel.canDraft && (!replyDraft || composerDraftActive) && !draftInstructionsOpen ? (
-                <button type="button" className="om-button om-button-secondary"
-                  disabled={manualSaving || draftingBusy || Boolean(manualText.trim())}
+              {!composerOffersDraft ? (
+                <EmailRevision key={message.id} managerName={managerName} text={manualText} onApply={setManualText} disabled={manualSaving || draftingBusy} />
+              ) : !draftInstructionsOpen ? (
+                <button type="button" className="om-button om-button-secondary om-composer-revise"
+                  disabled={manualSaving || draftingBusy}
                   onClick={() => { void handleDraft(); }}>
                   <Sparkles size={15} aria-hidden="true" />{draftWithLabel}
                 </button>
               ) : null}
-              <EmailRevision key={message.id} managerName={managerName} text={manualText} onApply={setManualText} disabled={manualSaving || draftingBusy} />
               <label className="om-inline-priority"><input type="checkbox" checked={reply.highPriority} disabled={manualSaving} onChange={event => reply.setHighPriority(event.target.checked)} />{inlinePriorityLabel}</label>
-              <button type="button" className="om-button om-button-quiet" disabled={manualSaving} onClick={() => { replyFiles.clear(); reply.setAttachmentDraft(undefined); cancelDrafting(); setDraftInstructionsOpen(false); setComposerDraftActive(false); setComposerDraftSummary(null); setActiveInlinePanel(null); }}>{cancelLabel}</button>
-              <button type="button" className="om-button om-button-secondary" disabled={manualSaving || replySenderRequired || !replyHasContent} onClick={() => void handleManualSave()}>
-                {manualSaving && !manualSending ? savingLabel : saveDraftLabel}
-              </button>
-              <button type="button" className="om-button om-button-primary" disabled={manualSaving || replySenderRequired || !replyHasContent} onClick={() => void handleManualSave(true)}>
-                {manualSending ? sendingLabel : sendLabel}
-              </button>
+              <div className="om-composer-delivery">
+                <button type="button" className="om-button om-button-quiet" disabled={manualSaving} onClick={() => { replyFiles.clear(); reply.setAttachmentDraft(undefined); cancelDrafting(); setDraftInstructionsOpen(false); setComposerDraftActive(false); setComposerDraftSummary(null); setActiveInlinePanel(null); }}>{cancelLabel}</button>
+                <button type="button" className="om-button om-button-secondary" disabled={manualSaving || replySenderRequired || !replyHasContent} onClick={() => void handleManualSave()}>
+                  {manualSaving && !manualSending ? savingLabel : saveDraftLabel}
+                </button>
+                <button type="button" className="om-button om-button-primary" disabled={manualSaving || replySenderRequired || !replyHasContent} onClick={() => void handleManualSave(true)}>
+                  {manualSending ? sendingLabel : sendLabel}
+                </button>
+              </div>
             </div>
           </div>
         ) : null}
