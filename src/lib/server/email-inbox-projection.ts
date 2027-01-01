@@ -303,8 +303,7 @@ export async function listInboxMessagesWithTiming(
   const reuseMarkerPresence = !includeCounts && cursor && filters.includeMarkerPresence === false;
   const action = filters.action && filters.action !== "all" ? filters.action : undefined;
   const useFirstPageSegments = !cursor && sort === "newest" && !action && !includeCounts;
-  // The first-page function has no mute filter, so the Muted view takes the paged path below.
-  if ((filters.conversations || filters.snoozed) && !filters.muted && !cursor && !action && !includeCounts) {
+  if ((filters.conversations || filters.snoozed) && !cursor && !action && !includeCounts) {
     const parsed = decodeEmailSearch(filters.query ?? "");
     if (!parsed) throw new Error("Invalid search conditions.");
     const accountIds = inboxAccountIds(filters);
@@ -320,6 +319,7 @@ export async function listInboxMessagesWithTiming(
         flag: filters.flag,
         flagged: filters.flagged,
         unread: filters.unread,
+        muted: filters.muted,
         workQueue: filters.workQueue,
         includeOutgoing: filters.includeOutgoing,
         sort,
