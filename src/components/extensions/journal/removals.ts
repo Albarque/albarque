@@ -5,10 +5,12 @@ import { journalApi } from "./journal-client";
 /**
  * Deleting an entry with a way back. It leaves the page at once and is deleted
  * from the diary a few seconds later, with its photos, unless Undo is pressed.
- * If the window closes first, it is deleted then.
+ * If the window is left or closes first, it is deleted then.
  */
 
 export { UNDO_TIME };
+/** A window left for this long may be on its way out, and isn't always told when it goes. */
+const AWAY = 2000;
 export type Removal = { extensionId: string; collection: string; id: string; date: string; forget: boolean; failed: boolean };
 type Waiting = Removal & { owner: object | null; timer: ReturnType<typeof setTimeout> | undefined };
 export type Removals = {
@@ -80,5 +82,15 @@ export function useRemovals() {
   return useSyncExternalStore(subscribe, () => snapshot, () => NONE);
 }
 if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", () => { for (const removal of waiting.filter((r) => !r.failed)) void commit(removal, true); });
+  const commitAll = () => { for (const removal of waiting.filter((r) => !r.failed)) void commit(removal, true); };
+  // Quitting the desktop app ends the page without a warning, so nothing waits long once attention has left the
+  // window. A glance at another one leaves Undo alone.
+  let away: ReturnType<typeof setTimeout> | undefined;
+  const stay = () => clearTimeout(away);
+  const leave = () => { stay(); away = setTimeout(commitAll, AWAY); };
+  // A frame on the page that takes the keyboard looks like leaving too, but the page still has the focus then.
+  window.addEventListener("blur", () => { if (!document.hasFocus()) leave(); });
+  window.addEventListener("focus", stay);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") leave(); else stay(); });
+  window.addEventListener("pagehide", commitAll);
 }

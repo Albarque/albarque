@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Plus, Trash2, Undo2, CalendarDays, X } from "lucide-react";
-import { useBrowserState } from "@/lib/use-render-inputs";
+import { useBrowserState, useInputsChanged } from "@/lib/use-render-inputs";
 import type { JournalEntry } from "@/lib/server/extensions/runtime";
 import type { JournalCtx } from "./context";
 import { Dialog } from "./Dialog";
@@ -174,6 +174,9 @@ export function DayPages({ ctx, config, date, entries, companion, start, autoFoc
   const after = () => { if (start === "write") edit(newItem(config, date, companion)); else setEditing(null); setFocused(null); };
   const actions = useEntryActions({ ctx, config, onRemoved: (item) => { setDeleted(item.key === editing ? item.key : null); if (item.key === editing) after(); }, onMoved: (item, to) => { if (item.key === editing) after(); setMoved(to); } });
   const shown = useShown(items, hidden, editing).filter((i) => i.draft.target.date === date);
+  // Written for this day or moved to it in a sheet over this page, or found when the view was read again: it joins what is here.
+  const joining = dayItems(config, date, useInputsChanged(entries) ? entries : []).filter((i) => !items.some((known) => known.draft === i.draft));
+  if (joining.length) setItems((list) => [...list, ...joining]);
   const writing = shown.find((i) => i.key === editing);
   const filled = shown.some((i) => !i.draft.blank || i.draft.pending);
   useEffect(() => { if (filled) onFilled?.(); }, [filled, onFilled]);

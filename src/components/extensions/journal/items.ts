@@ -24,13 +24,17 @@ export function newItem(config: JournalConfig, date: string, companion?: Privacy
   const { author, private: mark } = config.fields;
   return itemOf(new EntryDraft(targetOf(config, date), null, { ...(author ? { [author]: "you" } : {}), ...(mark && companion ? { [mark]: companion.defaultPrivate } : {}) }));
 }
-/** Spoken words that no longer fit in `full`, as another entry for its day, as private as that one. */
-export function goOn(config: JournalConfig, full: EntryDraft, spoken: string): Item | null {
+/**
+ * Spoken words that no longer fit in `full`, as another entry for its day, as private as that one. One that Alba
+ * doesn't read because it is an `earlier` one is private too, and without a mark the setting for new entries counts.
+ */
+export function goOn(config: JournalConfig, full: EntryDraft, spoken: string, earlier = false): Item | null {
   const { author, private: mark, text } = config.fields;
   const words = appendText(emptyDoc(), spoken);
   // Another account may have signed in while the recording was written down.
   if (!full.usable || !fits(words)) return null;
-  const draft = new EntryDraft(targetOf(config, full.target.date), null, { ...(author ? { [author]: "you" } : {}), ...(mark ? { [mark]: full.data[mark] ?? null } : {}) });
+  const secret = mark && (earlier || full.data[mark]);
+  const draft = new EntryDraft(targetOf(config, full.target.date), null, { ...(author ? { [author]: "you" } : {}), ...(mark && typeof secret === "boolean" ? { [mark]: secret } : {}) });
   draft.write({ [text]: serializeRichText(words) });
   return itemOf(draft);
 }

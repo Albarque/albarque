@@ -33,7 +33,7 @@ const request = (address: string, body?: unknown, cookie?: string) => new NextRe
 });
 const read = (body: unknown = {}, cookie?: string) => POST(request(url, body, cookie), context);
 const page = async (body: unknown = {}) => await (await read(body)).json() as JournalPage;
-const add = (data: Record<string, unknown>, key?: string) => addRecord(request(url.replace("/journal", "/records"), { collection: "entries", data, ...(key ? { key } : {}) }), context);
+const add = (data: Record<string, unknown>, key?: string, was?: Record<string, unknown>) => addRecord(request(url.replace("/journal", "/records"), { collection: "entries", data, ...(key ? { key } : {}), ...(was ? { was } : {}) }), context);
 const words = (...text: string[]) => JSON.stringify({ v: 1, blocks: text.map((t) => ({ t: "p", text: t })) });
 /** Many entries at once, one a day going back from `last`. */
 const fill = (count: number, last: string) => database.pg.query(
@@ -104,6 +104,21 @@ describe("reading a diary", () => {
     }
   });
 
+  it("keeps what was found in an entry with it after it is moved to another day", async () => {
+    const { record } = await (await add({ date: "2026-12-01", body: words("First piano lesson") })).json() as { record: { id: string } };
+    const diary = await openExtension(LOCAL_USER_ID, DIARY, { now: new Date("2026-12-10T12:00:00Z") } as never);
+    await diary.records.insert("mentions", { date: "2026-12-01", entry: record.id, kind: "fact", label: "Learning piano", state: "proposed" });
+    const found = (entries: JournalPage["entries"]) => entries.map((e) => [e.date, e.mentions?.map((m) => m.label)]);
+    for (const date of ["2026-11-28", "2026-12-10"]) {
+      expect((await PATCH(new NextRequest(`${url.replace("/journal", "/records")}/${record.id}`, { method: "PATCH", body: JSON.stringify({ collection: "entries", data: { date } }) }),
+        { params: Promise.resolve({ id: DIARY, recordId: record.id }) })).status).toBe(200);
+      expect(found((await page({ from: date, to: date })).entries)).toEqual([[date, ["Learning piano"]]]);
+      expect(found((await page()).entries)).toEqual([[date, ["Learning piano"]]]);
+    }
+    const today = (await resolveView({ ...diary, today: "2026-12-10" }, "today", "en")).blocks.find((b) => b.type === "composer");
+    expect(today?.type === "composer" && found(today.entries)).toEqual([["2026-12-10", ["Learning piano"]]]);
+  });
+
   it("shows nobody else's entries", async () => {
     await add({ date: "2026-12-01", body: words("Mine") });
     principal = OTHER;
@@ -169,5 +184,31 @@ describe("two windows changing one entry", () => {
     const id = await start({ photos: twelve });
     await change(id, { photos: photos(31, 32, 50) }, { photos: photos(31, 32) });
     expect((await stored()).photos).toBe(twelve);
+  });
+  it("keeps the words written in both, and puts nothing in twice when a change is sent again", async () => {
+    const id = await start({}), was = { body: words("At the lake") };
+    await change(id, { body: words("At the lake", "Lunch with Ana") }, was);
+    for (let i = 0; i < 2; i++) {
+      const { record } = await (await change(id, { body: words("At the lake", "Back home") }, was)).json() as { record: { data: Record<string, unknown> } };
+      expect(record.data.body).toBe(words("At the lake", "Lunch with Ana", "Back home"));
+    }
+    expect((await stored()).body).toBe(words("At the lake", "Lunch with Ana", "Back home"));
+    // A page opened before this says nothing about what it changed, and is taken at its word.
+    await change(id, { body: words("At the lake again") });
+    expect((await stored()).body).toBe(words("At the lake again"));
+  });
+  it("refuses to make one entry too long of the words in both, and keeps what it had", async () => {
+    const long = (mark: string) => Array.from({ length: 6 }, (_, i) => `${mark}${i} ${"word ".repeat(700)}`.trim());
+    const id = await start({ body: words(...long("a")) });
+    expect((await change(id, { body: words("Short", ...long("b")) }, { body: words("Short") })).status).toBe(400);
+    expect((await stored()).body).toBe(words(...long("a")));
+  });
+  it("keeps what was written in a new entry since, when it is sent again because the answer was lost", async () => {
+    const key = crypto.randomUUID(), sent = { date: "2026-12-01", body: words("At the lake"), photos: photos(61) }, was = { body: null, photos: null };
+    const { record } = await (await add(sent, key, was)).json() as { record: { id: string } };
+    await change(record.id, { body: words("At the lake", "Lunch with Ana"), photos: photos(61, 62), mood: "good" }, { body: sent.body, photos: sent.photos });
+    const again = await (await add(sent, key, was)).json() as { record: { id: string } };
+    expect(again.record.id).toBe(record.id);
+    expect(await stored()).toMatchObject({ body: words("At the lake", "Lunch with Ana"), photos: photos(61, 62), mood: "good" });
   });
 });

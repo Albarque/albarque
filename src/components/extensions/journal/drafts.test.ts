@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { diaryExtension } from "@/lib/extensions/bundled/diary";
 import { draftFor, draftsMissingFrom, EntryDraft, clearKept, resumeDrafts, settleDrafts, type DraftTarget } from "./drafts";
+import { fakeDiary, words, type FakeDiary } from "./diary-test-support";
 import { journalApi } from "./journal-client";
 import { commitRemovals, removeEntry, undoRemoval, UNDO_TIME, useRemovals } from "./removals";
 
@@ -227,6 +228,33 @@ describe("saving diary entries", () => {
     expect(add.mock.calls[0][2]).toMatchObject({ mood: "good", body: body("Still here") });
     expect(draft.entryId).toBe("rec_2");
   });
+  it("leaves the photos behind that went with an entry deleted elsewhere, and keeps those added since", async () => {
+    const p = (...n: number[]) => n.map((x) => `m_${String(x).padStart(24, "0")}.png`).join(",") || null;
+    const gone = [p(1)!, p(2)!];
+    vi.spyOn(journalApi, "update").mockRejectedValue(failure(404, "not_found"));
+    // A photo whose entry was deleted is never taken again.
+    const add = vi.spyOn(journalApi, "add").mockImplementation(async (_e, _c, data) => {
+      if (gone.some((photo) => String(data.photos ?? "").includes(photo))) throw failure(503, "unavailable");
+      return stored("rec_2", data);
+    });
+    const draft = new EntryDraft(target(), stored("rec_1", { photos: p(1, 2), layout: "pair" }));
+    draft.write({ body: body("Still here") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.getState()).toMatchObject({ status: "saved", id: "rec_2", data: { body: body("Still here"), photos: null, layout: null } });
+    expect(add).toHaveBeenCalledOnce();
+    const other = new EntryDraft(target(), stored("rec_3", { photos: p(1, 2), layout: "pair" }));
+    other.removePhoto(p(1)!);
+    other.addPhotos([p(3)!, p(4)!]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.getState()).toMatchObject({ status: "saved", aside: null, data: { photos: p(3, 4), layout: "pair" } });
+    // Nothing of the page is left when all that was on it went with the entry.
+    const last = new EntryDraft(target(), stored("rec_4", { photos: p(1) }));
+    last.write({ template: "dreams" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(last.getState()).toMatchObject({ status: "clean", id: null });
+    expect(last.blank).toBe(true);
+    expect(add).toHaveBeenCalledTimes(2);
+  });
   it("prefers what this page just saved to an older list, and a newer list to that", async () => {
     vi.spyOn(journalApi, "add").mockImplementation(async (_e, _c, data) => stored("rec_1", data, "2026-12-30T10:05:00Z"));
     const draft = new EntryDraft(target(), null);
@@ -277,8 +305,190 @@ describe("saving diary entries", () => {
     const draft = new EntryDraft(target(), stored("rec_1", { author: "you", body: body("One"), mood: "good", photos: "m_000000000000000000000001.png" }));
     draft.write({ body: body("One two") }, "soon");
     window.dispatchEvent(new Event("pagehide"));
-    expect(update.mock.calls.filter((c) => c[0] === id).map((c) => c.slice(2))).toEqual([["rec_1", { body: body("One two") }, { keepalive: true }]]);
+    expect(update.mock.calls.filter((c) => c[0] === id).map((c) => c.slice(2))).toEqual([["rec_1", { body: body("One two") }, { keepalive: true, was: { body: body("One") } }]]);
     draft.forget();
+  });
+});
+
+describe("an entry written in two windows", () => {
+  const body = words;
+  const open = (diary: FakeDiary) => {
+    const draft = draftFor(target(), diary.records.get("rec_two")!);
+    return { draft, close: draft.hold() };
+  };
+  it("keeps the words of both, and shows them here", async () => {
+    const diary = fakeDiary();
+    diary.put("rec_two", { date: "2026-12-30", body: body("Morning") });
+    const { draft, close } = open(diary);
+    diary.put("rec_two", { ...diary.records.get("rec_two")!.data, body: body("Morning", "Lunch with Ana") });
+    const me = {};
+    draft.write({ body: body("Morning", "Back home") }, "soon", me);
+    const { turn } = draft.getState().words;
+    await vi.advanceTimersByTimeAsync(600);
+    expect(diary.text("rec_two")).toBe("Morning|Lunch with Ana|Back home");
+    expect(draft.getState()).toMatchObject({ status: "saved", data: { body: body("Morning", "Lunch with Ana", "Back home") }, words: { turn: turn + 1, by: null } });
+    // Nothing more comes onto the page while nobody else writes.
+    draft.write({ body: body("Morning", "Lunch with Ana", "Back home late") }, "soon", me);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(diary.text("rec_two")).toBe("Morning|Lunch with Ana|Back home late");
+    expect(draft.getState().words).toEqual({ turn: turn + 2, by: me });
+    close();
+  });
+  it("keeps them when more is written here while that is being saved", async () => {
+    const diary = fakeDiary();
+    diary.put("rec_two", { date: "2026-12-30", body: body("Morning") });
+    const { draft, close } = open(diary);
+    diary.put("rec_two", { ...diary.records.get("rec_two")!.data, body: body("Morning", "Lunch with Ana") });
+    draft.write({ mood: "good" });
+    draft.write({ body: body("Morning", "Back") }, "soon");
+    await vi.advanceTimersByTimeAsync(600);
+    expect(diary.text("rec_two")).toBe("Morning|Lunch with Ana|Back");
+    let answer = () => {};
+    diary.put("rec_two", { ...diary.records.get("rec_two")!.data, body: body("Morning", "Lunch with Ana", "Tea", "Back") });
+    const save = diary.api.update.getMockImplementation()!;
+    diary.api.update.mockImplementationOnce(async (...sent) => { const record = await save(...sent); await new Promise<void>((resolve) => { answer = resolve; }); return record; });
+    draft.write({ body: body("Morning", "Lunch with Ana", "Back home") }, "soon");
+    await vi.advanceTimersByTimeAsync(600);
+    draft.write({ body: body("Morning", "Lunch with Ana", "Back home", "Bed") }, "soon");
+    answer();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(diary.text("rec_two")).toBe("Morning|Lunch with Ana|Tea|Back home|Bed");
+    expect(draft.getState().data.body).toBe(diary.records.get("rec_two")!.data.body);
+    close();
+  });
+  it("sends what the last words were made from as the page closes", async () => {
+    const diary = fakeDiary();
+    diary.put("rec_two", { date: "2026-12-30", body: body("Morning") });
+    const { draft, close } = open(diary);
+    diary.put("rec_two", { ...diary.records.get("rec_two")!.data, body: body("Morning", "Lunch with Ana") });
+    draft.write({ body: body("Morning", "Back home") }, "soon");
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(diary.text("rec_two")).toBe("Morning|Lunch with Ana|Back home");
+    await vi.advanceTimersByTimeAsync(600);
+    expect(diary.text("rec_two")).toBe("Morning|Lunch with Ana|Back home");
+    close();
+  });
+  it("reads the open entry again when someone comes back to the window, unless something here isn't saved", async () => {
+    const diary = fakeDiary();
+    diary.put("rec_two", { date: "2026-12-30", body: body("Morning") });
+    const { draft, close } = open(diary);
+    const { turn } = draft.getState().words;
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(diary.api.day).toHaveBeenCalledWith(id, "entries", "2026-12-30");
+    expect(draft.getState().words.turn).toBe(turn);
+    diary.put("rec_two", { ...diary.records.get("rec_two")!.data, body: body("Morning", "Lunch with Ana"), mood: "good" });
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.getState()).toMatchObject({ data: { body: body("Morning", "Lunch with Ana"), mood: "good" }, words: { turn: turn + 1, by: null } });
+    // A mood chosen in the other window leaves the words, and the caret in them, alone.
+    diary.put("rec_two", { ...diary.records.get("rec_two")!.data, mood: "bad" });
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.getState()).toMatchObject({ data: { mood: "bad" }, words: { turn: turn + 1 } });
+    diary.put("rec_two", { ...diary.records.get("rec_two")!.data, body: body("Morning", "Lunch with Ana", "Tea") });
+    draft.write({ body: body("Morning", "Lunch with Ana", "Typing") }, "soon");
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.getState().data.body).toBe(body("Morning", "Lunch with Ana", "Typing"));
+    await vi.advanceTimersByTimeAsync(600);
+    expect(diary.text("rec_two")).toBe("Morning|Lunch with Ana|Tea|Typing");
+    close();
+    // Nobody is writing any more, so the lists read it.
+    diary.api.day.mockClear();
+    await vi.advanceTimersByTimeAsync(0);
+    window.dispatchEvent(new Event("focus"));
+    expect(diary.api.day).not.toHaveBeenCalled();
+  });
+  it("doesn't delete an emptied entry that the other window wrote in", async () => {
+    const diary = fakeDiary();
+    diary.put("rec_two", { date: "2026-12-30", body: body("Morning") });
+    const { draft, close } = open(diary);
+    diary.put("rec_two", { ...diary.records.get("rec_two")!.data, body: body("Morning", "Lunch with Ana") });
+    draft.write({ body: null }, "soon");
+    close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(diary.text("rec_two")).toBe("Lunch with Ana");
+    expect(diary.api.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("a save whose answer was lost", () => {
+  const body = words;
+  /** The diary keeps the next change, but the page never hears so. */
+  const lose = (api: { getMockImplementation: () => unknown; mockImplementationOnce: (f: never) => unknown }) => {
+    const save = api.getMockImplementation() as (...sent: unknown[]) => Promise<unknown>;
+    api.mockImplementationOnce((async (...sent: unknown[]) => { await save(...sent); throw new TypeError("Failed to fetch"); }) as never);
+  };
+  it("takes back a change that the diary may have", async () => {
+    const diary = fakeDiary();
+    diary.put("rec_two", { date: "2026-12-30", body: body("Morning") });
+    const draft = draftFor(target(), diary.records.get("rec_two")!), close = draft.hold();
+    lose(diary.api.update);
+    draft.write({ mood: "bad" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(draft.getState().status).toBe("failed");
+    expect(diary.records.get("rec_two")!.data.mood).toBe("bad");
+    draft.write({ mood: null });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(diary.records.get("rec_two")!.data.mood).toBeNull();
+    expect(draft.getState()).toMatchObject({ status: "saved", data: { mood: null } });
+    // The same as the page closes before it was sent again.
+    lose(diary.api.update);
+    draft.write({ mood: "bad" });
+    await vi.advanceTimersByTimeAsync(0);
+    diary.api.update.mockClear();
+    draft.write({ mood: null }, "soon");
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(diary.api.update.mock.calls.find((c) => c[0] === id)![3]).toMatchObject({ mood: null });
+    expect(diary.records.get("rec_two")!.data.mood).toBeNull();
+    close();
+  });
+  it("doesn't put a corrected word in twice", async () => {
+    const diary = fakeDiary();
+    diary.put("rec_two", { date: "2026-12-30", body: body("Morning") });
+    const draft = draftFor(target(), diary.records.get("rec_two")!), close = draft.hold();
+    lose(diary.api.update);
+    draft.write({ body: body("Morning", "Lnuch") }, "soon");
+    await vi.advanceTimersByTimeAsync(600);
+    draft.write({ body: body("Morning", "Lunch") }, "soon");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(diary.text("rec_two")).toBe("Morning|Lunch");
+    expect(draft.getState().status).toBe("saved");
+    close();
+  });
+  it("deletes a new page that was emptied after it may have been saved", async () => {
+    const diary = fakeDiary();
+    for (const left of [true, false]) {
+      const draft = new EntryDraft(target(), null), close = draft.hold();
+      lose(diary.api.add);
+      draft.write({ body: body("Hello") });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(diary.records.size).toBe(1);
+      draft.write({ body: null });
+      if (left) close();
+      await vi.advanceTimersByTimeAsync(3000);
+      if (!left) close();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(diary.records.size).toBe(0);
+      expect(draft.getState().status).toBe("clean");
+      expect(draft.unsaved).toBe(false);
+    }
+  });
+  it("keeps what another window wrote in a new entry meanwhile", async () => {
+    const diary = fakeDiary(), draft = new EntryDraft(target(), null), close = draft.hold();
+    lose(diary.api.add);
+    draft.write({ body: body("Morning") });
+    await vi.advanceTimersByTimeAsync(0);
+    const [made] = diary.records.values();
+    diary.put(made.id, { ...made.data, body: body("Morning", "Lunch with Ana") });
+    draft.write({ body: body("Morning", "Back home") });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(diary.records.size).toBe(1);
+    expect(diary.text(made.id)).toBe("Morning|Lunch with Ana|Back home");
+    close();
   });
 });
 
@@ -317,6 +527,34 @@ describe("deleting diary entries", () => {
     undoRemoval("rec_b");
     await vi.advanceTimersByTimeAsync(0);
     expect(update).toHaveBeenCalledOnce();
+  });
+  it.each(["blur", "hidden"])("deletes soon after the window is left, and keeps Undo through a glance elsewhere (%s)", async (how) => {
+    const remove = vi.spyOn(journalApi, "remove").mockResolvedValue({ ok: true });
+    let here = true;
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (here || how === "blur" ? "visible" : "hidden"));
+    vi.spyOn(document, "hasFocus").mockImplementation(() => here);
+    const look = (at: boolean) => { here = at; if (how === "hidden") document.dispatchEvent(new Event("visibilitychange")); else window.dispatchEvent(new Event(at ? "focus" : "blur")); };
+    removeEntry(entry("rec_e"));
+    look(false);
+    await vi.advanceTimersByTimeAsync(500);
+    look(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(remove).not.toHaveBeenCalled();
+    look(false);
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(id, "entries", "rec_e", false, { keepalive: true });
+    look(true);
+    await vi.advanceTimersByTimeAsync(UNDO_TIME);
+    expect(remove).toHaveBeenCalledOnce();
+  });
+  it("leaves Undo alone when the keyboard goes to a frame on the page", async () => {
+    const remove = vi.spyOn(journalApi, "remove").mockResolvedValue({ ok: true });
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    removeEntry(entry("rec_g"));
+    window.dispatchEvent(new Event("blur"));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(remove).not.toHaveBeenCalled();
+    undoRemoval("rec_g");
   });
   it("deletes at once before a lock and when the page closes", async () => {
     const remove = vi.spyOn(journalApi, "remove").mockResolvedValue({ ok: true });

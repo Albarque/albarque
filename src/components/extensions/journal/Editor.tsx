@@ -73,11 +73,16 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
   const wordsOf = (from: RecordData): RichDoc => (from[fields.text] ? parseRichText(from[fields.text]) ?? emptyDoc() : promptsOf(config, pick(fields.template, from), locale));
   const [me] = useState(() => ({}));
   const [doc, setDoc] = useState(() => wordsOf(data));
+  const [theirs, setTheirs] = useState<RichDoc | null>(null);
   const [turn, setTurn] = useState(words.turn);
   if (words.turn !== turn) {
     setTurn(words.turn);
-    // Written somewhere else: in another view of this entry, or by a transcript.
-    if (words.by !== me) setDoc(wordsOf(data));
+    // Written somewhere else: in another view of this entry, in another window, or by a transcript.
+    if (words.by !== me) {
+      const next = wordsOf(data);
+      setDoc(next);
+      setTheirs(next);
+    }
   }
   const [drawing, setDrawing] = useState(false);
   const [type, setType] = useState<RichBlockType | null>(null);
@@ -129,6 +134,8 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
       if (photo) photo.focus(); else (find("[data-photo]") ?? find("[data-photos]"))?.focus({ preventScroll: true });
     }
   }, [aside]);
+  /** Resolves once the diary is open again, to whether the entry is still there. */
+  const unlocked = () => { if (draft.open) reload(); return draft.opened(); };
   /** Like words, a photo is sent again after the connection failed, and once the diary is open if its lock refused it. */
   const upload = async (photo: Blob, unwanted?: AbortSignal): Promise<string> => {
     for (let attempt = 0; draft.usable && !unwanted?.aborted;) {
@@ -136,10 +143,8 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
         return await journalApi.uploadMedia(manifest.id, photo);
       } catch (error) {
         const { status } = error as { status?: number };
-        if (status === 423) {
-          if (draft.open) reload();
-          await draft.opened();
-        } else if (status !== undefined || !await draft.again(attempt++)) throw error;
+        if (status === 423) await unlocked();
+        else if (status !== undefined || !await draft.again(attempt++)) throw error;
       }
     }
     throw new Error("gone");
@@ -215,7 +220,7 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
   const tooLong = copy("This entry is full. Start another one for the rest.", "这篇日记已经写满了，请另写一篇。", "この日記はいっぱいです。続きは新しい日記に書いてください。");
   const wentOn = copy("This entry is full, so what you said is in a new entry for the same day.", "这篇日记已经写满了，你说的内容已放进同一天的新日记。", "この日記はいっぱいなので、話した内容は同じ日の新しい日記に入れました。");
   const addAnother = (spoken: string) => {
-    const item = goOn(config, draft, spoken);
+    const item = goOn(config, draft, spoken, extras?.earlier);
     setProblem(item ? wentOn : tooLong);
     if (item) onAnother?.(item);
   };
@@ -301,7 +306,7 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
       </div>
 
       <Paper config={config} template={template} alba={data[fields.author ?? "author"] === "alba"}>
-        <RichTextEditor ref={editor} cover={bottom} emptyItem={copy("Empty item", "空白项", "空の項目")} value={doc} onChange={(next) => { if ([tooLong, wentOn].includes(draft.getState().note ?? "")) setProblem(null); writeDoc(next); }} onType={setType} onRefused={() => setProblem(tooLong)} onLeftOver={addAnother} autoFocus={autoFocus}
+        <RichTextEditor ref={editor} cover={bottom} emptyItem={copy("Empty item", "空白项", "空の項目")} value={doc} theirs={theirs} onChange={(next) => { if ([tooLong, wentOn].includes(draft.getState().note ?? "")) setProblem(null); writeDoc(next); }} onType={setType} onRefused={() => setProblem(tooLong)} onLeftOver={addAnother} autoFocus={autoFocus}
           label={copy("Your entry", "日记正文", "日記の本文")} placeholder={copy("Write about your day…", "写写今天…", "今日のことを書く…")} />
         <Photos extensionId={manifest.id} ids={photos} layout={layout} date={date} locale={locale} copy={copy} onRemove={(photo) => { setProblem(null); draft.removePhoto(photo); }} />
         {fields.layout && photos.length > 1 ? (
@@ -321,7 +326,7 @@ export function EntryEditor({ ctx, config, draft, autoFocus, companion, extras, 
       <div ref={bottom} className={styles.bar}>
         {problem ? <p className={styles.barNote} role="alert">{problem}</p> : null}
         <div ref={bar} className={styles.tools} role="toolbar" aria-label={copy("Text style", "文字样式", "文字のスタイル")} {...toolbar}>
-          {assistant && manifest.permissions.includes("ai") ? <VoiceButton extensionId={manifest.id} locale={locale} copy={copy} onText={addSpoken} /> : null}
+          {assistant && manifest.permissions.includes("ai") ? <VoiceButton extensionId={manifest.id} locale={locale} copy={copy} onText={addSpoken} onLocked={unlocked} /> : null}
           {styleButton("h", copy("Heading", "标题", "見出し"), Heading2)}
           {styleButton("li", copy("List", "列表", "リスト"), List)}
           {styleButton("todo", copy("Checklist", "清单", "チェックリスト"), ListChecks)}

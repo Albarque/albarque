@@ -9,6 +9,7 @@ import type { ResolvedBlock } from "@/lib/server/extensions/runtime";
 import { text } from "../copy";
 import { EntryPage, type JournalCtx } from "./Journal";
 import { formatDay, journalApi, localToday, type JournalConfig } from "./journal-client";
+import { useRemovals } from "./removals";
 import styles from "./journal.module.css";
 type Block = Extract<ResolvedBlock, { type: "book" }>;
 type Entry = { id: string; date: string; data: RecordData; createdAt: string };
@@ -71,7 +72,17 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
     return () => { live = false; };
   }, [ctx.manifest, block.collection, start, end, author, status]);
 
-  const pages = useMemo(() => (entries ?? []).filter((e) => withAlba || !author || e.data[author] !== "alba"), [entries, withAlba, author]);
+  const { hidden, finished } = useRemovals();
+  const pages = useMemo(() => (entries ?? []).filter((e) => !hidden.has(e.id) && (withAlba || !author || e.data[author] !== "alba")), [entries, hidden, withAlba, author]);
+  // How many entries a year has comes with the view, so that is read again once a deleted one is gone for good.
+  const { reload } = ctx, known = useRef(finished);
+  useEffect(() => {
+    if (known.current === finished) return;
+    known.current = finished;
+    reload(true);
+  }, [finished, reload]);
+  // The chosen year stays in the list when its last entry is deleted.
+  const years = block.years.some((y) => y.year === year) ? block.years : [...block.years, { year, entries: 0 }].sort((a, b) => b.year.localeCompare(a.year));
   const photos = media ? pages.reduce((n, e) => n + mediaIds(e.data[media]).length, 0) : 0;
   const pdf = Boolean(desktop()?.savePdf);
 
@@ -126,7 +137,7 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
           <legend>{c("Which days", "哪些日子", "期間")}</legend>
           <label><input type="radio" name="book-range" checked={range === "year"} onChange={() => setRange("year")} />{c("A year", "一整年", "1年分")}</label>
           <select value={year} disabled={range !== "year"} onChange={(e) => { setYear(e.target.value); setTitle(null); }} aria-label={c("Year", "年份", "年")}>
-            {(block.years.length ? block.years : [{ year: today.slice(0, 4), entries: 0 }]).map((y) => (
+            {years.map((y) => (
               <option key={y.year} value={y.year}>{y.year} · {c(entryCount(y.entries), `${y.entries} 篇`, `${y.entries}件`)}</option>
             ))}
           </select>

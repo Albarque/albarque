@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
-import { expect, it, vi } from "vitest";
+import { useEffect, useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyDoc, RICH_LIMITS, type RichDoc } from "@/lib/extensions/journal";
 import { RichTextEditor, RichTextView, type RichTextHandle } from "./RichText";
 
@@ -67,6 +67,42 @@ it("leaves an input method alone until it is done, then keeps what it wrote", ()
   (page().children[0].firstChild as Text).data = "今日は";
   fireEvent.compositionEnd(page());
   expect(seen.mock.lastCall![0]).toEqual(doc("今日は"));
+});
+
+it("leaves the letters being composed where the browser put them, until the word is done", () => {
+  const seen = vi.fn();
+  const view = render(<Page start={doc("abc\n")} seen={seen} />);
+  /** Chromium composes after a line break, and over several paragraphs, in a text node of its own. */
+  const compose = (after: Node, letters: string) => {
+    const text = document.createTextNode(letters[0]);
+    fireEvent.compositionStart(page());
+    after.parentNode!.insertBefore(text, after.nextSibling);
+    for (let i = 1; i <= letters.length; i++) {
+      text.data = letters.slice(0, i);
+      document.getSelection()!.collapse(text, i);
+      fireEvent(page(), new InputEvent("input", { inputType: "insertCompositionText", data: text.data, bubbles: true }));
+      expect(text.isConnected).toBe(true);
+      expect(document.getSelection()!.anchorNode).toBe(text);
+    }
+    return text;
+  };
+  page().children[0].lastChild!.remove(); // the <br> that kept the empty line open
+  compose(page().children[0].firstChild!, "にほ").data = "日本";
+  fireEvent.compositionEnd(page());
+  expect(lines()).toEqual(["p:abc\n日本"]);
+  expect(seen.mock.lastCall![0]).toEqual(doc("abc\n日本"));
+  view.unmount();
+  render(<Page start={doc("first", "second")} seen={seen} />);
+  const [first, second] = page().children;
+  (first.firstChild as Text).data = "fir";
+  const rest = document.createElement("span");
+  rest.textContent = "ond";
+  first.append(rest);
+  second.remove();
+  compose(first.firstChild!, "にほ").data = "日本";
+  fireEvent.compositionEnd(page());
+  expect(lines()).toEqual(["p:fir日本ond"]);
+  expect(seen.mock.lastCall![0]).toEqual(doc("fir日本ond"));
 });
 
 it("pastes as plain paragraphs and never as markup", () => {
@@ -224,4 +260,113 @@ it("takes back what an input method wrote past the end of a full entry, and lets
   last().data = before.slice(0, -1);
   fireEvent(page(), new InputEvent("input", { inputType: "deleteContentBackward", bubbles: true }));
   expect(last().data).toBe(before.slice(0, -1));
+});
+
+it("changes only the line that was pressed three times", () => {
+  const list: RichDoc = { v: 1, blocks: [{ t: "todo", text: "Buy milk", done: false }, { t: "todo", text: "Post letter", done: true }] };
+  /** Chromium ends the selection of a whole paragraph at the start of the next one. */
+  const pressThrice = (backward = false) => {
+    fireEvent.mouseDown(page().children[0], { detail: 3 });
+    const from = page().children[0].firstChild!, to = page().children[1];
+    if (backward) document.getSelection()!.setBaseAndExtent(to, 0, from, 0); else document.getSelection()!.setBaseAndExtent(from, 0, to, 0);
+    fireEvent(document, new Event("selectionchange"));
+    fireEvent.mouseUp(page().children[0], { detail: 3 });
+  };
+  for (const backward of [false, true]) {
+    const view = render(<Page start={list} seen={vi.fn()} />);
+    pressThrice(backward);
+    expect(document.getSelection()!.toString()).toBe("Buy milk");
+    press("insertUnorderedList");
+    expect(lines()).toEqual(["li:Buy milk", "todo:Post letter"]);
+    pressThrice(backward);
+    press("deleteContentBackward");
+    expect(lines()).toEqual(["li:", "todo:Post letter"]);
+    expect(page().children[1]).toHaveAttribute("data-done", "true");
+    view.unmount();
+  }
+  // A selection dragged to the start of a line takes the line break with it, as it always did.
+  render(<Page start={list} seen={vi.fn()} />);
+  fireEvent.mouseDown(page().children[0], { detail: 1 });
+  document.getSelection()!.setBaseAndExtent(page().children[0].firstChild!, 0, page().children[1].firstChild!, 0);
+  fireEvent.mouseUp(page().children[1], { detail: 1 });
+  press("deleteContentBackward");
+  expect(lines()).toEqual(["todo:Post letter"]);
+});
+
+describe("words another window wrote", () => {
+  let handle: RichTextHandle | null = null, come: (next: RichDoc) => void, seen: RichDoc[] = [];
+  function Shared({ start }: { start: RichDoc }) {
+    const [value, setValue] = useState(start);
+    const [theirs, setTheirs] = useState<RichDoc | null>(null);
+    useEffect(() => { come = (next) => act(() => { setValue(next); setTheirs(next); }); }, []);
+    return <><RichTextEditor ref={(h) => { handle = h; }} value={value} theirs={theirs} onChange={(next) => { setValue(next); seen.push(next); }} label="Entry" placeholder="Write" autoFocus /><button>Elsewhere</button></>;
+  }
+  const at = () => { const { anchorNode, anchorOffset } = document.getSelection()!; return [anchorNode?.textContent, anchorOffset]; };
+  beforeEach(() => { seen = []; });
+  it("go in without moving the caret or the focus", () => {
+    render(<Shared start={doc("Morning", "Back home")} />);
+    caretAt(1, 4);
+    come(doc("Morning", "Lunch", "Back home"));
+    expect(lines()).toEqual(["p:Morning", "p:Lunch", "p:Back home"]);
+    expect(page()).toHaveFocus();
+    expect(at()).toEqual(["Back home", 4]);
+    press("insertText", "!");
+    expect(lines()[2]).toBe("p:Back! home");
+    // Where the paragraph itself was changed, the caret stays at the same place in it.
+    come(doc("Morning", "Lunch", "Back! home at six"));
+    expect(at()).toEqual(["Back! home at six", 5]);
+    expect(seen).toHaveLength(1);
+  });
+  it("leave the empty line alone that someone is about to write on", () => {
+    render(<Shared start={doc("Morning")} />);
+    caretAt(0, 7);
+    press("insertParagraph");
+    come(doc("Morning", "Lunch"));
+    press("insertText", "B");
+    expect(lines()).toEqual(["p:Morning", "p:Lunch", "p:B"]);
+    expect(seen.at(-1)).toEqual(doc("Morning", "Lunch", "B"));
+  });
+  it("stay when something written here is undone", () => {
+    render(<Shared start={doc("Morning")} />);
+    caretAt(0, 7);
+    press("insertParagraph");
+    write("Back");
+    come(doc("Morning", "Lunch", "Back"));
+    fireEvent.keyDown(page(), { key: "z", ctrlKey: true });
+    fireEvent.keyDown(page(), { key: "z", ctrlKey: true });
+    expect(lines()).toEqual(["p:Morning", "p:Lunch"]);
+    fireEvent.keyDown(page(), { key: "y", ctrlKey: true });
+    fireEvent.keyDown(page(), { key: "y", ctrlKey: true });
+    expect(lines()).toEqual(["p:Morning", "p:Lunch", "p:Back"]);
+  });
+  it("wait for an input method to finish its word, and are saved with it meanwhile", () => {
+    render(<Shared start={doc("朝", "")} />);
+    page().children[1].replaceChildren(document.createTextNode("に"));
+    const text = page().children[1].firstChild as Text;
+    fireEvent.compositionStart(page());
+    document.getSelection()!.collapse(text, 1);
+    fireEvent(page(), new InputEvent("input", { inputType: "insertCompositionText", data: "に", bubbles: true }));
+    come(doc("朝", "昼", "に"));
+    expect(text.isConnected).toBe(true);
+    text.data = "にほ";
+    document.getSelection()!.collapse(text, 2);
+    fireEvent(page(), new InputEvent("input", { inputType: "insertCompositionText", data: "にほ", bubbles: true }));
+    expect(seen.at(-1)).toEqual(doc("朝", "昼", "にほ"));
+    expect(text.isConnected).toBe(true);
+    text.data = "日本";
+    document.getSelection()!.collapse(text, 2);
+    fireEvent.compositionEnd(page());
+    expect(lines()).toEqual(["p:朝", "p:昼", "p:日本"]);
+    expect(at()).toEqual(["日本", 2]);
+    expect(seen.at(-1)).toEqual(doc("朝", "昼", "日本"));
+  });
+  it("replace a page nobody is writing on as they are", () => {
+    render(<Shared start={doc("Morning", "", "")} />);
+    act(() => screen.getByRole("button", { name: "Elsewhere" }).focus());
+    come(doc("Morning", "Lunch"));
+    expect(lines()).toEqual(["p:Morning", "p:Lunch"]);
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+    act(() => handle!.focus("back"));
+    expect(seen).toEqual([]);
+  });
 });

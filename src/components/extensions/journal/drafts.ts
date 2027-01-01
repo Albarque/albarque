@@ -1,4 +1,4 @@
-import { isBlankEntry, joinMediaIds, MEDIA_LIMIT, mediaIds, mergeMediaIds } from "@/lib/extensions/journal";
+import { isBlankEntry, joinMediaIds, MEDIA_LIMIT, mediaIds, mergeMediaIds, mergeRichText } from "@/lib/extensions/journal";
 import type { JournalFields } from "@/lib/extensions/manifest";
 import type { RecordData } from "@/lib/extensions/records";
 import { currentUndoScope } from "../pending-writes";
@@ -42,6 +42,8 @@ export type DraftState = {
 export type DraftTarget = { extensionId: string; collection: string; dateField: string; fields: JournalFields; date: string };
 export type DraftRecord = { id: string; data: RecordData; updatedAt?: string };
 type Failure = { status?: number; body?: { error?: string } };
+/** A save as it goes to the diary: the page it holds, the fields of it that are sent, and what those were made from. */
+type Sending = { page: RecordData; changed: RecordData; was: { was?: RecordData } };
 
 /** What this page holds for one signed-in account. A new account starts with nothing. */
 type Desk = {
@@ -101,11 +103,17 @@ export class EntryDraft {
   private firstChange = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<boolean> | null = null;
+  /** The last save, until its answer comes. When none came, the diary may have it or not. */
+  private sending: Sending | null = null;
+  /** Nobody is writing in it any more, so it goes if it turns out to be empty. */
+  private left = false;
   /** An emptied entry is being deleted. What is written meanwhile waits, because it belongs in a new one. */
   private going = false;
   /** Waiting for the last photo to arrive, or for the diary to be opened again. */
   private arrivals: (() => void)[] = [];
   private openings: (() => void)[] = [];
+  /** How much is on its way to it that waits for the lock. */
+  private locked = 0;
   /** The entry as pages show it, what that was worked out from, and whether anything is on it. */
   private page: RecordData;
   private drawn: { held: RecordData; aside: string | null };
@@ -138,9 +146,10 @@ export class EntryDraft {
   /** Whether it can still be sent: not deleted, and not under another account's session. */
   get usable() { return !this.gone && this.owner === account(); }
   /** Whether there is something to send. A new page with nothing on it is not an entry yet. */
-  get unsaved() { return !this.gone && !this.paused && this.wanted !== null && !(!this.id && this.empty); }
-  private get busy() { return this.holders > 0 || this.running !== null || this.unsaved || this.adding > 0 || this.aside !== null; }
-  get inUse() { return this.busy || this.note !== null; }
+  get unsaved() { return !this.gone && !this.paused && (this.sending !== null || (this.wanted !== null && !(!this.id && this.empty))); }
+  private get working() { return this.running !== null || this.unsaved || this.adding > 0 || this.aside !== null; }
+  private get busy() { return this.holders > 0 || this.working; }
+  get inUse() { return this.busy || this.note !== null || this.locked > 0; }
   /** How many more photos fit. */
   get room() { return MEDIA_LIMIT - this.photosIn(this.data).length - this.adding; }
 
@@ -213,8 +222,8 @@ export class EntryDraft {
     clearTimeout(this.timer);
     this.draw();
     const { status } = this.state;
-    // An empty new page has nothing to save, whatever happened to the words that were on it.
-    this.show(!this.id && this.empty ? "clean" : this.unsaved && status !== "failed" && status !== "locked" ? "waiting" : status);
+    // An empty new page has nothing to save, whatever happened to the words that were on it, unless the diary may have them.
+    this.show(!this.id && this.empty && !this.sending ? "clean" : this.unsaved && status !== "failed" && status !== "locked" ? "waiting" : status);
     if (!this.unsaved) return;
     this.firstChange ||= Date.now();
     const delay = when === "now" ? 0 : Math.max(0, Math.min(DELAY, this.firstChange + LONGEST_WAIT - Date.now()));
@@ -300,31 +309,40 @@ export class EntryDraft {
   }
   private changedIn(data: RecordData) { return Object.fromEntries(Object.entries(data).filter(([name, value]) => !same(value, this.saved[name]))); }
 
-  /** For a change to the photos, those it was made from. Another window's changes to them then stay. */
-  private wasIn(changed: RecordData) {
-    const { media } = this.target.fields;
-    return media && media in changed ? { was: { [media]: this.saved[media] ?? null } } : {};
+  /**
+   * What to send for `page`. With the photos and the words goes what they were made from, so that what
+   * another window did to them stays. A field the diary may have from a save without an answer goes again.
+   */
+  private asking(page: RecordData): Sending {
+    const { dateField, date, fields: { media, text } } = this.target, { id, sending } = this;
+    const again = id && sending ? Object.keys(sending.changed).map((name) => [name, page[name] ?? null]) : [];
+    const changed = id ? { ...Object.fromEntries(again), ...this.changedIn(page) } : { ...page, [dateField]: date };
+    const from = id ? this.saved : sending?.page ?? {};
+    const was = Object.fromEntries([media, text].filter((name) => name && name in changed).map((name) => [name, from[name!] ?? null]));
+    return { page, changed, was: Object.keys(was).length ? { was } : {} };
   }
 
   private async send(): Promise<boolean> {
-    while (this.unsaved && this.wanted) {
+    while (this.unsaved) {
       if (this.owner !== account()) { this.forget(); return false; }
-      const data = this.wanted;
+      // First as it was, so that it is known what the diary has. What changed since is sent after it.
+      const again = this.sending !== null, sending = this.sending ?? this.asking(this.held), { page: data, changed, was } = sending;
       this.firstChange = 0;
       if (!this.attempts) this.show("saving");
       try {
-        const { extensionId, collection, dateField, date } = this.target;
-        const changed = this.changedIn(data);
+        const { extensionId, collection } = this.target;
         if (!this.id || Object.keys(changed).length) {
-          const record = this.id ? await journalApi.update(extensionId, collection, this.id, changed, this.wasIn(changed))
-            : await journalApi.add(extensionId, collection, { ...data, [dateField]: date }, { key: this.key });
+          this.sending = sending;
+          const record = this.id ? await journalApi.update(extensionId, collection, this.id, changed, was)
+            : await journalApi.add(extensionId, collection, changed, { key: this.key, ...was });
+          this.sending = null;
           if (!this.id) made++;
           this.id = record.id;
           const { media, text } = this.target.fields;
           const kept = { ...this.saved, ...data, ...record.data };
-          // The diary leaves an empty field out, also when it was another window that took off the last photo.
-          if (media && media in changed) kept[media] = record.data[media] ?? null;
-          this.settleOn(kept, data, text in changed);
+          // The diary leaves an empty field out, also when it was another window that took off the last photo or word.
+          for (const name of [media, text]) if (name && name in changed) kept[name] = record.data[name] ?? null;
+          this.settleOn(kept, data);
           this.updatedAt = record.updatedAt ?? new Date().toISOString();
           this.savedAt = Date.now();
           if (!this.gone) this.register();
@@ -332,30 +350,38 @@ export class EntryDraft {
         this.attempts = 0;
         if (this.wanted === data) this.wanted = null;
       } catch (error) {
+        const { status, body } = error as Failure;
+        // An answer says that the diary doesn't have it. One that only came the second time may not.
+        if (status === 400 || (status !== undefined && !again)) this.sending = null;
         if (this.gone) return false;
         // Being deleted here too: Undo sends it again, and finds out then.
         if (this.paused) return false;
-        const { status, body } = error as Failure;
         // Deleted somewhere else while it was being written here: keep the words as a new entry.
         if (status === 404 && body?.error === "not_found" && this.id) { this.startOver(); continue; }
         if (status === 423) { this.show("locked"); return false; }
         // Emptied meanwhile: there is nothing left to save on the new page.
-        if (!this.id && this.empty) { this.attempts = 0; this.show("clean"); return true; }
+        if (!this.id && this.empty && !this.sending) { this.attempts = 0; this.show("clean"); return true; }
         // The server read it and won't keep it as it is, so sending the same again can't help.
-        if (status === 400) { this.show("refused"); return false; }
+        if (status === 400) {
+          if (again && this.wanted !== data) continue;
+          this.show("refused");
+          return false;
+        }
         this.show("failed");
         this.timer = setTimeout(() => void this.flush(), RETRIES[Math.min(this.attempts++, RETRIES.length - 1)]);
         return false;
       }
     }
     if (!this.gone) this.show(this.id ? "saved" : "clean");
+    if (this.left && this.empty) void this.leave();
     return true;
   }
   /**
    * The diary has `record` after `sent` was saved. Only what was changed here meanwhile goes on top,
-   * so what another window did to the rest of the entry isn't undone by the next save.
+   * so what another window did to the rest of the entry isn't undone by the next save. Words it wrote
+   * come onto the page.
    */
-  private settleOn(record: RecordData, sent: RecordData, wrote: boolean) {
+  private settleOn(record: RecordData, sent: RecordData) {
     const { text, media } = this.target.fields, had = this.held[text], was = this.saved;
     if (media) this.over += this.photosIn(sent).filter((id) => !this.photosIn(was).includes(id) && !this.photosIn(record).includes(id)).length;
     this.saved = record;
@@ -363,12 +389,20 @@ export class EntryDraft {
     if (this.wanted === sent) this.wanted = null;
     else if (this.wanted) this.wanted = { ...record, ...later };
     if (media && this.wanted && media in later) this.wanted[media] = mergeMediaIds(sent[media], later[media], record[media]);
-    if (!wrote && !same(this.held[text], had)) this.words = { turn: this.words.turn + 1, by: null };
+    if (this.wanted && text in later) this.wanted[text] = mergeRichText(sent[text], later[text], record[text]);
+    if (!same(this.held[text], had)) this.words = { turn: this.words.turn + 1, by: null };
   }
   /** Its entry is no longer in the diary, so what is written from now on makes a new one. */
   private startOver() {
     this.unregister();
-    this.saved = { ...this.held };
+    const { media } = this.target.fields;
+    // The entry's photos went with it and can't be used again. Those added since can.
+    const photos = media ? mediaIds(mergeMediaIds(this.saved[media], this.held[media], null)) : [];
+    if (this.aside && !photos.includes(this.aside.id)) { clearTimeout(this.aside.timer); this.aside = null; }
+    this.saved = { ...this.held, ...this.withPhotos(photos) };
+    if (this.wanted) this.wanted = this.saved;
+    this.sending = null;
+    this.draw();
     if (this.empty) this.wanted = null;
     this.id = null;
     this.key = crypto.randomUUID();
@@ -387,12 +421,14 @@ export class EntryDraft {
       this.wanted = { ...this.held, ...this.withPhotos(this.photosIn(this.held).filter((photo) => photo !== id)) };
       this.show();
     }
-    if (!this.unsaved || !this.wanted || this.owner !== account()) return;
-    const { extensionId, collection, dateField, date } = this.target;
-    const changed = this.changedIn(this.wanted);
+    if (!this.unsaved || this.owner !== account()) return;
+    const { extensionId, collection } = this.target;
+    const sending = this.asking(this.held), { changed, was } = sending;
     if (this.id && !Object.keys(changed).length) return;
-    void (this.id ? journalApi.update(extensionId, collection, this.id, changed, { keepalive: true, ...this.wasIn(changed) })
-      : journalApi.add(extensionId, collection, { ...this.wanted, [dateField]: date }, { key: this.key, keepalive: true })).catch(() => undefined);
+    // The page can also come back.
+    if (!this.running) this.sending = sending;
+    void (this.id ? journalApi.update(extensionId, collection, this.id, changed, { keepalive: true, ...was })
+      : journalApi.add(extensionId, collection, changed, { key: this.key, keepalive: true, ...was })).catch(() => undefined);
   }
 
   /** Move the entry to another day. */
@@ -412,6 +448,7 @@ export class EntryDraft {
    */
   readonly hold = (onEmptied?: () => void) => {
     this.holders++;
+    this.left = false;
     this.onEmptied = onEmptied;
     this.register();
     return () => {
@@ -432,14 +469,15 @@ export class EntryDraft {
       if (this.id && this.empty && this.onEmptied) { this.returnPhoto(); this.onEmptied(); return; }
       this.settlePhoto();
     }
-    if (!this.empty) { await this.flush(); return; }
-    if (this.running) await this.running;
-    if (!this.idle) return;
-    if (this.id) await this.discard(); else if (this.empty) this.unregister();
+    this.left = true;
+    // Also when it is empty: another window may have written in it, and then it stays.
+    if (!await this.flush() || !this.idle) return;
+    if (this.id) await this.discard(); else if (!this.inUse) this.unregister();
   }
   /** Take an entry with nothing on it out of the diary. Resolves to whether it went. */
   private async discard(): Promise<boolean> {
     while (this.running) await this.running;
+    if (this.id && this.empty && this.unsaved && !await this.flush()) return false;
     const { id, target: { extensionId, collection, fields } } = this;
     if (!id || !this.empty || !this.usable || this.paused) return false;
     clearTimeout(this.timer);
@@ -467,14 +505,24 @@ export class EntryDraft {
     });
   }
 
-  /** What a list from the server says, unless that is older or somebody is writing here. */
+  /** What a list from the server says, unless that is older or something here isn't saved. An open page takes only what is newer. */
   adopt(date: string, record: DraftRecord) {
-    if (this.busy || this.paused || (record.updatedAt && this.updatedAt && record.updatedAt < this.updatedAt)) return;
+    if (this.working || this.paused || (record.updatedAt && this.updatedAt && record.updatedAt < this.updatedAt)) return;
+    if (this.holders && !((record.updatedAt ?? "") > this.updatedAt)) return;
+    const { text, template } = this.target.fields, before = this.saved;
     this.saved = record.data;
     this.updatedAt = record.updatedAt ?? "";
     this.target.date = date;
-    this.words = { turn: this.words.turn + 1, by: null };
+    // The words on the page, and the caret in them, are left alone unless they changed.
+    if (!same(before[text], record.data[text]) || (template && !same(before[template], record.data[template]))) this.words = { turn: this.words.turn + 1, by: null };
     this.show("clean", true);
+  }
+  /** Read an open entry again: another window, or a phone, may have written in it. */
+  async refresh() {
+    if (!this.id || !this.holders || this.working || !this.usable) return;
+    const { extensionId, collection, date } = this.target;
+    const record = (await journalApi.day(extensionId, collection, date).catch(() => [])).find(({ id }) => id === this.id);
+    if (record && this.usable) this.adopt(this.target.date, record);
   }
   /** Whether a list for its day should have it, though the server's doesn't yet. */
   get missing() { return this.id ? this.inUse || Date.now() - this.savedAt < JUST_SAVED : this.unsaved || this.pending; }
@@ -502,12 +550,20 @@ export class EntryDraft {
     for (const done of [...this.arrivals.splice(0), ...this.openings.splice(0)]) done();
     this.reshape();
   }
-  /** Resolves when a locked diary has been opened again, or there is nothing left to wait for. */
-  opened() { return new Promise<void>((done) => { if (this.usable) this.openings.push(done); else done(); }); }
+  private woken() { return new Promise<void>((done) => { if (this.usable) this.openings.push(done); else done(); }); }
+  /** Resolves when a locked diary has been opened again, to whether this can still be written in. It stays within reach until then, so that the page shown after the PIN is this one. */
+  async opened() {
+    if (!this.usable) return false;
+    this.locked++;
+    this.register();
+    await this.woken();
+    this.locked--;
+    return this.usable;
+  }
   /** Waits before a photo is sent again after the connection failed. Resolves to false once that was tried often enough. */
   async again(attempt: number) {
     if (attempt >= RETRIES.length) return false;
-    await Promise.race([this.opened(), new Promise((resolve) => setTimeout(resolve, RETRIES[attempt]))]);
+    await Promise.race([this.woken(), new Promise((resolve) => setTimeout(resolve, RETRIES[attempt]))]);
     return true;
   }
   /** The diary is open, or the connection is back. */
@@ -561,10 +617,13 @@ if (typeof window !== "undefined") {
   // words are saved as soon as attention leaves the window.
   window.addEventListener("blur", flushAll);
   window.addEventListener("online", () => resumeDrafts());
+  // Until attention is back, the same entry can be written in elsewhere.
+  const catchUp = () => { for (const draft of of()) void draft.refresh(); };
+  window.addEventListener("focus", catchUp);
   let away: ReturnType<typeof setTimeout> | undefined;
   document.addEventListener("visibilitychange", () => {
     clearTimeout(away);
-    if (document.visibilityState !== "hidden") return;
+    if (document.visibilityState !== "hidden") { catchUp(); return; }
     flushAll();
     // A glance at another window leaves a removed photo's Undo alone.
     away = setTimeout(() => { for (const draft of of()) draft.settlePhoto(); }, AWAY);

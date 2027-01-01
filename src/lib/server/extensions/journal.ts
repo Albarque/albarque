@@ -53,7 +53,7 @@ export async function journalPage(context: ExtensionContext, query: JournalQuery
   }
   const entries = found.map((record) => journalEntry(context, collection, fields, record, true));
   if (companion && entries.length) {
-    const mentions = await mentionsOf(context, entries.map((e) => e.id), entries[entries.length - 1].date, entries[0].date);
+    const mentions = await mentionsOf(context, entries.map((e) => e.id));
     for (const entry of entries) entry.mentions = mentions.filter((m) => m.data.entry === entry.id).map(mentionOf);
   }
   return { entries, next, ...(companion ? { companion } : {}) };

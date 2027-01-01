@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { diaryExtension } from "@/lib/extensions/bundled/diary";
 import { copyFor } from "./copy";
 import { EntryDraft } from "./journal/drafts";
 import { journalApi } from "./journal/journal-client";
-import { lockApi, LockScreen, LockSettingsBlock } from "./Lock";
+import { lockApi, LockScreen, LockSettingsBlock, useLockKeeper } from "./Lock";
 
 const copy = copyFor("en");
 let id = "";
@@ -64,4 +64,29 @@ it("shows a lock time only once it is kept", async () => {
   reply = () => ({ body: { enabled: true, unlocked: true, minutes: 5 } });
   fireEvent.click(screen.getByRole("radio", { name: "5 min" }));
   await waitFor(() => expect(screen.getByRole("radio", { name: "5 min" })).toBeChecked());
+});
+
+it.each([1, 5, 15, 60])("stays open while someone is writing, and closes after %i min without activity", async (minutes) => {
+  vi.useFakeTimers();
+  try {
+    // The server's rule: each touch in time keeps it open for that long again.
+    let until = Date.now() + minutes * 60_000;
+    reply = ({ action }) => {
+      const unlocked = Date.now() < until;
+      if (action === "touch" && unlocked) until = Date.now() + minutes * 60_000;
+      return { body: { enabled: true, unlocked, minutes } };
+    };
+    const onLocked = vi.fn();
+    renderHook(() => useLockKeeper(id, true, onLocked));
+    for (let spent = 0; spent < (minutes * 2 + 1) * 60_000; spent += 400) {
+      fireEvent.keyDown(window, { key: "a" });
+      await vi.advanceTimersByTimeAsync(400);
+    }
+    expect(onLocked).not.toHaveBeenCalled();
+    // At the latest when the page next asks.
+    await vi.advanceTimersByTimeAsync(minutes * 60_000 + 31_000);
+    expect(onLocked).toHaveBeenCalled();
+    // Writing doesn't ask the server at every key.
+    expect(actions.filter((action) => action === "touch").length).toBeLessThan((minutes * 2 + 1) * 12);
+  } finally { vi.useRealTimers(); }
 });

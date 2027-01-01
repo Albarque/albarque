@@ -6,6 +6,8 @@
  */
 
 const LATIN_ACCENTS = /[\u0300-\u036f]/g;
+/** A character, with a voicing mark that is a character of its own: half-width ｶﾞ, or か followed by a combining mark. */
+const CHARACTER = /[^][\u3099\u309a\uff9e\uff9f]?/gu;
 /** One character as search compares it. It can become several characters, or none. */
 function foldCharacter(character: string) {
   // Only Latin accents go: removing every mark would also turn が into か.
@@ -16,7 +18,7 @@ function fold(text: string) {
   let folded = "";
   const from: number[] = [];
   let at = 0;
-  for (const character of text) {
+  for (const [character] of text.matchAll(CHARACTER)) {
     const next = foldCharacter(character);
     folded += next;
     for (let i = 0; i < next.length; i++) from.push(at);

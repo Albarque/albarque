@@ -17,7 +17,7 @@ const base = (id: string) => `/api/extensions/${encodeURIComponent(id)}`;
 const KEEPALIVE_LIMIT = 60_000;
 /** Options for a save sent as the page closes. */
 type Last = { keepalive?: boolean };
-/** The photos a change was made from. */
+/** The photos and words a change was made from. What another window did to them meanwhile is kept. */
 type Was = { was?: RecordData };
 function send(method: string, body: unknown, last: Last = {}): RequestInit {
   const text = JSON.stringify(body);
@@ -47,8 +47,8 @@ export const journalApi = {
     return all;
   },
   /** `key` names a new entry, so sending it again after a lost reply never makes two. */
-  add: (extensionId: string, collection: string, data: RecordData, { key, ...last }: Last & { key?: string } = {}) =>
-    fetch(`${base(extensionId)}/records`, send("POST", { collection, data, timeZone: deviceTimeZone(), ...(key ? { key } : {}) }, last))
+  add: (extensionId: string, collection: string, data: RecordData, { key, was, ...last }: Last & Was & { key?: string } = {}) =>
+    fetch(`${base(extensionId)}/records`, send("POST", { collection, data, timeZone: deviceTimeZone(), ...(key ? { key } : {}), ...(was ? { was } : {}) }, last))
       .then((r) => json<{ record: StoredRecord }>(r)).then((r) => r.record),
   update: (extensionId: string, collection: string, recordId: string, data: RecordData, { was, ...last }: Last & Was = {}) =>
     fetch(`${base(extensionId)}/records/${encodeURIComponent(recordId)}`, send("PATCH", { collection, data, ...(was ? { was } : {}) }, last))

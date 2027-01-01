@@ -1,5 +1,5 @@
 import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { diaryExtension } from "@/lib/extensions/bundled/diary";
 import type { ExtensionManifest } from "@/lib/extensions/manifest";
 import type { JournalPage } from "@/lib/server/extensions/journal";
@@ -8,7 +8,7 @@ import { copyFor } from "../copy";
 import { failure, fakeDialogs, fakeDiary, fields, photo, png, putAway, words, type FakeDiary } from "./diary-test-support";
 import { EntryDraft } from "./drafts";
 import { MonthBlock } from "./Entries";
-import { journalApi, type PageQuery } from "./journal-client";
+import { journalApi, shiftDate, type PageQuery } from "./journal-client";
 
 const entry = (id: string, date: string, text: string, mood = "good"): JournalEntry =>
   ({ id, date, excerpt: text, mark: mood, media: [], data: { date, author: "you", mood, body: JSON.stringify({ v: 1, blocks: [{ t: "p", text }] }) }, createdAt: `${date}T10:00:00Z`, updatedAt: `${date}T10:00:00Z` }) as unknown as JournalEntry;
@@ -81,6 +81,9 @@ it("starts a search from the newest entry, however far down someone had scrolled
 });
 
 it("filters by mood and goes to a day chosen in the calendar", async () => {
+  // The calendar opens on the month it is.
+  vi.useFakeTimers({ now: new Date(2026, 2, 25, 12), toFake: ["Date"] });
+  onTestFinished(() => { vi.useRealTimers(); });
   show();
   await screen.findByText("Rain all day");
   fireEvent.click(within(screen.getByRole("group", { name: "Show only" })).getByRole("button", { name: "Bad" }));
@@ -425,6 +428,40 @@ describe("with a diary behind it", () => {
     await wait(100);
     expect(screen.queryByRole("alert")).toBeNull();
   });
+  it("starts its calendar where the list starts, whatever year was looked at before", async () => {
+    diary.put("rec_1", { date: "2026-03-02", author: "you", body: words("This spring") });
+    open("2024-01");
+    await wait(10);
+    // Over the calendar, and over the entries.
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["March 2026", "March 2026"]);
+    expect(day(/March 2,.*written/)).toBeVisible();
+  });
+  it("keeps the place of someone who is far down the list", async () => {
+    for (let n = 0; n < 560; n++) diary.put(`rec_${n}`, { date: shiftDate("2026-03-24", -n), author: "you", body: words(`Day ${n}.`) });
+    // At most 500 entries come at a time. The first read stands for someone who scrolled past that.
+    let most = 520;
+    diary.api.page.mockImplementation(async (_e, query) => {
+      const all = diary.list(query), limit = most === 500 ? Math.min(most, query.limit!) : most;
+      most = 500;
+      return { entries: all.slice(0, limit), next: all[limit] ? { to: all[limit].date, skip: 0 } : null };
+    });
+    open();
+    await wait(10);
+    const count = () => document.querySelectorAll("article").length;
+    expect(count()).toBe(520);
+    const old = () => within(screen.getByText("Day 510.").closest("article")!);
+    fireEvent.click(old().getByRole("button", { name: "Edit" }));
+    fireEvent.click(old().getByRole("button", { name: "Great" }));
+    fireEvent.click(old().getByRole("button", { name: "Done" }));
+    await wait(1000);
+    expect(diary.records.get("rec_510")!.data.mood).toBe("great");
+    expect(count()).toBe(520);
+    expect(old().getByRole("button", { name: "Edit" })).toHaveFocus();
+    fireEvent.click(screen.getByText("Show more"));
+    await wait(10);
+    expect(count()).toBe(535);
+    expect(screen.getByText("Day 534.")).toBeVisible();
+  }, 30_000);
   it("finds the way back to this month in one press", async () => {
     open();
     await wait(10);

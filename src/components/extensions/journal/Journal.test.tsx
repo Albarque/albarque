@@ -11,6 +11,7 @@ import { useDay } from "./Day";
 import { EntryDraft } from "./drafts";
 import { ComposerBlock, EntryEditor, OnThisDayBlock, PixelsBlock } from "./Journal";
 import { journalApi, localToday, shiftDate } from "./journal-client";
+import { MapBlock } from "./PlacesMap";
 import { removeEntry, undoRemoval } from "./removals";
 
 const fields = diaryExtension.calendarLayer!.fields;
@@ -184,6 +185,41 @@ describe("the book and the year", () => {
     expect(screen.getByText("2025 · 2 entries")).toBeInTheDocument();
     render(<PixelsBlock ctx={ctx()} block={{ type: "pixels", label: "Year", collection: "entries", fields, year: "2026", days: [{ date, mark: null, media: null, excerpt: "", count: 1 }] }} />);
     expect(screen.getByText("1 day written")).toBeVisible();
+  });
+  it("leaves an entry out of the book as soon as it is deleted, and counts its year again once it is gone", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 5, 1, 12) });
+    try {
+      const context = ctx();
+      vi.spyOn(journalApi, "range").mockResolvedValue([stored("rec_book", { date, body: body("Keep me") }), stored("rec_unwanted", { date, body: body("Not in the book") })]);
+      const book = (entries: number): Block<"book"> => ({ type: "book", label: "Book", collection: "entries", fields, years: entries ? [{ year: "2026", entries }, { year: "2025", entries: 1 }] : [{ year: "2025", entries: 1 }] });
+      removeEntry({ extensionId: manifest.id, collection: "entries", id: "rec_unwanted", date, forget: false });
+      const view = render(<BookBlock ctx={context} block={book(2)} />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(screen.getByText("Keep me")).toBeVisible();
+      expect(screen.queryByText("Not in the book")).toBeNull();
+      expect(screen.getByText(/^1 entry and 0 photos\./)).toBeVisible();
+      expect(context.reload).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(11_000));
+      expect(journalApi.remove).toHaveBeenCalledOnce();
+      expect(screen.queryByText("Not in the book")).toBeNull();
+      // The title and other choices stay, so the page isn't drawn anew.
+      expect(context.reload).toHaveBeenCalledExactlyOnceWith(true);
+      view.rerender(<BookBlock ctx={context} block={book(0)} />);
+      expect(screen.getByRole("combobox", { name: "Year" })).toHaveDisplayValue("2026 · 0 entries");
+    } finally { vi.useRealTimers(); }
+  });
+  it("leaves a deleted entry off the map", () => {
+    const entries = [entryOn("rec_pin", "2026-05-04", "By the sea"), entryOn("rec_pin_gone", "2026-05-05", "Gone")];
+    const pin = (key: string, ids: string[]) => ({ key, label: key, lat: 1, lon: 1, entries: ids });
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    try {
+      render(<MapBlock ctx={ctx()} block={{ type: "map", label: "Places", collection: "entries", fields, pins: [pin("Harbour", ["rec_pin", "rec_pin_gone"]), pin("Museum", ["rec_pin_gone"])], entries, people: [], waiting: 0, unfound: [], lookups: false }} />);
+      expect(screen.getByText("2 places")).toBeVisible();
+      act(() => removeEntry({ extensionId: manifest.id, collection: "entries", id: "rec_pin_gone", date: "2026-05-05", forget: false }));
+      expect(screen.getByText("1 place")).toBeVisible();
+      act(() => undoRemoval("rec_pin_gone"));
+      expect(screen.getByText("2 places")).toBeVisible();
+    } finally { vi.unstubAllGlobals(); }
   });
   it("moves over the year with the arrow keys as one Tab stop", () => {
     render(<PixelsBlock ctx={ctx()} block={{ type: "pixels", label: "Year", collection: "entries", fields, year: "2025", days: [{ date: "2025-01-31", mark: "good", media: null, excerpt: "", count: 1 }] }} />);
@@ -398,6 +434,61 @@ describe("on this day", () => {
     expect(journalApi.update).toHaveBeenCalledOnce();
     expect(screen.getByRole("dialog", { name: "Draw" })).toBeVisible();
     expect(seen).not.toHaveBeenCalled();
+  });
+  /** The page around the views, which can read them again without drawing them anew. */
+  function Kept({ read }: { read: () => { memories: Block<"onthisday">; today?: JournalEntry[] } }) {
+    const [{ loads, view }, setView] = useState(() => ({ loads: 0, view: read() }));
+    const [context] = useState(() => ({ ...ctx(), reload: (keep?: boolean) => setView((now) => ({ loads: keep ? now.loads : now.loads + 1, view: read() })) }));
+    return <div key={loads}><ComposerBlock ctx={context} block={composer(view.today)} /><OnThisDayBlock ctx={context} block={view.memories} /></div>;
+  }
+  it("shows a changed memory without drawing today's page anew", async () => {
+    const before = memory("rec_edit", "Before"), after = memory("rec_edit", "Afterwards");
+    vi.spyOn(journalApi, "page").mockResolvedValue({ entries: before.entries, next: null });
+    render(<Kept read={() => ({ memories: vi.mocked(journalApi.update).mock.calls.length ? after : before })} />);
+    const today = page(), opener = screen.getByRole("button", { name: /Before/ });
+    act(() => opener.focus());
+    fireEvent.click(opener);
+    await wait(10);
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: "Edit" }));
+    const box = sheet.getByRole("textbox", { name: "Your entry" });
+    box.children[0].textContent = "Afterwards"; fireEvent.input(box);
+    act(() => opener.focus());
+    fireEvent.click(sheet.getByRole("button", { name: "Close" }));
+    await wait(1000);
+    expect(screen.getByRole("button", { name: /Afterwards/ })).toHaveFocus();
+    expect(screen.queryByText("Before")).toBeNull();
+    expect(page()).toBe(today);
+  });
+  it("shows on today's page what was moved there from a memory, and what is new when it is read again", async () => {
+    const block = memory("rec_moved", "Long ago");
+    let more: JournalEntry[] = [], again = () => {};
+    vi.spyOn(journalApi, "page").mockResolvedValue({ entries: block.entries, next: null });
+    function Reading() {
+      const [, setReads] = useState(0);
+      again = () => setReads((n) => n + 1);
+      return <><ComposerBlock ctx={context} block={composer(more)} /><OnThisDayBlock ctx={context} block={block} /></>;
+    }
+    const context = ctx();
+    render(<Reading />);
+    const today = page();
+    fireEvent.click(screen.getByRole("button", { name: /Long ago/ }));
+    await wait(10);
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: "More" }));
+    fireEvent.click(sheet.getByRole("menuitem", { name: "Move to another day", hidden: true }));
+    fireEvent.change(screen.getByLabelText("Day"), { target: { value: localToday() } });
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await wait(100);
+    fireEvent.click(sheet.getByRole("button", { name: "Close" }));
+    await wait(20_000);
+    const shown = () => [...today.closest("section")!.querySelectorAll<HTMLElement>("[data-edit]")].map((button) => button.dataset.edit);
+    expect(shown()).toEqual(["rec_moved"]);
+    expect(within(today.closest("section")!).getByText("Long ago")).toBeVisible();
+    more = [entryOn("rec_kept", localToday(), "Kept today")];
+    act(() => again());
+    expect(shown()).toEqual(["rec_moved", "rec_kept"]);
+    expect(page()).toBe(today);
   });
   it("leaves out a memory that was deleted", async () => {
     const block = memory("rec_out", "Deleted one");

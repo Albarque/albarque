@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string; recordId: string }> };
 /**
  * Change one record from the composer: only the fields sent, checked like a new record. `was` holds the
- * photos the change was made from, so that photos another window changed meanwhile are kept.
+ * photos and words the change was made from, so that what another window did to them meanwhile is kept.
  */
 export const PATCH = withRouteAuth(async (user, request: NextRequest, context: Context) => {
   const { id, recordId } = await context.params;

@@ -5,8 +5,8 @@ import { CalendarDays, Camera, PenLine, Search, X } from "lucide-react";
 import { matchRanges, searchTerms, snippetOf } from "@/lib/extensions/journal-search";
 import { mediaIds, richTextPlain } from "@/lib/extensions/journal";
 import { useBrowserState } from "@/lib/use-render-inputs";
-import type { JournalCursor } from "@/lib/server/extensions/journal";
-import type { JournalDay } from "@/lib/server/extensions/runtime";
+import type { JournalCursor, JournalPage } from "@/lib/server/extensions/journal";
+import type { JournalDay, JournalEntry } from "@/lib/server/extensions/runtime";
 import { Calendar } from "./Calendar";
 import { configOf, type Block, type JournalCtx } from "./context";
 import { dayName, editButton, focusNext, MovedNote, ReadEntry, RemovalNotes, useDay, useEntryActions } from "./Day";
@@ -22,6 +22,8 @@ import styles from "./journal.module.css";
  */
 
 const PAGE = 15, RESULTS = 30;
+/** The most entries the server gives at once. */
+const MOST = 500;
 const SEARCH_WAIT = 250;
 type Stream = { items: Item[]; next: JournalCursor | null; companion?: Privacy; for: string; search: boolean };
 
@@ -70,7 +72,18 @@ export function MonthBlock({ block, ctx }: { block: Block<"month">; ctx: Journal
     request.current = mine;
     setLoading(true);
     setFailed(false);
-    return journalApi.page(id, { ...JSON.parse(wanted) as object, ...(from ?? {}), limit: size }, mine.signal).then((page) => {
+    const read = async () => {
+      const entries = new Map<string, JournalEntry>();
+      let page: JournalPage, next = from, left = size;
+      do {
+        page = await journalApi.page(id, { ...JSON.parse(wanted) as object, ...(next ?? {}), limit: Math.min(MOST, left) }, mine.signal);
+        for (const entry of page.entries) entries.set(entry.id, entry);
+        next = page.next;
+        left -= MOST;
+      } while (next && left > 0);
+      return { ...page, entries: [...entries.values()] };
+    };
+    return read().then((page) => {
       const items = page.entries.map((e) => listedItem(latest.current.config, e));
       const { editing } = latest.current;
       setStream((old) => ({ items: from && old ? [...old.items, ...items.filter((i) => !old.items.some((o) => o.key === i.key))] : old?.for === wanted ? keeping(editing, old.items, items) : items, next: page.next, companion: page.companion, for: wanted, search: Boolean((JSON.parse(wanted) as { query?: string }).query) }));
@@ -84,7 +97,7 @@ export function MonthBlock({ block, ctx }: { block: Block<"month">; ctx: Journal
   const size = terms.length ? RESULTS : PAGE;
   useEffect(() => {
     // After a change, as many entries are read as were on screen, so the place isn't lost.
-    void load(null, news ? Math.min(500, Math.max(size, count.current)) : size);
+    void load(null, news ? Math.max(size, count.current) : size);
     return () => request.current?.abort();
   }, [load, size, news]);
   // Only a list that answers what is asked for now goes on from where it ended.
@@ -100,7 +113,7 @@ export function MonthBlock({ block, ctx }: { block: Block<"month">; ctx: Journal
   }, [next, loading, failed, load, size]);
 
   /* ---------- The calendar ---------- */
-  const [month, setMonth] = useState(() => (anchor ?? `${block.month}-01`).slice(0, 7));
+  const [month, setMonth] = useState(() => (anchor ?? localToday()).slice(0, 7));
   const [days, setDays] = useState<Record<string, JournalDay[]>>(() => ({ [block.month]: block.days }));
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [lost, setLost] = useState<string | null>(null);

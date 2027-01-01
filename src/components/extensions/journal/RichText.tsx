@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref, type RefObject } from "react";
 import { matchRanges } from "@/lib/extensions/journal-search";
-import { parseRichText, richTextPlain, type RichBlock, type RichBlockType, type RichDoc } from "@/lib/extensions/journal";
+import { emptyDoc, matchBlocks, mergeBlocks, parseRichText, richTextPlain, serializeRichText, type RichBlock, type RichBlockType, type RichDoc } from "@/lib/extensions/journal";
 import { appendText, applyShortcut, blocksFromText, caret, deleteSelection, ends, fits, insertBlocks, insertText, isCaret, joinBackward, joinForward, selectedBlocks, setBlockType, splitBlock, splitLongBlocks, toggleDone, type Edit, type Point, type Selected } from "./rich-text-edits";
 import styles from "./journal.module.css";
 /**
@@ -109,6 +109,13 @@ function place(root: HTMLElement, { block, offset }: Point): [Node, number] {
 function drawSelection(root: HTMLElement, { anchor, focus }: Selected) {
   root.ownerDocument.getSelection()?.setBaseAndExtent(...place(root, anchor), ...place(root, focus));
 }
+/** Where a place on a page is once its paragraphs are `to`. If its own was changed, that is the same place in what stands there now. */
+function follow({ block, offset }: Point, at: number[], to: RichBlock[]): Point {
+  if (at[block] >= 0) return { block: at[block], offset };
+  const kept = at.slice(0, block).findLastIndex((n) => n >= 0);
+  const near = Math.min((kept < 0 ? -1 : at[kept]) + block - kept, to.length - 1);
+  return { block: near, offset: Math.min(offset, to[near].text.length) };
+}
 /** Where the line with the caret is on screen. */
 function caretLine(root: HTMLElement, { focus }: Selected): DOMRect | undefined {
   const [node, offset] = place(root, focus);
@@ -148,8 +155,10 @@ function keepInView(root: HTMLElement, line: DOMRect | undefined, cover?: HTMLEl
 /* ---------- Writing ---------- */
 
 type Step = Edit & { typing: boolean; time: number };
-export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver, label, placeholder, emptyItem, autoFocus, cover, ref }: {
+export function RichTextEditor({ value, theirs, onChange, onType, onRefused, onLeftOver, label, placeholder, emptyItem, autoFocus, cover, ref }: {
   value: RichDoc; onChange: (doc: RichDoc) => void;
+  /** The value, when that is how another window left it. It goes in around what is being written here. */
+  theirs?: RichDoc | null;
   /** The style of the paragraph the caret is in, or null when it isn't on the page. */
   onType?: (type: RichBlockType | null) => void;
   /** An edit would make the entry too long to keep, so it wasn't made. */
@@ -171,6 +180,8 @@ export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver,
   const composing = useRef<{ from: Edit; past: Step[] } | null>(null);
   /** Words that arrived while an input method was at work, which a redrawn page would break off. */
   const later = useRef<string[]>([]);
+  /** The page another window left, until it is on screen, and what was here when it came. */
+  const coming = useRef<{ from: RichBlock[]; to: RichDoc } | null>(null);
   const told = useRef<RichBlockType | null>(null);
   const over = useRef(cover);
   const events = useRef({ onChange, onType, onRefused, onLeftOver });
@@ -196,9 +207,26 @@ export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver,
     if (typing && last?.typing && now - last.time < UNDO_GAP) { last.time = now; return; }
     past.current = [...past.current.slice(1 - UNDO_STEPS), { ...state.current, typing, time: now }];
   };
+  /** A page with what another window wrote in it. */
+  const joined = (doc: RichDoc): RichDoc => {
+    if (!coming.current) return doc;
+    const { from, to } = coming.current, blocks = mergeBlocks(from, doc.blocks, to.blocks);
+    return !blocks.length ? emptyDoc() : JSON.stringify(blocks) === JSON.stringify(to.blocks) ? to : { v: 1, blocks };
+  };
   /** Take a new page. `draw` puts it on screen, unless the browser already has. */
   const take = (next: Edit, draw = true) => {
     const page = root.current;
+    if (coming.current && !composing.current) {
+      const join = <T extends Edit>(step: T): T => {
+        const doc = joined(step.doc), at = matchBlocks(step.doc.blocks, doc.blocks);
+        return { ...step, doc, at: { anchor: follow(step.at.anchor, at, doc.blocks), focus: follow(step.at.focus, at, doc.blocks) } };
+      };
+      next = join(next);
+      // Undo takes back what was written here, and only that.
+      past.current = past.current.map(join);
+      future.current = future.current.map(join);
+      coming.current = null;
+    }
     const split = splitLongBlocks(next);
     const moved = JSON.stringify(split.at) !== JSON.stringify(state.current.at);
     state.current = split;
@@ -242,7 +270,8 @@ export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver,
       state.current = { doc, at };
       mark();
       if (page.ownerDocument.activeElement === page) followCaret(page, at, cover?.current);
-      if (fits(splitLongBlocks(state.current).doc)) { sent.current = doc; events.current.onChange(doc); }
+      const whole = joined(doc);
+      if (fits(splitLongBlocks({ doc: whole, at: caret(0, 0) }).doc)) { sent.current = whole; events.current.onChange(whole); }
       return;
     }
     if (refuse(splitLongBlocks({ doc, at }).doc, state.current.doc)) { events.current.onRefused?.(); take(state.current); return; }
@@ -282,19 +311,34 @@ export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver,
     } else read(null);
     for (const text of later.current.splice(0)) append(text);
   };
+  const tick = (block: number) => edit((e) => ({ ...e, doc: toggleDone(e.doc, block) }));
+
+  const handlers = useRef({ edit, read, composed, append, undo, redo, tellType, tick, take, joined });
+  useLayoutEffect(() => { handlers.current = { edit, read, composed, append, undo, redo, tellType, tick, take, joined }; });
+
   // A new document from outside (page style, another view of the entry) replaces what is here, as one step to undo.
   useLayoutEffect(() => {
     const page = root.current;
     if (!page) return;
-    if (value !== sent.current && JSON.stringify(value) !== JSON.stringify(state.current.doc)) {
+    const other = value !== sent.current && JSON.stringify(value) !== JSON.stringify(state.current.doc);
+    if (other && value === theirs) {
+      const { doc } = state.current, writing = page.ownerDocument.activeElement === page;
+      // Empty lines at the end aren't saved, so the other window didn't take off the one someone is about to write on.
+      coming.current = { from: (writing && parseRichText(serializeRichText(doc))?.blocks) || doc.blocks, to: value };
+      sent.current = value;
+      if (!composing.current) handlers.current.take({ doc, at: readSelection(page) ?? state.current.at });
+      return;
+    }
+    if (other) {
       remember(false);
       sent.current = value;
       const last = value.blocks.length - 1;
       state.current = { doc: value, at: caret(last, value.blocks[last].text.length) };
     }
-    drawPage(page, state.current.doc);
+    // While an input method is at work the page is the browser's: redrawn, it would break the word off.
+    if (other || !composing.current) drawPage(page, state.current.doc);
     mark();
-  }, [value]);
+  }, [value, theirs]);
 
   /* The boxes of checklist lines lie over the page's margin, because nothing but text can be on the page itself. */
   const boxes = useRef<HTMLDivElement>(null);
@@ -325,10 +369,7 @@ export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver,
     observer.observe(bar);
     return () => observer.disconnect();
   }, [cover]);
-  const tick = (block: number) => edit((e) => ({ ...e, doc: toggleDone(e.doc, block) }));
 
-  const handlers = useRef({ edit, read, composed, append, undo, redo, tellType, tick });
-  useLayoutEffect(() => { handlers.current = { edit, read, composed, append, undo, redo, tellType, tick }; });
   useEffect(() => {
     const page = root.current;
     if (!page) return;
@@ -414,7 +455,20 @@ export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver,
         if (doc.blocks[at.focus.block]?.t === "todo") { event.preventDefault(); tick(at.focus.block); }
       }
     };
-    const onPress = () => { byKey = false; };
+    /** Pressing three times selects a paragraph, which the browser ends at the start of the next one. That one isn't meant. */
+    const trim = () => {
+      const at = readSelection(page);
+      if (!at) return;
+      const [from, to] = ends(at);
+      if (from.block === to.block || to.offset) return;
+      const end = { block: to.block - 1, offset: state.current.doc.blocks[to.block - 1].text.length };
+      state.current = { ...state.current, at: at.focus === to ? { ...at, focus: end } : { ...at, anchor: end } };
+      drawSelection(page, state.current.at);
+    };
+    const onPress = (event: MouseEvent) => {
+      byKey = false;
+      if (event.detail > 2) document.addEventListener("mouseup", trim, { once: true });
+    };
     const noDrag = (event: Event) => event.preventDefault();
     document.addEventListener("selectionchange", onSelect);
     page.addEventListener("beforeinput", onBeforeInput);
@@ -431,6 +485,7 @@ export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver,
     page.addEventListener("blur", onSelect);
     return () => {
       document.removeEventListener("selectionchange", onSelect);
+      document.removeEventListener("mouseup", trim);
       page.removeEventListener("beforeinput", onBeforeInput);
       page.removeEventListener("input", onInput);
       page.removeEventListener("compositionstart", onStart);
@@ -445,7 +500,7 @@ export function RichTextEditor({ value, onChange, onType, onRefused, onLeftOver,
       page.removeEventListener("blur", onSelect);
       // Taken off the page in the middle of a word: what was waiting for its end isn't lost.
       const waiting = late.splice(0).join("\n\n");
-      const next = waiting ? appendText(state.current.doc, waiting) : null;
+      const next = waiting ? appendText(handlers.current.joined(state.current.doc), waiting) : null;
       if (next && fits(next)) events.current.onChange(next);
     };
   }, []);

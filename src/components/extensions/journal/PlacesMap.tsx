@@ -8,6 +8,7 @@ import type { ResolvedBlock, JournalEntry } from "@/lib/server/extensions/runtim
 import type { PlacePin } from "@/lib/server/extensions/places";
 import { formatDay, markOptions, type JournalConfig } from "./journal-client";
 import { useDay, type JournalCtx } from "./Journal";
+import { useRemovals } from "./removals";
 import styles from "./journal.module.css";
 type Block = Extract<ResolvedBlock, { type: "map" }>;
 const TILE = 256;
@@ -49,7 +50,8 @@ export function MapBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
   const [failed, setFailed] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
 
-  const keep = (e: JournalEntry | undefined) => Boolean(e) && (!year || e!.date.startsWith(year)) && (!person || block.people.find((p) => p.name === person)?.entries.includes(e!.id));
+  const { hidden } = useRemovals();
+  const keep = (e: JournalEntry | undefined) => Boolean(e) && !hidden.has(e!.id) && (!year || e!.date.startsWith(year)) && (!person || block.people.find((p) => p.name === person)?.entries.includes(e!.id));
   const pins = block.pins.map((p) => ({ ...p, entries: p.entries.filter((id) => keep(byId.get(id))) })).filter((p) => p.entries.length);
 
   const lookUp = async () => {

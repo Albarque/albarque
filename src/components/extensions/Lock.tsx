@@ -127,9 +127,14 @@ export function LockScreen({ extensionId, name, copy: c, onUnlocked }: { extensi
     </section>
   );
 }
+/** Activity is passed on at most this often. The shortest lock time is a minute, so a session in use never runs out. */
+const TOUCH_EVERY = 10_000;
+const keepers = new Set<() => void>();
+/** The page is in use in a way that takes no key or click, such as speaking. */
+export const stayOpen = () => { for (const touch of keepers) touch(); };
 /**
- * While a locked extension is open: touch the session on activity (at most once
- * a minute), and report when it has closed so the page can show the lock screen.
+ * While a locked extension is open: touch the session on activity, and report
+ * when it has closed so the page can show the lock screen.
  */
 export function useLockKeeper(extensionId: string | undefined, enabled: boolean, onLocked: () => void) {
   const last = useRef(0);
@@ -138,7 +143,7 @@ export function useLockKeeper(extensionId: string | undefined, enabled: boolean,
   useEffect(() => {
     if (!extensionId || !enabled) return;
     const touch = () => {
-      if (Date.now() - last.current < 60_000) return;
+      if (Date.now() - last.current < TOUCH_EVERY) return;
       last.current = Date.now();
       lockApi.touch(extensionId).then((s) => { if (!s.unlocked) locked.current(); }).catch(() => undefined);
     };
@@ -148,8 +153,9 @@ export function useLockKeeper(extensionId: string | undefined, enabled: boolean,
     const stopChecking = startVisiblePolling(30_000, 30_000, check, check);
     window.addEventListener("pointerdown", touch);
     window.addEventListener("keydown", touch);
+    keepers.add(touch);
     touch();
-    return () => { stopChecking(); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); };
+    return () => { stopChecking(); keepers.delete(touch); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); };
   }, [extensionId, enabled]);
 }
 const MINUTES = [1, 5, 15, 60];

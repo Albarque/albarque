@@ -28,6 +28,7 @@ const BATCH_LIMIT = 40;
 /**
  * Add a record from one of the extension's forms (a single-record collection is replaced).
  * A `key` names the new record, so a page that never heard back can send it again without making two.
+ * With `was`, what it was made from, photos and words added to that record meanwhile are kept.
  * With `items` and a `batch` id, adds several records together (the foods of a meal): every item is
  * checked before any is written, and each is keyed by the batch and its place, so retrying the same
  * batch after a failure writes only the items that are missing.
@@ -52,7 +53,7 @@ export const POST = withRouteAuth(async (user, request: NextRequest, context: Co
       data = { ...rest, [companion.fields.author]: "you" };
       if (defaults) defaults[companion.fields.private] = companionSettings(extension.install.settings.companion).defaultPrivate;
     }
-    const record = await extension.records.insert(collection.id, data, { source: { kind: "form" }, defaults, ...(body.key ? { key: `form:${collection.id}:${body.key as string}` } : {}) });
+    const record = await extension.records.insert(collection.id, data, { source: { kind: "form" }, defaults, ...(body.key ? { key: `form:${collection.id}:${body.key as string}` } : {}), ...(body.was && typeof body.was === "object" ? { was: body.was as RecordData } : {}) });
     return NextResponse.json({ record }, { status: 201 });
   } catch (error) {
     return extensionErrorResponse(error);

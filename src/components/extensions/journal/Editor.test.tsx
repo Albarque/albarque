@@ -490,6 +490,26 @@ describe("speaking an entry", () => {
     await wait(1000);
     expect([...diary.records.values()].map((r) => diary.text(r.id))).toEqual(["Spoken words."]);
   });
+  it("keeps what was said when the diary is locked in the middle of it", async () => {
+    diary.put("rec_1", { date: today, author: "you", body: words("Before speaking.") });
+    const reply = microphone();
+    const view = render(<ComposerBlock ctx={ctx()} block={composer()} />);
+    fireEvent.click(button(/Speak/));
+    await wait(10);
+    const open = fetch;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 423 })));
+    view.unmount();
+    await wait(100);
+    clearKept(manifest.id);
+    vi.stubGlobal("fetch", open);
+    render(<ComposerBlock ctx={ctx()} block={composer()} />);
+    resumeDrafts(manifest.id);
+    await wait(100);
+    reply("Spoken words.");
+    await wait(1000);
+    expect(diary.text("rec_1")).toBe("Before speaking.|Spoken words.");
+    expect(page()).toHaveTextContent("Before speaking.Spoken words.");
+  });
   /** Room for a few words, but not for many. */
   const full = Array.from({ length: 10 }, () => "a".repeat(3_950));
   const spokenEntry = () => [...diary.records.values()].find((r) => r.id !== "rec_full")!;
@@ -518,6 +538,23 @@ describe("speaking an entry", () => {
     await wait(1000);
     expect(diary.records.size).toBe(2);
     expect(diary.text(spokenEntry().id)).toContain("Spoken words.");
+  });
+  it.each([
+    ["goes by the setting for new entries when the full one has no mark", false, undefined],
+    ["is private when the full one is from before Alba began to read", true, true],
+  ])("makes an entry that %s", async (_what, earlier, mark) => {
+    diary.put("rec_full", { date: today, author: "you", body: words(...full) });
+    const reply = microphone();
+    const block = composer();
+    render(<ComposerBlock ctx={ctx()} block={{ ...block, entries: block.entries.map((entry) => ({ ...entry, ...(earlier ? { earlier: true as const } : {}) })) }} />);
+    await speak();
+    reply("Spoken words. ".repeat(60));
+    await wait(1000);
+    // The server fills in the setting only where nothing is sent.
+    expect(diary.api.add).toHaveBeenCalledOnce();
+    expect(diary.api.add.mock.calls[0][2]).toHaveProperty("body");
+    if (mark) expect(diary.api.add.mock.calls[0][2]).toHaveProperty("private", mark);
+    else expect(diary.api.add.mock.calls[0][2]).not.toHaveProperty("private");
   });
 });
 
@@ -549,6 +586,19 @@ describe("one entry open in two places", () => {
     await wait(1000);
     expect(diary.text("rec_1")).toBe("Morning and noon and night");
     expect(at("front")).toHaveTextContent("Morning and noon and night");
+  });
+  it("shows what another window wrote once this one has attention again, and saves over none of it", async () => {
+    diary.put("rec_1", { date: today, author: "you", body: words("Morning") });
+    render(<ComposerBlock ctx={ctx()} block={composer()} />);
+    diary.put("rec_1", { ...diary.records.get("rec_1")!.data, body: words("Morning", "Lunch with Ana") });
+    fireEvent.focus(window);
+    await wait(10);
+    expect(page()).toHaveTextContent("MorningLunch with Ana");
+    diary.put("rec_1", { ...diary.records.get("rec_1")!.data, body: words("Morning", "Lunch with Ana", "Back home") });
+    type("Early morning");
+    await wait(1000);
+    expect(diary.text("rec_1")).toBe("Early morning|Lunch with Ana|Back home");
+    expect(page()).toHaveTextContent("Early morningLunch with AnaBack home");
   });
 });
 

@@ -17,6 +17,16 @@ describe("diary search", () => {
     expect(marked("ＴＯＫＹＯ駅で", "tokyo")).toEqual(["ＴＯＫＹＯ"]);
     expect(matchesTerms("かき", searchTerms("がき"))).toBe(false);
   });
+  it("matches kana whose voicing mark is a character of its own", () => {
+    const apart = (text: string) => text.normalize("NFD");
+    expect(marked("昨日ｶﾞﾑを買った", "ガム")).toEqual(["ｶﾞﾑ"]);
+    expect(marked("昨日ガムを買った", "ｶﾞﾑ")).toEqual(["ガム"]);
+    expect(marked("ﾊﾟﾝとﾊﾞﾀｰ", "パン バター")).toEqual(["ﾊﾟﾝ", "ﾊﾞﾀｰ"]);
+    expect(marked(apart("かぎを失くした"), "かぎ")).toEqual([apart("かぎ")]);
+    expect(marked("かぎを失くした", apart("ぎ"))).toEqual(["ぎ"]);
+    expect(matchesTerms(apart("かぎ"), searchTerms("かき"))).toBe(false);
+    expect(matchesTerms("ｶﾞﾑ", searchTerms("カム"))).toBe(false);
+  });
   it("marks matches at the right place after characters that change length", () => {
     expect(marked("ﬁne 😀 day, a fine day", "fine day")).toEqual(["ﬁne", "day", "fine", "day"]);
   });

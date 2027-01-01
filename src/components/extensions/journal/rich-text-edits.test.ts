@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RICH_LIMITS, type RichBlock, type RichDoc } from "@/lib/extensions/journal";
+import { mergeBlocks, mergeRichText, RICH_LIMITS, type RichBlock, type RichDoc } from "@/lib/extensions/journal";
 import { appendText, applyShortcut, blocksFromText, caret, deleteSelection, fits, insertBlocks, insertText, joinBackward, joinForward, selectedBlocks, setBlockType, splitBlock, splitLongBlocks, toggleDone } from "./rich-text-edits";
 
 const p = (text: string): RichBlock => ({ t: "p", text });
@@ -59,5 +59,35 @@ describe("editing a diary page", () => {
     expect(fits(doc(...Array.from({ length: RICH_LIMITS.blocks + 1 }, () => p("a"))))).toBe(false);
     expect(fits(doc(...Array.from({ length: 11 }, () => p("a".repeat(3900)))))).toBe(false);
     expect(appendText(doc(p("Typed"), p("")), "Spoken\nwords\n\nMore")).toEqual(doc(p("Typed"), p("Spoken words"), p("More")));
+  });
+});
+
+describe("putting together what two windows wrote", () => {
+  const merge = (was: string[], wanted: string[], now: string[]) => mergeBlocks(was.map(p), wanted.map(p), now.map(p)).map((b) => b.text);
+  it.each([
+    ["a paragraph added by each", ["Morning"], ["Morning", "Back home"], ["Morning", "Lunch"], ["Morning", "Lunch", "Back home"]],
+    ["one paragraph changed by both", ["Morning"], ["Morning. Back home"], ["Morning. Lunch"], ["Morning. Lunch", "Morning. Back home"]],
+    ["one changed here and another there", ["A", "B"], ["A here", "B"], ["A", "B there"], ["A here", "B there"]],
+    ["one going on there, and a new one here", ["Morning"], ["Morning", "Back home"], ["Morning. Lunch"], ["Morning. Lunch", "Back home"]],
+    ["one taken off there, and a new one here", ["A", "B"], ["A", "B", "C"], ["B"], ["B", "C"]],
+    ["everything taken off here", ["A"], [], ["A", "Lunch"], ["Lunch"]],
+    ["answers to the same questions", [], ["Good", "Sun", "Bad"], ["Good", "Tea", "Bad"], ["Good", "Tea", "Sun", "Bad"]],
+    ["the start of what is written here", [], ["Hello"], ["Hel"], ["Hello"]],
+  ] as const)("keeps %s", (_what, was, wanted, now, kept) => {
+    const merged = merge([...was], [...wanted], [...now]);
+    expect(merged).toEqual(kept);
+    // Sent again because the answer was lost, it changes nothing more.
+    expect(merge([...was], [...wanted], merged)).toEqual(kept);
+  });
+  it("keeps a tick and a style set in the other window", () => {
+    const list = (...done: boolean[]): RichBlock[] => done.map((d, i) => ({ t: "todo", text: `Item ${i}`, done: d }));
+    expect(mergeBlocks(list(false, false), list(true, false), list(false, true))).toEqual(list(true, true));
+    expect(mergeBlocks([p("Plans")], [p("Plans"), p("More")], [{ t: "h", text: "Plans" }])).toEqual([{ t: "h", text: "Plans" }, p("More")]);
+  });
+  it("leaves the text as it was sent when nobody else changed it", () => {
+    const text = JSON.stringify(doc(p("One"))), more = JSON.stringify(doc(p("One two")));
+    expect(mergeRichText(text, more, text)).toBe(more);
+    expect(mergeRichText(text, null, text)).toBeNull();
+    expect(mergeRichText(undefined, more, null)).toBe(more);
   });
 });

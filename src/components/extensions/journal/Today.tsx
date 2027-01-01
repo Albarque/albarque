@@ -72,10 +72,11 @@ export function OnThisDayBlock({ block, ctx }: { block: Block<"onthisday">; ctx:
   const { copy, locale } = ctx;
   const config = configOf(ctx, block);
   const list = useRef<HTMLUListElement>(null);
-  // Reading the view again draws today's page anew. Someone who has gone on to that, to write, draw or
-  // speak, sees the change to a memory later. Closing a day leaves the keyboard on the memory it was opened from.
+  // The view is read again around today's page, which stays as it is, with whatever is going on there. Someone
+  // who has gone on to that, to write, draw or speak, sees the change to a memory later. Closing a day leaves
+  // the keyboard on the memory it was opened from.
   const { open, dialog } = useDay(ctx, config, { address: false, onChanged: () => {
-    if (memoryInUse()) ctx.reload();
+    if (memoryInUse()) ctx.reload(true);
   } });
   useLayoutEffect(() => {
     if (left && document.activeElement === document.body) list.current?.querySelector<HTMLElement>(`[data-memory="${left}"]`)?.focus({ preventScroll: true });
