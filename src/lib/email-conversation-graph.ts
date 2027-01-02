@@ -335,3 +335,44 @@ export function conversationStory(
   }
   return groups;
 }
+
+// Graph-only fallback for address-only Japanese business mail. Require both
+// a self-introduction and a matching full name in the author's own footer.
+function signedName(text: string) {
+  if (!text.includes("です") && !text.includes("と申します")) return;
+  const current = displayEmailSegments(text).find(s => s.id === "current")?.bodyText;
+  if (!current) return;
+  const parts = current.slice(-600).split(/^[-_=]{5,}[ \t]*$/m);
+  const footer = parts.slice(1).findLast(part => part.trim());
+  if (!footer) return;
+  const names = [...footer.matchAll(/^[ \t]*([\p{Script=Han}々]{1,5})[ \t\u3000]+[\p{Script=Han}々]{1,5}[ \t]*$/gmu)];
+  if (names.length !== 1) return;
+  const [fullName, surname] = names[0];
+  const opening = current.slice(0, 300).split(/^[-_=]{5,}/m)[0];
+  const introductions = opening.matchAll(/(?:^|[、。！!\sの])([\p{Script=Han}々]{1,5})(?:です|と申します)(?=[。！!\s]|$)/gu);
+  if ([...introductions].some(match => match[1] === surname)) return fullName.trim();
+}
+
+export function graphParticipantLabel(messages: EmailConversationMessage[]) {
+  const names = new Map<string, string>();
+  const signatures = new Map<string, string | null>();
+  for (const m of messages) {
+    if (!m.fromEmail || m.source !== "stored") continue;
+    const email = m.fromEmail.toLowerCase();
+    if (m.fromLabel && m.fromLabel.toLowerCase() !== email) {
+      names.set(email, m.fromLabel);
+      continue;
+    }
+    if (m.kind !== "inbound" || names.has(email)) continue;
+    const name = signedName(m.bodyText);
+    if (name) {
+      // Shared mailboxes can have more than one author.
+      signatures.set(email, signatures.has(email) && signatures.get(email) !== name ? null : name);
+    }
+  }
+  return (email: string, label: string) => {
+    const key = email.toLowerCase();
+    if (label && label.toLowerCase() !== key) return label;
+    return names.get(key) ?? signatures.get(key) ?? (label || email);
+  };
+}
