@@ -20,21 +20,38 @@ export function formatValue(field: ExtensionField, value: RecordData[string], lo
   if (typeof value === "boolean") return value ? "✓" : "";
   return String(value);
 }
-const EURO = new Set(["AT", "BE", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PT", "SI", "SK"]);
-const BY_REGION: Record<string, string> = {
-  JP: "JPY", CN: "CNY", TW: "TWD", HK: "HKD", MO: "MOP", KR: "KRW", SG: "SGD", US: "USD", GB: "GBP", AU: "AUD", NZ: "NZD", CA: "CAD",
-  CH: "CHF", IN: "INR", TH: "THB", MY: "MYR", ID: "IDR", PH: "PHP", VN: "VND", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", BR: "BRL", MX: "MXN",
-};
+/** The currency a new expense book starts with in each app language. Anything not listed starts with US dollars. */
+const BY_LANGUAGE: Record<string, string> = { ja: "JPY", zh: "CNY", "zh-tw": "TWD", "zh-hant": "TWD", "zh-hk": "HKD", "zh-mo": "MOP" };
 /** Currencies offered first in a currency field. */
-export const COMMON_CURRENCIES = ["JPY", "CNY", "USD", "EUR", "GBP", "TWD", "HKD", "KRW", "SGD", "AUD", "CAD", "CHF", "INR", "THB"];
-/** A best guess at the user's currency from the device's languages, then the app's language. */
+const COMMON_CURRENCIES = ["USD", "JPY", "CNY", "TWD", "HKD", "EUR", "GBP", "KRW", "SGD", "AUD", "CAD", "CHF", "INR", "THB"];
+/** The currencies in use, by ISO 4217 code. Those that were replaced are left out, but a saved one is still offered. */
+const CURRENCIES = `AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK
+DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD
+KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON
+RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XCG
+XOF XPF YER ZAR ZMW ZWG`.split(/\s+/);
+const languageCurrency = (tag: string) => {
+  const parts = tag.toLowerCase().split(/[-_]/);
+  // "zh-Hant-HK" is Hong Kong first, then traditional characters, then Chinese.
+  return BY_LANGUAGE[`${parts[0]}-${parts.at(-1)}`] ?? BY_LANGUAGE[`${parts[0]}-${parts[1]}`] ?? BY_LANGUAGE[parts[0]];
+};
+/**
+ * The currency to start with, from the language the app is in. The device only says which kind of that
+ * language it is, so Chinese on a device set to Taiwan starts with Taiwan dollars. Everyone can choose another.
+ */
 export function guessCurrency(appLocale: string, languages: readonly string[] = typeof navigator === "undefined" ? [] : navigator.languages ?? []) {
-  for (const tag of languages) {
-    const region = /[-_]([A-Za-z]{2})(?:$|[-_])/.exec(tag)?.[1]?.toUpperCase();
-    if (region && BY_REGION[region]) return BY_REGION[region];
-    if (region && EURO.has(region)) return "EUR";
-  }
-  if (appLocale.startsWith("ja")) return "JPY";
-  if (appLocale.startsWith("zh")) return "CNY";
-  return "";
+  const language = appLocale.toLowerCase().split(/[-_]/)[0];
+  const device = languages.find(tag => tag.toLowerCase().split(/[-_]/)[0] === language);
+  return languageCurrency(appLocale.toLowerCase() === "zh-cn" && device ? device : appLocale) ?? "USD";
+}
+/** What to call a currency: its code, which is what people type to find it, and its name. */
+export function currencyLabel(code: string, locale: string) {
+  let name: string | undefined;
+  try { name = new Intl.DisplayNames(locale, { type: "currency", fallback: "none" }).of(code); } catch { /* Not a code anyone uses. */ }
+  return name ? `${code} · ${name}` : code;
+}
+/** The currencies to choose from: common ones, then the rest. One that is saved stays, whatever it is. */
+export function currencyChoices(value: string) {
+  const common = value && !CURRENCIES.includes(value) ? [value, ...COMMON_CURRENCIES] : COMMON_CURRENCIES;
+  return { common, others: CURRENCIES.filter(code => !COMMON_CURRENCIES.includes(code)) };
 }

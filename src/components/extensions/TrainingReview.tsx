@@ -7,8 +7,9 @@ import type { ActivityReview, TrainingOverview } from "@/lib/server/extensions/t
 import type { Copy } from "./copy";
 import { announceExtensionsChanged, extensionsApi, useGo } from "./extensions-client";
 import styles from "./extensions.module.css";
-export function TrainingReview({ data, nutrition, copy: c, reload }: {
-  data: TrainingOverview; nutrition: boolean; copy: Copy; reload: () => void;
+/** `assistant`: whether this edition has one to ask for a review. */
+export function TrainingReview({ data, nutrition, assistant = true, copy: c, reload }: {
+  data: TrainingOverview; nutrition: boolean; assistant?: boolean; copy: Copy; reload: () => void;
 }) {
   const locale = useLocale();
   const [result, setResult] = useState<ActivityReview>();
@@ -65,11 +66,11 @@ export function TrainingReview({ data, nutrition, copy: c, reload }: {
       {data.days.map(d => <p key={d.date}>{d.date} · {d.minutes ?? "—"} min · {d.kcal ?? "—"} kcal · {d.mealTimes.join(", ") || "—"}</p>)}
       <p>{c("A dash means unlogged.", "横线表示未记录。", "横線は記録なしを示します。")}</p>
     </details>
-    {nutrition && !data.partial && data.target != null && data.weeks.some(w => !w.days) && <p className={styles.muted}>{c(
+    {assistant && nutrition && !data.partial && data.target != null && data.weeks.some(w => !w.days) && <p className={styles.muted}>{c(
       "To request a review, log at least one completed session in each of the four weeks shown above.",
       "上方列出的四周内，每周至少记录一次已完成的训练，才能请 Alba 复核。",
       "確認を依頼するには、上記の4週間にそれぞれ1回以上、完了した運動を記録してください。")}</p>}
-    {nutrition && evidence && <div className={styles.note}>
+    {assistant && nutrition && evidence && <div className={styles.note}>
       <strong>{c("Review activity level", "复核活动量", "活動量を見直す")}</strong>
       {result ? <p role="status">{result.reason}</p> : <p>{c(
         "If you ask, Alba sends weekly training totals and your activity setting to your AI provider. You decide whether to change it.",

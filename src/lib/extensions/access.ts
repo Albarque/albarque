@@ -41,11 +41,16 @@ export function accessKey(install: ExtensionInstall) {
 export function chatRead(access?: AlbaAccess) {
   return access?.chat ?? access?.read ?? true;
 }
+const isOpen = (install: ExtensionInstall) =>
+  install.enabled && !install.settings.lock && !install.settings.lockSummary && !install.settings.pendingSetup;
 export function canAsk(install: ExtensionInstall) {
-  return install.enabled && !install.settings.lock && !install.settings.lockSummary &&
-    !install.settings.pendingSetup && chatRead(install.settings.access);
+  return isOpen(install) && chatRead(install.settings.access);
 }
-export function linked(a: ExtensionInstall, b: ExtensionInstall) {
-  return partnerId(a.extensionId) === b.extensionId && canAsk(a) && canAsk(b) &&
+/** Whether an extension can be connected to its partner. Without an assistant there is no chat access to ask for. */
+export function canLink(install: ExtensionInstall, assistant: boolean) {
+  return assistant ? canAsk(install) : isOpen(install);
+}
+export function linked(a: ExtensionInstall, b: ExtensionInstall, assistant: boolean) {
+  return partnerId(a.extensionId) === b.extensionId && canLink(a, assistant) && canLink(b, assistant) &&
     (a.settings.access?.partner === accessKey(b) || b.settings.access?.partner === accessKey(a));
 }

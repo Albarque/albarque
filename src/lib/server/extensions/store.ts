@@ -4,13 +4,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdmin } from "@/lib/server/supabase-admin";
 import type { DateRange, ExtensionCollection, ExtensionManifest, RecordFilter } from "@/lib/extensions/manifest";
 import { addDays, checkRecord, cleanSender, matchText, rangeEnd, rangeStart, tidyVocabulary, vocabularyOf, type RecordData } from "@/lib/extensions/records";
+import { mergeMediaIds, mergeRichText } from "@/lib/extensions/journal";
 import { effectiveManifest, optionCollections, optionKey } from "@/lib/extensions/options";
 import type { TipsState } from "@/lib/extensions/option-tips";
 import { companionSettings, companionState, type CompanionSettings, type CompanionState } from "@/lib/extensions/companion";
 import { catalogExtension } from "./catalog";
 import { recordMedia, removeUnusedMedia } from "./media";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
-import { currencyDigits } from "@/lib/extensions/ledger";
+import { currencyDigits, originalAfterEdit } from "@/lib/extensions/ledger";
 import { recordRules } from "@/lib/extensions/record-rules";
 export type ExtensionInstall = {
   extensionId: string;
@@ -47,6 +48,8 @@ const RECORD_COLUMNS = "id,collection,data,source,created_at,updated_at";
 export const RECORD_READ_LIMIT = 2000;
 /** Records one extension may keep for one user. */
 export const RECORD_LIMIT = 50_000;
+/** Records deleted in one statement. Their ids go in the address of the request, which can't be much longer. */
+const DELETE_CHUNK = 200;
 export class ExtensionError extends Error {
   constructor(readonly code: "not_installed" | "needs_consent" | "disabled" | "invalid" | "not_found" | "limit" | "unavailable" | "locked", readonly problems: string[] = []) {
     super(code === "invalid" ? `EXTENSION_INVALID_INPUT: ${problems.join("; ")}` : `EXTENSION_${code.toUpperCase()}`);
@@ -284,7 +287,8 @@ export class ExtensionRecords {
     for (const name of [learn.field, ...(learn.also ?? [])]) {
       if (name === "income_source" && value.kind !== "income") continue;
       if ((name === "category" || name === "tag") && (value.kind === "income" || value.kind === "transfer")) continue;
-      if (name === "kind" && (value.kind === "income" || value.kind === "transfer")) continue;
+      // Money back from a shop stays a refund, whatever its purchases are remembered as.
+      if (name === "kind" && (value.kind === "income" || value.kind === "transfer" || Number(value.amount) < 0)) continue;
       const remembered = this.rules.get(`${name}\u0000${match}`);
       const field = this.collection(learn.collection).fields.find((f) => f.name === name);
       if (remembered && (field?.options?.includes(remembered) || (field?.type === "string" && field.vocabulary))) found[name] = remembered;
@@ -333,9 +337,10 @@ export class ExtensionRecords {
   /**
    * Add a record. A single-record collection keeps one row, which this replaces.
    * `key` makes the write idempotent: the same key always writes the same row,
-   * so a retried chat turn does not log a meal twice.
+   * so a retried chat turn does not log a meal twice. With `was` too, one already written is changed
+   * as `update` does, so what was added to it since stays.
    */
-  async insert(collectionId: string, input: unknown, options: { key?: string; source?: Record<string, unknown>; defaults?: RecordData; beforeWrite?: () => Promise<void> } = {}): Promise<StoredRecord> {
+  async insert(collectionId: string, input: unknown, options: { key?: string; source?: Record<string, unknown>; defaults?: RecordData; was?: RecordData; beforeWrite?: () => Promise<void> } = {}): Promise<StoredRecord> {
     // A single record is read, merged and written whole, so its saves run one at a time.
     if (this.collection(collectionId).single) return (await this.singleWrite(collectionId, () => this.insertInternal(collectionId, input, options)))!;
     return (await this.insertInternal(collectionId, input, options))!;
@@ -345,7 +350,7 @@ export class ExtensionRecords {
     return oneAtATime(`single:${this.userId}:${this.manifest.id}:${collectionId}`, work);
   }
 
-  private async insertInternal(collectionId: string, input: unknown, options: { key?: string; source?: Record<string, unknown>; defaults?: RecordData; ignoreDuplicate?: boolean; beforeWrite?: () => Promise<void> }) {
+  private async insertInternal(collectionId: string, input: unknown, options: { key?: string; source?: Record<string, unknown>; defaults?: RecordData; was?: RecordData; ignoreDuplicate?: boolean; beforeWrite?: () => Promise<void> }) {
     const collection = this.collection(collectionId);
     const owners = optionCollections(this.base);
     let prepared = input;
@@ -385,6 +390,7 @@ export class ExtensionRecords {
       ? this.keyedId(options.key)
       : `rec_${randomUUID().replace(/-/g, "").slice(0, 24)}`;
     if (options.beforeWrite) await options.beforeWrite();
+    if (options.key && options.was && await this.get(collectionId, id)) return this.update(collectionId, id, input, { was: options.was });
     const saved = options.ignoreDuplicate
       ? await this.writeOnce(id, collection, checked.value, options.source)
       : await this.write(id, collection, checked.value, options.source);
@@ -440,37 +446,51 @@ export class ExtensionRecords {
     return data ? recordFromRow(data as RecordRow) : undefined;
   }
 
-  async update(collectionId: string, id: string, patch: unknown, options: { learn?: boolean } = {}) {
+  async update(collectionId: string, id: string, patch: unknown, options: { learn?: boolean; was?: RecordData } = {}) {
     if (this.collection(collectionId).single) return this.singleWrite(collectionId, () => this.updateInternal(collectionId, id, patch, options));
-    return this.updateInternal(collectionId, id, patch, options);
+    // Two changes to one record at the same moment: the second starts from what the first saved.
+    return oneAtATime(`record:${this.userId}:${this.manifest.id}:${id}`, () => this.updateInternal(collectionId, id, patch, options));
   }
 
-  private async updateInternal(collectionId: string, id: string, patch: unknown, options: { learn?: boolean }) {
+  private async updateInternal(collectionId: string, id: string, patch: unknown, options: { learn?: boolean; was?: RecordData }) {
     const collection = this.collection(collectionId);
     const current = typeof id === "string" ? await this.get(collectionId, id) : undefined;
     if (!current) throw new ExtensionError("not_found");
     const checkedPatch = checkRecord(collection, patch, { partial: true });
     if (!checkedPatch.ok) throw new ExtensionError("invalid", checkedPatch.problems);
     this.tidy(collection, checkedPatch.value);
+    const sentMedia = recordMedia(this.manifest, collectionId, checkedPatch.value);
+    for (const { name, type } of collection.fields) {
+      const merge = type === "media" ? mergeMediaIds : type === "richtext" ? mergeRichText : undefined;
+      if (merge && name in checkedPatch.value && options.was && name in options.was) checkedPatch.value[name] = merge(options.was[name], checkedPatch.value[name], current.data[name]);
+    }
     await this.checkPatchRules(collectionId, current.data, checkedPatch.value);
     if (this.manifest.id === EXPENSE_BOOK && collectionId === "expenses" && checkedPatch.value.original_currency) {
-      const home = (await this.single("settings"))?.data.currency;
-      if (typeof home !== "string" || checkedPatch.value.currency !== home) throw new ExtensionError("needs_consent");
+      const stored = (await this.single("settings"))?.data.currency;
+      // Older settings may hold the code as it was typed, such as "usd".
+      const home = typeof stored === "string" ? stored.trim().toUpperCase() : "";
+      if (!home || checkedPatch.value.currency !== home) throw new ExtensionError("needs_consent");
       // The owner confirms their share. Keep the other shares and total in the same unit.
       if (current.data.paid != null || current.data.owed != null) {
         if (!current.data.amount) throw new ExtensionError("invalid", ["Resolve a zero-share split first."]);
-        checkedPatch.value.original_paid = current.data.paid ?? null;
-        const rate = Number(checkedPatch.value.amount) / Number(current.data.amount);
-        const owed = Number((Number(current.data.owed ?? 0) * rate).toFixed(currencyDigits(home) ?? 2));
+        const digits = currencyDigits(home) ?? 2, amount = Number(checkedPatch.value.amount), before = Number(current.data.owed ?? 0);
+        const whole = Number(current.data.paid ?? Number(current.data.amount) + before);
+        // The others may have paid part of it back already.
+        const all = Math.abs(whole - Number(current.data.amount) - before) < 1e-6, given = checkedPatch.value.paid;
+        checkedPatch.value.original_paid = whole;
+        const rate = typeof given === "number" ? given / whole : amount / Number(current.data.amount);
+        const owed = Number((all && typeof given === "number" ? given - amount : before * rate).toFixed(digits));
         checkedPatch.value.owed = owed;
-        checkedPatch.value.paid = Number(checkedPatch.value.amount) + owed;
+        checkedPatch.value.paid = typeof given === "number" ? given : Number((all ? amount + owed : whole * rate).toFixed(digits));
       }
+    } else if (this.manifest.id === EXPENSE_BOOK && collectionId === "expenses" && current.data.original_currency) {
+      Object.assign(checkedPatch.value, originalAfterEdit(current.data, checkedPatch.value, String((await this.single("settings"))?.data.currency ?? "").trim().toUpperCase()));
     }
     const merged = checkRecord(collection, { ...current.data, ...checkedPatch.value });
     if (!merged.ok) throw new ExtensionError("invalid", merged.problems);
     const saved = await this.write(current.id, collection, merged.value, current.source ?? undefined, current.createdAt);
     const kept = new Set(recordMedia(this.manifest, collectionId, saved.data));
-    await this.dropMedia(recordMedia(this.manifest, collectionId, current.data).filter((m) => !kept.has(m)));
+    await this.dropMedia([...recordMedia(this.manifest, collectionId, current.data), ...sentMedia].filter((m) => !kept.has(m)));
     await this.afterWrite(collectionId);
     const learn = this.manifest.learn;
     if (learn?.collection === collectionId && options.learn !== false) {
@@ -496,13 +516,25 @@ export class ExtensionRecords {
   async remove(collectionId: string, id: string) {
     this.collection(collectionId);
     const owners = optionCollections(this.base).get(collectionId);
-    const current = owners ? await this.get(collectionId, id) : undefined;
+    const owned = recordRules(this.manifest.id)?.owns?.[collectionId];
+    const current = owners || owned ? await this.get(collectionId, id) : undefined;
+    // First, so a delete that stops half way can be tried again.
+    // A built-in option only loses its own name and color here. It stays, and so does what belongs to it.
+    const key = owned && current?.data[owned.key];
+    if (owned && typeof key === "string" && !this.base.collections.find((c) => c.id === owned.collection)?.fields.find((f) => f.name === owned.field)?.options?.includes(key)) await this.removeOwned(owned.collection, owned.field, key);
     const { data, error } = await this.scoped().delete().eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId).eq("id", id).select("data");
     if (error) throw new ExtensionError("unavailable");
     if (!data?.length) throw new ExtensionError("not_found");
     await this.dropMedia(recordMedia(this.manifest, collectionId, data[0].data));
     await this.afterWrite(collectionId);
     if (owners && typeof current?.data.key === "string") await this.retireOption(owners, current.data.key);
+  }
+
+  private async removeOwned(collectionId: string, field: string, key: string) {
+    for (;;) {
+      const rows = await this.list(collectionId, { match: { field, values: [key] } });
+      if (!rows.length || !(await this.removeMany(collectionId, rows.map((r) => r.id))).length) return;
+    }
   }
 
   /** Replace a record's source note (the host's own bookkeeping), leaving its data and updated time alone. */
@@ -519,7 +551,7 @@ export class ExtensionRecords {
   }
 
   /** Records in a date range (by the collection's date field), newest first. */
-  async list(collectionId: string, options: { range?: DateRange; from?: string; to?: string; today?: string; limit?: number; offset?: number; oldestFirst?: boolean; match?: { field: string; values: string[] }; where?: RecordFilter[] } = {}) {
+  async list(collectionId: string, options: { range?: DateRange; from?: string; to?: string; today?: string; limit?: number; offset?: number; oldestFirst?: boolean; match?: { field: string; values: string[] }; where?: RecordFilter[]; source?: { kind: string; import?: string } } = {}) {
     const collection = this.collection(collectionId);
     let query = this.scoped().select(RECORD_COLUMNS).eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId);
     // Legacy chat writes carry no proof that the user approved the sender. Keep them
@@ -532,6 +564,8 @@ export class ExtensionRecords {
       if (!collection.fields.some((f) => f.name === options.match!.field && (f.type === "string" || f.type === "enum"))) throw new ExtensionError("invalid", [`cannot match on ${options.match.field}`]);
       query = query.in(`data->>${options.match.field}`, options.match.values);
     }
+    if (options.source) query = query.eq("source->>kind", options.source.kind);
+    if (options.source?.import) query = query.eq("source->>import", options.source.import);
     // Filters applied before the read cap; callers still check every filter in memory.
     for (const f of options.where ?? []) {
       if (!collection.fields.some((x) => x.name === f.field)) continue;
@@ -567,5 +601,55 @@ export class ExtensionRecords {
       if ((data?.length ?? 0) < 1000) break;
     }
     return rows;
+  }
+
+  /** Delete several records and hand them back as they were, so `restore` can undo it. */
+  async removeMany(collectionId: string, ids: readonly string[]) {
+    this.collection(collectionId);
+    const removed: StoredRecord[] = [];
+    for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
+      const { data, error } = await this.scoped().delete().eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId)
+        .in("id", ids.slice(i, i + DELETE_CHUNK)).select(RECORD_COLUMNS);
+      if (error) throw new ExtensionError("unavailable");
+      removed.push(...((data ?? []) as RecordRow[]).map(recordFromRow));
+    }
+    return removed;
+  }
+
+  /** Delete one import and hand its records back. It is a single statement, so it can't stop with some gone and nothing to restore them from. */
+  async removeImport(collectionId: string, id: string) {
+    this.collection(collectionId);
+    const { data, error } = await this.scoped().delete().eq("user_id", this.userId).eq("extension_id", this.manifest.id).eq("collection", collectionId)
+      .eq("source->>kind", "import").eq("source->>import", id).select(RECORD_COLUMNS);
+    if (error) throw new ExtensionError("unavailable");
+    return ((data ?? []) as RecordRow[]).map(recordFromRow);
+  }
+
+  /** Put deleted records back with the ids, sources and dates they had. One that exists again is left alone. */
+  async restore(records: readonly StoredRecord[]) {
+    await this.writeMany(records.map((record) => ({ record, data: record.data })), true);
+  }
+
+  /** Change several records at once. Each is checked like any other edit before any is written, and they are saved together or not at all. `keepTime` is for a change that isn't an edit of the record, such as its unit. */
+  async rewrite(changes: readonly { record: StoredRecord; data: RecordData; keepTime?: boolean }[]) {
+    await this.writeMany(changes, false);
+  }
+
+  private async writeMany(changes: readonly { record: StoredRecord; data: RecordData; keepTime?: boolean }[], ignoreDuplicates: boolean) {
+    const now = new Date().toISOString();
+    const rows = changes.map(({ record, data, keepTime }) => {
+      const collection = this.collection(record.collection);
+      const checked = checkRecord(collection, data);
+      if (!checked.ok) throw new ExtensionError("invalid", checked.problems);
+      const value = this.checkRules(collection.id, checked.value);
+      return { id: record.id, user_id: this.userId, extension_id: this.manifest.id, collection: collection.id, data: value,
+        record_date: this.dateOf(collection, value), source: record.source, created_at: record.createdAt, updated_at: ignoreDuplicates || keepTime ? record.updatedAt : now };
+    });
+    if (!rows.length) return;
+    // supabase-js gathers the column names by copying its list again for every row, which takes half a minute for a full book. All rows here have the same ones.
+    Object.assign(rows, { reduce: () => Object.keys(rows[0]) });
+    // A single statement, so it can't stop with some of them changed.
+    const { error } = await this.scoped().upsert(rows, { onConflict: "id", ignoreDuplicates });
+    if (error) throw new ExtensionError("unavailable");
   }
 }

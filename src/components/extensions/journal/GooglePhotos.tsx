@@ -121,7 +121,7 @@ export function GooglePhotosButton({ extensionId, slug, room, copy: c, onPicked,
 
   return (
     <>
-      <button type="button" className="om-button om-button-secondary" onClick={() => void begin()} disabled={busy || panel?.kind === "waiting"}>
+      <button type="button" className={styles.tool} data-wide="" onClick={() => void begin()} disabled={busy || panel?.kind === "waiting"}>
         <Images size={15} aria-hidden="true" />{c("Google Photos", "Google 相册", "Google フォト")}
       </button>
       {panel ? (

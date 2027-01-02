@@ -4,7 +4,7 @@ import type { ExtensionManifest, JournalFields } from "../manifest";
  * views, all on this computer. Alba joins only when the user turns it on
  * (companion settings): it never reads entries marked private, writes at most
  * one entry a day of its own, and everything it finds is a chip or a proposal.
- * Interactive search requires separate chat consent and exposes no photos or write tools.
+ * Interactive search requires separate chat consent and exposes no photos. From a conversation Alba can only add a draft, which waits until it is kept.
  */
 const fields: JournalFields = { text: "body", mark: "mood", energy: "energy", media: "photos", template: "template", layout: "layout", author: "author", private: "private", status: "status", recap: "recap" };
 const l = (en: string, zh: string, ja: string) => ({ en, "zh-CN": zh, ja });
@@ -18,11 +18,11 @@ export const diaryExtension: ExtensionManifest = {
     ja: "毎日、書いたり描いたり写真を貼ったり。好きなページで残して、月や年で振り返れます。",
   },
   description: {
-    en: "On a tired day, tap a mood or add a photo and you're done. On other days, pick a page (lined notebook, three good things, travel day and more), write, add photos in a few layouts, or draw. Look back with a month of photos, a year in colours, and a timeline you can search. Turn on the Diary layer in Calendar to see entries next to your events. Everything stays on this computer, and Alba reads it only if you turn that on.",
-    "zh-CN": "累的时候，点一个心情或放一张照片就好。其他日子，选一页纸（横线本、三件好事、旅行日等），写下来，用几种排版放照片，或者画几笔。可以按月看照片、按年看心情颜色，也能在时间线里搜索。在日历中打开日记图层，就能在日程旁看到日记。所有内容都保存在这台电脑上，只有你打开后 Alba 才会读取。",
-    ja: "疲れた日は、気分をタップするか写真を1枚追加するだけ。ほかの日は、ページ（罫線ノート、3つのよいこと、旅の日など）を選んで書いたり、写真をレイアウトしたり、絵を描いたり。月ごとの写真、1年の気分の色、検索できるタイムラインで振り返れます。カレンダーで日記レイヤーをオンにすると、予定の横に日記が表示されます。すべてこのパソコンに保存され、Alba が読むのはあなたがオンにしたときだけです。",
+    en: "On a tired day, tap a mood or add a photo and you're done. On other days, pick a page (lined notebook, three good things, travel day and more), write, add photos in a few layouts, or draw. It saves as you go. Read your entries back in order, search every word, jump to a day in the calendar, or see a year in colours. Turn on the Diary layer in Calendar to see entries next to your events. Your diary is kept on this computer.",
+    "zh-CN": "累的时候，点一个心情或放一张照片就好。其他日子，选一页纸（横线本、三件好事、旅行日等），写下来，用几种排版放照片，或者画几笔。边写边保存。可以按顺序重读日记、搜索每个字、从日历跳到某一天，也能按年看心情颜色。在日历中打开日记图层，就能在日程旁看到日记。日记保存在这台电脑上。",
+    ja: "疲れた日は、気分をタップするか写真を1枚追加するだけ。ほかの日は、ページ（罫線ノート、3つのよいこと、旅の日など）を選んで書いたり、写真をレイアウトしたり、絵を描いたり。書くそばから保存されます。日記を順に読み返したり、すべての言葉を検索したり、カレンダーから日付を選んだり、1年の気分を色で見たりできます。カレンダーで日記レイヤーをオンにすると、予定の横に日記が表示されます。日記はこのパソコンに保存されます。",
   },
-  version: "0.6.1",
+  version: "0.7.0",
   engine: ">=0.1.4",
   schemaVersion: 1,
   tier: "official",
@@ -152,12 +152,12 @@ export const diaryExtension: ExtensionManifest = {
       id: "today", label: { en: "Today", "zh-CN": "今天", ja: "今日" },
       blocks: [
         { type: "companion", label: l("Alba", "Alba", "Alba") },
-        { type: "onthisday", label: { en: "On this day", "zh-CN": "那年今日", ja: "あの日の今日" }, collection: "entries", fields },
         { type: "composer", label: { en: "Today", "zh-CN": "今天", ja: "今日" }, collection: "entries", fields },
+        { type: "onthisday", label: { en: "On this day", "zh-CN": "那年今日", ja: "あの日の今日" }, collection: "entries", fields },
       ],
     },
-    { id: "month", label: { en: "Month", "zh-CN": "月", ja: "月" }, blocks: [{ type: "month", label: { en: "Month", "zh-CN": "月", ja: "月" }, collection: "entries", fields }] },
-    { id: "timeline", label: { en: "Timeline", "zh-CN": "时间线", ja: "タイムライン" }, blocks: [{ type: "timeline", label: { en: "Timeline", "zh-CN": "时间线", ja: "タイムライン" }, collection: "entries", fields }] },
+    // Every entry in order, with a calendar and search. The id stays "month": links and other editions use it.
+    { id: "month", label: l("Entries", "往日日记", "日記一覧"), blocks: [{ type: "month", label: l("Entries", "往日日记", "日記一覧"), collection: "entries", fields }] },
     // Looking back: the year at a glance, how mood and energy moved, and where you went.
     { id: "trends", label: l("Trends", "趋势", "傾向"), blocks: [
       { type: "pixels", label: { en: "Year in pixels", "zh-CN": "年度心情", ja: "1年のピクセル" }, collection: "entries", fields },
@@ -166,8 +166,8 @@ export const diaryExtension: ExtensionManifest = {
     ] },
     { id: "book", label: l("Book", "成书", "本"), blocks: [{ type: "book", label: l("Make a book", "做成一本书", "本にする"), collection: "entries", fields }] },
     { id: "alba", label: l("Settings", "设置", "設定"), blocks: [
-      { type: "companionSettings", label: l("Alba and privacy", "Alba 与隐私", "Alba とプライバシー") },
       { type: "lockSettings", label: l("Diary lock", "日记锁", "日記のロック") },
+      { type: "companionSettings", label: l("Alba and privacy", "Alba 与隐私", "Alba とプライバシー") },
     ] },
   ],
 };

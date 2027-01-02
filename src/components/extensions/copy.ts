@@ -1,3 +1,4 @@
+import { hasAssistant } from "@/lib/extensions/edition";
 import { localize, type ExtensionManifest, type ExtensionPermission, type Localized } from "@/lib/extensions/manifest";
 export type Copy = (en: string, zh: string, ja: string) => string;
 export function copyFor(locale: string): Copy {
@@ -6,9 +7,30 @@ export function copyFor(locale: string): Copy {
 export function text(value: Localized | undefined, locale: string) {
   return localize(value, locale);
 }
+/** Permissions only an assistant uses. Nothing in an edition without one reads, sends or shows anything through them. */
+const ASSISTANT_ONLY: readonly ExtensionPermission[] = ["ai", "ai.vision", "chat.attachments", "context.read", "notifications", "workspace.propose"];
+/**
+ * The permissions this edition does something with, for the consent sheet to list.
+ * Installing still grants every permission in the manifest.
+ */
+export function usedPermissions(manifest: Pick<ExtensionManifest, "permissions" | "skill">) {
+  return hasAssistant(manifest) ? manifest.permissions : manifest.permissions.filter((p) => !ASSISTANT_ONLY.includes(p));
+}
+/** Without an assistant no mail is read for new records; only the senders of records already saved from mail are looked up. */
+function savedMailCopy(copy: Copy) {
+  return {
+    title: copy("Read-only email access", "只读邮件权限", "メールの読み取り専用アクセス"),
+    detail: copy(
+      "This edition doesn't add records from your mail. For records that already came from mail, it looks up only the sender's address.",
+      "这个版本不会从邮件中添加记录。对于以前来自邮件的记录，只会查看发件人地址。",
+      "この版ではメールから記録を追加しません。以前にメールから追加された記録について、送信元のアドレスだけを確認します。",
+    ),
+  };
+}
 /** What each permission means, in the words the consent sheet uses. */
 /** `suggests`: the extension offers senders to add, found from recent senders and subjects. */
-export function permissionCopy(permission: ExtensionPermission | string, copy: Copy, suggests = false) {
+export function permissionCopy(permission: ExtensionPermission | string, copy: Copy, suggests = false, assistant = true) {
+  if (permission === "mail.match" && !assistant) return savedMailCopy(copy);
   switch (permission) {
     case "ai": return {
       title: copy("Uses your AI provider", "使用你的 AI 服务", "あなたの AI プロバイダーを使用"),
@@ -75,6 +97,7 @@ export function permissionSummary(p: ExtensionPermission, copy: Copy, manifest: 
       ),
     };
   }
+  if (p === "mail.match" && !hasAssistant(manifest)) return savedMailCopy(copy);
   if (p === "mail.match") return {
     title: copy("Read-only email access", "只读邮件权限", "メールの読み取り専用アクセス"),
     detail: suggests

@@ -31,6 +31,7 @@ import { distributionMethod, loginItemSupported } from "./distribution.mjs";
 import { isNewerVersion, STATUS_WINDOW_SIZE, statusLocale, statusWindowHtml } from "./status-window.mjs";
 import {
   chooseAppPort,
+  closeWindows,
   LAUNCH_HEADER,
   linkTarget,
   newLaunchSecret,
@@ -39,6 +40,7 @@ import {
   otherVersionRunningMessage,
   parseProfileArg,
   parseSettingsPatch,
+  putWindowAway,
   readDesktopPreferences,
   resolveDataDir,
   SIGN_IN_RETURN_PATHS,
@@ -461,7 +463,7 @@ function keepRunningOnClose(window) {
       }
     })();
     event.preventDefault();
-    window.hide();
+    putWindowAway(window);
   });
 }
 
@@ -662,10 +664,11 @@ function lockDownContents(origin, appSession) {
   });
   appSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const fromApp = linkTarget(contents.getURL(), origin) === "app";
-    // The microphone alone (voice entries in the Diary), never the camera or the screen.
-    const microphone = permission === "media" && "mediaTypes" in details && Array.isArray(details.mediaTypes)
-      && details.mediaTypes.length > 0 && details.mediaTypes.every((type) => type === "audio");
-    callback(fromApp && (permission === "notifications" || permission === "clipboard-sanitized-write" || microphone));
+    // The microphone (spoken entries) and the camera (photos), for the app's own pages only. Never the screen,
+    // which asks under another name. A page turns either on only when someone presses its button.
+    const capture = permission === "media" && "mediaTypes" in details && Array.isArray(details.mediaTypes)
+      && details.mediaTypes.length > 0 && details.mediaTypes.every((type) => type === "audio" || type === "video");
+    callback(fromApp && (permission === "notifications" || permission === "clipboard-sanitized-write" || capture));
   });
 }
 
@@ -844,7 +847,7 @@ app.on("before-quit", (event) => {
 async function quitAfterStopping(code, deleteToken) {
   quitting = true;
   // Close windows first, so no page keeps calling a server that is going away.
-  for (const window of BrowserWindow.getAllWindows()) window.destroy();
+  await closeWindows(BrowserWindow.getAllWindows());
   // And the tray, so a second Quit can't arrive while this one is still stopping the server.
   tray?.destroy();
   tray = null;

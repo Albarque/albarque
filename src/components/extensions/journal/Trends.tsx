@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
+import { hasAssistant } from "@/lib/extensions/edition";
 import type { ResolvedBlock } from "@/lib/server/extensions/runtime";
 import type { Trends } from "@/lib/server/extensions/trends";
 import { ASSISTANT_NAME } from "@/lib/assistant-name";
@@ -7,7 +8,7 @@ import type { Copy } from "../copy";
 import viewStyles from "../extensions.module.css";
 import styles from "./journal.module.css";
 type Block = Extract<ResolvedBlock, { type: "trends" }>;
-type Ctx = { locale: string; copy: Copy; manifest: { collections: { id: string; fields: { name: string; optionIcons?: Record<string, string> }[] }[] } };
+type Ctx = { locale: string; copy: Copy; manifest: { skill: string; collections: { id: string; fields: { name: string; optionIcons?: Record<string, string> }[] }[] } };
 const W = 420, H = 170, L = 40, R = 12, T = 12, B = 26;
 function weekLabel(start: string, locale: string) {
   return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${start}T00:00:00Z`));
@@ -30,11 +31,20 @@ function WeekChart({ title, weeks, value, lo, hi, ticks, tick, describe, locale,
   const runs: (typeof points)[] = [];
   for (const p of points) { const run = runs[runs.length - 1]; if (run && run[run.length - 1].i === p.i - 1) run.push(p); else runs.push([p]); }
   const shown = hover !== null ? points.find((p) => p.i === hover) : undefined;
+  // One Tab stop; the arrow keys go from week to week.
+  const onKey = (event: KeyboardEvent) => {
+    const step = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    if (!step || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    const next = points[points.findIndex((p) => p.i === hover) + step];
+    if (next) setHover(next.i);
+  };
   return (
     <figure className={viewStyles.panel}>
       <figcaption className={viewStyles.chartHead}><span className={viewStyles.panelTitle}>{title}</span></figcaption>
       <div className={styles.trendChart}>
-        <svg viewBox={`0 0 ${W} ${H}`} className={viewStyles.chart} role="img" aria-label={`${title}. ${points.map((p) => describe(p.w, p.v)).join("; ")}`} onMouseLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} className={viewStyles.chart} role="img" aria-label={`${title}. ${points.map((p) => describe(p.w, p.v)).join("; ")}`} tabIndex={0}
+          onMouseLeave={() => setHover(null)} onFocus={() => setHover((h) => h ?? points[points.length - 1]?.i ?? null)} onBlur={() => setHover(null)} onKeyDown={onKey}>
           {ticks.map((t) => (
             <g key={t}>
               <line x1={L} x2={W - R} y1={Y(t)} y2={Y(t)} className={viewStyles.gridLine} />
@@ -46,8 +56,7 @@ function WeekChart({ title, weeks, value, lo, hi, ticks, tick, describe, locale,
           {runs.map((run) => run.length > 1 ? <polyline key={run[0].i} points={run.map((p) => `${X(p.i)},${Y(p.v)}`).join(" ")} className={styles.trendLine} data-kind={kind} /> : null)}
           {points.map((p) => <circle key={p.i} cx={X(p.i)} cy={Y(p.v)} r={hover === p.i ? 5 : 4} className={styles.trendDot} data-kind={kind} />)}
           {weeks.map((w, i) => (
-            <rect key={w.start} x={X(i) - slot / 2} y={T} width={slot} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
-              tabIndex={value(w) === null ? -1 : 0} aria-label={value(w) === null ? undefined : describe(w, value(w)!)} />
+            <rect key={w.start} x={X(i) - slot / 2} y={T} width={slot} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(i)} />
           ))}
         </svg>
         {shown ? <div className={styles.trendTip} style={{ left: `${(X(shown.i) / W) * 100}%` }} role="status">{describe(shown.w, shown.v)}</div> : null}
@@ -130,6 +139,7 @@ export function TrendsBlock({ block, ctx }: { block: Block; ctx: Ctx }) {
       )}
       <p className={styles.muted}>{block.calendar
         ? c(`Worked out on this computer from your own entries and your calendar. Nothing is sent to an AI provider.`, `在这台电脑上根据你的日记和日历计算，不会发送给 AI 服务。`, `あなたの日記とカレンダーから、このパソコンで計算しています。AI プロバイダーには何も送りません。`)
+        : !hasAssistant(ctx.manifest) ? c("Worked out on this computer from your own entries.", "在这台电脑上根据你的日记计算。", "あなたの日記から、このパソコンで計算しています。")
         : c(`Worked out on this computer from your own entries. Let ${ASSISTANT_NAME} help with your diary to also compare busy and quiet days on your calendar.`, `在这台电脑上根据你的日记计算。让 ${ASSISTANT_NAME} 帮你写日记后，还能对比日历上忙碌和清闲的日子。`, `あなたの日記から、このパソコンで計算しています。${ASSISTANT_NAME} に日記を手伝ってもらうと、カレンダーの忙しい日と少ない日も比べられます。`)}</p>
     </section>
   );

@@ -2,6 +2,8 @@
 import type { RecordData } from "@/lib/extensions/records";
 import type { ExtensionManifest, ExtensionTemplate, JournalFields } from "@/lib/extensions/manifest";
 import type { StoredRecord } from "@/lib/server/extensions/store";
+import type { JournalPage, JournalQuery } from "@/lib/server/extensions/journal";
+import type { JournalDay } from "@/lib/server/extensions/runtime";
 import type { CompanionSettings } from "@/lib/extensions/companion";
 import { deviceTimeZone } from "../extensions-client";
 export type JournalConfig = { manifest: ExtensionManifest; collection: string; fields: JournalFields };
@@ -11,31 +13,49 @@ async function json<T>(response: Response): Promise<T> {
   return body as T;
 }
 const base = (id: string) => `/api/extensions/${encodeURIComponent(id)}`;
+/** Browsers refuse a request that outlives its page when the body is larger than this. */
+const KEEPALIVE_LIMIT = 60_000;
+/** Options for a save sent as the page closes. */
+type Last = { keepalive?: boolean };
+/** The photos and words a change was made from. What another window did to them meanwhile is kept. */
+type Was = { was?: RecordData };
+function send(method: string, body: unknown, last: Last = {}): RequestInit {
+  const text = JSON.stringify(body);
+  return { method, headers: { "Content-Type": "application/json" }, body: text, ...(last.keepalive && new TextEncoder().encode(text).length < KEEPALIVE_LIMIT ? { keepalive: true } : {}) };
+}
+export type PageQuery = Omit<JournalQuery, "terms"> & { query?: string };
 export const journalApi = {
   mediaSrc: (extensionId: string, mediaId: string) => `${base(extensionId)}/media/${encodeURIComponent(mediaId)}`,
   uploadMedia: (extensionId: string, blob: Blob) => fetch(`${base(extensionId)}/media`, { method: "POST", headers: { "Content-Type": blob.type || "application/octet-stream" }, body: blob })
     .then((r) => json<{ media: { id: string } }>(r)).then((r) => r.media.id),
   day: (extensionId: string, collection: string, date: string) => fetch(`${base(extensionId)}/records?collection=${encodeURIComponent(collection)}&from=${date}&to=${date}`, { cache: "no-store" })
     .then((r) => json<{ records: StoredRecord[] }>(r)).then((r) => r.records),
-  /** Every record from one date to another, a month at a time (the records route returns up to 200 per call). */
-  range: async (extensionId: string, collection: string, from: string, to: string) => {
-    const months: [string, string][] = [];
-    for (let start = `${from.slice(0, 7)}-01`; start <= to; start = shiftMonth(start, 1)) {
-      const end = shiftDate(shiftMonth(start, 1), -1);
-      months.push([start < from ? from : start, end > to ? to : end]);
+  /** Entries in full, newest first, a page at a time, with search and filters. */
+  page: (extensionId: string, query: PageQuery, signal?: AbortSignal) => fetch(`${base(extensionId)}/journal`, { ...send("POST", { ...query, timeZone: deviceTimeZone() }), cache: "no-store", signal })
+    .then((r) => json<JournalPage>(r)),
+  /** The days of one month (YYYY-MM), for the calendar beside the entries. */
+  month: (extensionId: string, month: string, signal?: AbortSignal) => fetch(`${base(extensionId)}/journal?month=${month}`, { cache: "no-store", signal })
+    .then((r) => json<{ month: string; days: JournalDay[] }>(r)),
+  /** Every entry from one date to another, however many there are. */
+  range: async (extensionId: string, _collection: string, from: string, to: string) => {
+    const all: Pick<StoredRecord, "id" | "data" | "createdAt">[] = [];
+    for (let next: JournalPage["next"] = { to, skip: 0 }; next;) {
+      const page: JournalPage = await journalApi.page(extensionId, { from, ...next, limit: 500 });
+      all.push(...page.entries.map((e) => ({ id: e.id, data: e.data ?? {}, createdAt: e.createdAt ?? "" })));
+      next = page.next;
     }
-    const parts = await Promise.all(months.map(([a, b]) => fetch(`${base(extensionId)}/records?collection=${encodeURIComponent(collection)}&from=${a}&to=${b}`, { cache: "no-store" })
-      .then((r) => json<{ records: StoredRecord[] }>(r)).then((r) => r.records)));
-    return parts.flat();
+    return all;
   },
-  add: (extensionId: string, collection: string, data: RecordData) => fetch(`${base(extensionId)}/records`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ collection, data, timeZone: deviceTimeZone() }),
-  }).then((r) => json<{ record: StoredRecord }>(r)).then((r) => r.record),
-  update: (extensionId: string, collection: string, recordId: string, data: RecordData) => fetch(`${base(extensionId)}/records/${encodeURIComponent(recordId)}`, {
-    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ collection, data }),
-  }).then((r) => json<{ record: StoredRecord }>(r)).then((r) => r.record),
-  remove: (extensionId: string, collection: string, recordId: string, forget = false) => fetch(`${base(extensionId)}/records/${encodeURIComponent(recordId)}?collection=${encodeURIComponent(collection)}${forget ? "&forget=1" : ""}`, { method: "DELETE" })
-    .then((r) => json<{ ok: true }>(r)),
+  /** `key` names a new entry, so sending it again after a lost reply never makes two. */
+  add: (extensionId: string, collection: string, data: RecordData, { key, was, ...last }: Last & Was & { key?: string } = {}) =>
+    fetch(`${base(extensionId)}/records`, send("POST", { collection, data, timeZone: deviceTimeZone(), ...(key ? { key } : {}), ...(was ? { was } : {}) }, last))
+      .then((r) => json<{ record: StoredRecord }>(r)).then((r) => r.record),
+  update: (extensionId: string, collection: string, recordId: string, data: RecordData, { was, ...last }: Last & Was = {}) =>
+    fetch(`${base(extensionId)}/records/${encodeURIComponent(recordId)}`, send("PATCH", { collection, data, ...(was ? { was } : {}) }, last))
+      .then((r) => json<{ record: StoredRecord }>(r)).then((r) => r.record),
+  remove: (extensionId: string, collection: string, recordId: string, forget = false, last: Last = {}) =>
+    fetch(`${base(extensionId)}/records/${encodeURIComponent(recordId)}?collection=${encodeURIComponent(collection)}${forget ? "&forget=1" : ""}`, { method: "DELETE", ...(last.keepalive ? { keepalive: true } : {}) })
+      .then((r) => json<{ ok: true }>(r)),
 };
 const post = (url: string, body: unknown, method = "POST") => fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 /** Alba's part in a journal (the manifest's companion). */

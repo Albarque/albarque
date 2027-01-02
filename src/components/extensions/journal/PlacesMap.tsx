@@ -3,10 +3,12 @@ import Image from "next/image";
 import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { MapPin, Minus, Plus, X } from "lucide-react";
+import { hasAssistant } from "@/lib/extensions/edition";
 import type { ResolvedBlock, JournalEntry } from "@/lib/server/extensions/runtime";
 import type { PlacePin } from "@/lib/server/extensions/places";
 import { formatDay, markOptions, type JournalConfig } from "./journal-client";
 import { useDay, type JournalCtx } from "./Journal";
+import { useRemovals } from "./removals";
 import styles from "./journal.module.css";
 type Block = Extract<ResolvedBlock, { type: "map" }>;
 const TILE = 256;
@@ -37,7 +39,8 @@ const post = (id: string, body: unknown) => fetch(api(id), { method: "POST", hea
 export function MapBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
   const c = ctx.copy;
   const config: JournalConfig = { manifest: ctx.manifest, collection: block.collection, fields: block.fields };
-  const { open, dialog } = useDay(ctx, config);
+  // The year above opens the day in the address; this map only opens the days it lists.
+  const { open, dialog } = useDay(ctx, config, { address: false });
   const marks = markOptions(config, ctx.locale);
   const byId = useMemo(() => new Map(block.entries.map((e) => [e.id, e])), [block.entries]);
   const years = useMemo(() => [...new Set(block.entries.map((e) => e.date.slice(0, 4)))].sort().reverse(), [block.entries]);
@@ -47,7 +50,8 @@ export function MapBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
   const [failed, setFailed] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
 
-  const keep = (e: JournalEntry | undefined) => Boolean(e) && (!year || e!.date.startsWith(year)) && (!person || block.people.find((p) => p.name === person)?.entries.includes(e!.id));
+  const { hidden } = useRemovals();
+  const keep = (e: JournalEntry | undefined) => Boolean(e) && !hidden.has(e!.id) && (!year || e!.date.startsWith(year)) && (!person || block.people.find((p) => p.name === person)?.entries.includes(e!.id));
   const pins = block.pins.map((p) => ({ ...p, entries: p.entries.filter((id) => keep(byId.get(id))) })).filter((p) => p.entries.length);
 
   const lookUp = async () => {
@@ -82,6 +86,8 @@ export function MapBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
   };
 
   const nothing = !block.pins.length && !block.waiting;
+  // Only an assistant finds places, so without one there is nothing to wait for.
+  if (nothing && !hasAssistant(ctx.manifest)) return null;
   return (
     <section className={styles.section}>
       <div className={styles.sectionHead}>

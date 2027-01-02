@@ -1,4 +1,9 @@
 import type { ExtensionManifest } from "../manifest";
+import { PARTIAL_DAY_KCAL, UNKNOWN_SHARE } from "../nutrition/model";
+/** The finished days of a period that look logged as a whole. */
+const WHOLE_DAYS = { range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, minDayOf: "kcal" } as const;
+/** Of those, the days where nearly all the calories come from foods with a value for the field. */
+const KNOWN = { maxUnknown: { of: "kcal", share: UNKNOWN_SHARE } } as const;
 /**
  * The Official nutrition tracker. Pure data: Albarque validates it with
  * validateManifest and runs it like any other extension package.
@@ -8,14 +13,14 @@ export const nutritionExtension: ExtensionManifest = {
   toolPrefix: "nutrition",
   name: { en: "Nutrition", "zh-CN": "营养记录", ja: "栄養記録" },
   summary: {
-    en: "Log meals from photos and labels, track your weight, and get targets that adapt to your real progress.",
-    "zh-CN": "拍照或拍营养标签记录饮食，记录体重，目标会随你的实际进度自动调整。",
-    ja: "写真や成分表示から食事を記録し、体重を管理。目標は実際の進み具合に合わせて調整されます。",
+    en: "Log a meal in seconds, track your weight, and get targets that adapt to your real progress.",
+    "zh-CN": "几秒钟记下一餐，记录体重，目标会随你的实际进度自动调整。",
+    ja: "食事を数秒で記録し、体重を管理。目標は実際の進み具合に合わせて調整されます。",
   },
   description: {
-    en: "Tell Alba your height, weight, age and the pace you want, and Nutrition works out daily calorie, protein, fat and carbohydrate targets. Send a photo of a nutrition label for exact values, or of a plate for an estimate, and Alba logs it. Log weigh-ins and, after two weeks, targets adjust to how your weight actually changes. Save the foods and whole meals you eat often for one-tap logging, log yesterday's lunch again in a tap, track water and exercise, and ask for meal ideas that fit what is left of your day and what you can buy where you live. Not medical advice.",
-    "zh-CN": "告诉 Alba 你的身高、体重、年龄和想要的速度，营养记录会算出每日热量以及蛋白质、脂肪和碳水目标。拍营养标签可得到准确数值，拍餐食可得到估算，Alba 会帮你记下来。记录体重两周后，目标会根据你体重的实际变化调整。常吃的食物和整套餐食可以保存，一键记录；昨天的午餐也能一键再记一次；还能记录喝水和运动；还可以让 Alba 根据今天剩余的目标和你所在地区能买到的食物推荐饮食。不构成医疗建议。",
-    ja: "身長・体重・年齢と目指すペースを Alba に伝えると、1日のカロリーとたんぱく質・脂質・炭水化物の目標を計算します。栄養成分表示の写真なら正確に、料理の写真なら推定で Alba が記録します。体重を記録すると、2週間後から実際の体重の変化に合わせて目標が調整されます。よく食べる食品や食事のセットは保存してワンタップで記録でき、昨日の昼食をもう一度記録したり、水分や運動を記録したりもできます。今日の残りの目標や地域で買える食品に合わせた献立も提案します。医療上の助言ではありません。",
+    en: "Type what you ate, such as \"2 eggs\", and Nutrition fills in the calories, protein, fat and carbohydrate of common foods. For anything else, enter the values from the label. Save the foods and whole meals you eat often, log yesterday's lunch again, and track water and exercise. Add your height, weight, age and the pace you want to get daily targets. After two weeks of weigh-ins, they adjust to how your weight actually changes. Not medical advice.",
+    "zh-CN": "输入吃了什么，例如“2个鸡蛋”，营养记录会填好常见食物的热量、蛋白质、脂肪和碳水。其他食物可以照着营养标签填写。常吃的食物和整套餐食可以保存，昨天的午餐也能再记一次，还能记录喝水和运动。填写身高、体重、年龄和想要的速度，就能得到每日目标。记录体重两周后，目标会根据体重的实际变化调整。不构成医疗建议。",
+    ja: "「卵2個」のように食べたものを入力すると、一般的な食品のカロリー、たんぱく質、脂質、炭水化物が入ります。ほかの食品は、成分表示を見て入力できます。よく食べる食品や食事のセットを保存したり、昨日の昼食をもう一度記録したり、水分や運動を記録したりもできます。身長、体重、年齢と目指すペースを入力すると、1日の目標が出ます。体重を2週間記録すると、実際の変化に合わせて目標が調整されます。医療上の助言ではありません。",
   },
   version: "0.3.0",
   engine: ">=0.1.4",
@@ -52,14 +57,17 @@ export const nutritionExtension: ExtensionManifest = {
             active: { en: "Hard exercise 6-7 days a week", "zh-CN": "每周高强度运动 6-7 天", ja: "週6〜7日の激しい運動" },
             very_active: { en: "Physical job and training", "zh-CN": "体力工作加训练", ja: "肉体労働とトレーニング" },
           } },
-        { name: "goal", type: "enum", required: true, options: ["lose_fast", "lose", "lose_slow", "maintain", "gain_slow", "gain"], label: { en: "Goal", "zh-CN": "目标", ja: "目標" },
+        { name: "goal", type: "enum", required: true, options: ["lose_fast", "lose", "lose_slow", "maintain", "recomp", "gain_slow", "gain", "endurance", "healthy"], label: { en: "Goal", "zh-CN": "目标", ja: "目標" },
           optionLabels: {
-            lose_fast: { en: "Lose 0.75 kg a week", "zh-CN": "每周减 0.75 公斤", ja: "週0.75kg減" },
-            lose: { en: "Lose 0.5 kg a week", "zh-CN": "每周减 0.5 公斤", ja: "週0.5kg減" },
-            lose_slow: { en: "Lose 0.25 kg a week", "zh-CN": "每周减 0.25 公斤", ja: "週0.25kg減" },
+            lose_fast: { en: "Lose weight, faster", "zh-CN": "减重（较快）", ja: "減量（速め）" },
+            lose: { en: "Lose weight", "zh-CN": "减重", ja: "減量" },
+            lose_slow: { en: "Lose weight, gently", "zh-CN": "减重（较慢）", ja: "減量（ゆっくり）" },
             maintain: { en: "Keep my weight", "zh-CN": "保持体重", ja: "体重を維持" },
-            gain_slow: { en: "Gain 0.25 kg a week", "zh-CN": "每周增 0.25 公斤", ja: "週0.25kg増" },
-            gain: { en: "Gain 0.5 kg a week", "zh-CN": "每周增 0.5 公斤", ja: "週0.5kg増" },
+            recomp: { en: "Body recomposition", "zh-CN": "增肌减脂", ja: "ボディリコンプ" },
+            gain_slow: { en: "Lean bulk", "zh-CN": "精益增肌", ja: "リーンバルク" },
+            gain: { en: "Bulk", "zh-CN": "增肌增重", ja: "バルクアップ" },
+            endurance: { en: "Endurance training", "zh-CN": "耐力训练", ja: "持久力トレーニング" },
+            healthy: { en: "Eat healthier", "zh-CN": "吃得更健康", ja: "健康的な食事" },
           } },
         { name: "goal_weight_kg", type: "number", min: 25, max: 400, unit: "kg", label: { en: "Goal weight", "zh-CN": "目标体重", ja: "目標体重" } },
         { name: "region", type: "string", maxLength: 80, label: { en: "Where you shop", "zh-CN": "所在地区", ja: "住んでいる地域" }, description: "City or country, only for local food ideas. Ask the user; never guess." },
@@ -99,6 +107,7 @@ export const nutritionExtension: ExtensionManifest = {
     {
       id: "body_stats",
       dateField: "date",
+      measures: [{ id: "weight", fields: ["weight_kg"] }],
       label: { en: "Weigh-ins", "zh-CN": "体重记录", ja: "体重の記録" },
       fields: [
         { name: "date", type: "date", required: true, label: { en: "Date", "zh-CN": "日期", ja: "日付" } },
@@ -159,6 +168,31 @@ export const nutritionExtension: ExtensionManifest = {
         { name: "salt_g", type: "number", min: 0, max: 100, unit: "g", label: { en: "Salt", "zh-CN": "盐", ja: "食塩相当量" }, description: "Salt equivalent in grams. From sodium: mg × 2.54 / 1000." },
       ],
     },
+    // What someone chose to track themselves, such as resting heart rate. `key` ties readings to it, so a new name keeps them.
+    {
+      id: "measures",
+      label: { en: "Your measurements", "zh-CN": "自定义数据", ja: "自分で決めた測定項目" },
+      fields: [
+        { name: "key", type: "string", maxLength: 40, required: true, label: { en: "Key", "zh-CN": "标识", ja: "キー" } },
+        { name: "name", type: "string", maxLength: 60, required: true, label: { en: "Name", "zh-CN": "名称", ja: "名前" } },
+        { name: "unit", type: "string", maxLength: 20, label: { en: "Unit", "zh-CN": "单位", ja: "単位" } },
+        { name: "low", type: "number", min: -1_000_000, max: 1_000_000, label: { en: "Target from", "zh-CN": "目标下限", ja: "目標の下限" } },
+        { name: "high", type: "number", min: -1_000_000, max: 1_000_000, label: { en: "Target to", "zh-CN": "目标上限", ja: "目標の上限" } },
+        { name: "share", type: "boolean", defaultValue: false, label: { en: "Shared with the assistant", "zh-CN": "与助手分享", ja: "アシスタントと共有" } },
+      ],
+    },
+    {
+      id: "measure_entries",
+      dateField: "date",
+      label: { en: "Readings", "zh-CN": "测量记录", ja: "測定の記録" },
+      fields: [
+        { name: "measure", type: "string", maxLength: 40, required: true, label: { en: "Measurement", "zh-CN": "项目", ja: "項目" } },
+        { name: "date", type: "date", required: true, label: { en: "Date", "zh-CN": "日期", ja: "日付" } },
+        { name: "time", type: "string", format: "time", maxLength: 5, label: { en: "Time", "zh-CN": "时间", ja: "時刻" } },
+        { name: "value", type: "number", min: -1_000_000, max: 1_000_000, required: true, label: { en: "Value", "zh-CN": "数值", ja: "値" } },
+        { name: "note", type: "string", maxLength: 200, label: { en: "Note", "zh-CN": "备注", ja: "メモ" } },
+      ],
+    },
   ],
   tools: [
     { kind: "insert", name: "set_profile", collection: "profile", description: "Save the user's whole nutrition profile (replaces the previous one). Read it first with get_profile and keep values the user did not change." },
@@ -184,18 +218,24 @@ export const nutritionExtension: ExtensionManifest = {
       kind: "compute",
       name: "targets",
       input: "profile",
-      description: "Daily calorie, protein, fat, carbohydrate and fibre targets, the maintenance estimate, the planned and actual weekly weight change, and weeks to the goal weight.",
+      description: "Daily calorie, protein, fat, carbohydrate and fibre targets, the maintenance estimate, the planned and actual weekly weight change, and weeks to the goal weight. Ignore trend_kg_week and pace_gap unless pace_known is above 0, and observed_maintenance unless adaptive is 1: too little is logged to tell. plan_goal_kg 0 means no goal weight is set. weeks_to_goal 0 means there is no such time: no goal, already there, or not reached at this pace.",
       lookups: {
         sex_offset: { field: "sex", values: { female: -161, male: 5 } },
         kcal_floor: { field: "sex", values: { female: 1200, male: 1500 } },
         activity_factor: { field: "activity", values: { sedentary: 1.2, light: 1.375, moderate: 1.55, active: 1.725, very_active: 1.9 } },
-        goal_rate: { field: "goal", values: { lose_fast: -0.75, lose: -0.5, lose_slow: -0.25, maintain: 0, gain_slow: 0.25, gain: 0.5 } },
-        protein_per_kg: { field: "goal", values: { lose_fast: 2, lose: 1.8, lose_slow: 1.6, maintain: 1.4, gain_slow: 1.6, gain: 1.8 } },
+        goal_rate: { field: "goal", values: { lose_fast: -0.75, lose: -0.5, lose_slow: -0.25, maintain: 0, recomp: 0, gain_slow: 0.25, gain: 0.5, endurance: 0, healthy: 0 } },
+        protein_per_kg: { field: "goal", values: { lose_fast: 2, lose: 1.8, lose_slow: 1.6, maintain: 1.4, recomp: 2, gain_slow: 1.6, gain: 1.8, endurance: 1.6, healthy: 1.2 } },
+        // Fat's share of calories. Long training runs on carbohydrate, so it takes some of fat's place there.
+        fat_share: { field: "goal", values: { lose_fast: 0.28, lose: 0.28, lose_slow: 0.28, maintain: 0.28, recomp: 0.28, gain_slow: 0.28, gain: 0.28, endurance: 0.22, healthy: 0.28 } },
+        fat_top: { field: "goal", values: { lose_fast: 0.35, lose: 0.35, lose_slow: 0.35, maintain: 0.35, recomp: 0.35, gain_slow: 0.35, gain: 0.35, endurance: 0.3, healthy: 0.35 } },
+        // How far either side of the target still counts. Without a weight to reach there is less to hit.
+        kcal_spread: { field: "goal", values: { lose_fast: 0.1, lose: 0.1, lose_slow: 0.1, maintain: 0.1, recomp: 0.1, gain_slow: 0.1, gain: 0.1, endurance: 0.1, healthy: 0.15 } },
       },
       aggregates: {
         latest_weight: { collection: "body_stats", op: "latest", field: "weight_kg", range: "90d" },
-        intake_avg: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "30d", excludeToday: true },
-        intake_days: { collection: "food_entries", op: "days", range: "30d", excludeToday: true },
+        // A day logged only in part would make it look as if less was eaten than really was, and lower the target.
+        intake_avg: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "30d", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
+        intake_days: { collection: "food_entries", op: "days", field: "kcal", range: "30d", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
         weight_trend: { collection: "body_stats", op: "trend_per_week", field: "weight_kg", range: "30d" },
         weigh_days: { collection: "body_stats", op: "days", range: "30d" },
         weigh_span: { collection: "body_stats", op: "span_days", range: "30d" },
@@ -210,27 +250,38 @@ export const nutritionExtension: ExtensionManifest = {
         ["observed_maintenance", "round(intake_avg - weight_trend * 1100)"],
         ["maintenance_kcal", "round(when(adaptive, (formula_maintenance + min(max(observed_maintenance, formula_maintenance * 0.75), formula_maintenance * 1.25)) / 2, formula_maintenance))"],
         ["goal_rate_kg_week", "goal_rate"],
-        ["kcal", "round(max(maintenance_kcal + min(max(goal_rate * 1100, -0.25 * maintenance_kcal), 0.15 * maintenance_kcal), kcal_floor) / 10) * 10"],
-        ["protein_g", "round(weight_now * protein_per_kg)"],
-        ["fat_g", "round(kcal * 0.28 / 9)"],
+        // BMI 18.5, the WHO's lower limit for a healthy weight. No plan aims below it.
+        ["healthy_min_kg", "round(18.5 * height_cm * height_cm / 10000, 1)"],
+        ["plan_goal_kg", "when(goal_weight_kg, when(-goal_rate, max(goal_weight_kg, healthy_min_kg), goal_weight_kg), 0)"],
+        // The chosen pace stops when the goal is reached, or was never in that direction.
+        ["plan_rate", "when(-goal_rate, when(weight_now - max(plan_goal_kg, healthy_min_kg), goal_rate, 0), when(plan_goal_kg, when(plan_goal_kg - weight_now, goal_rate, 0), goal_rate))"],
+        ["kcal", "round(max(maintenance_kcal + min(max(plan_rate * 1100, -0.25 * maintenance_kcal), 0.15 * maintenance_kcal), kcal_floor) / 10) * 10"],
+        // What the target really leads to, once the limits above and the floor apply.
+        ["pace_kg_week", "round((kcal - maintenance_kcal) / 1100, 2)"],
+        // Protein follows body weight only up to BMI 30: more body fat doesn't need more protein.
+        ["protein_g", "round(min(weight_now, 30 * height_cm * height_cm / 10000) * protein_per_kg)"],
+        // The top of what is usually useful for the goal. More does no harm to healthy people, so it isn't a limit.
+        ["protein_high", "round(min(weight_now, 30 * height_cm * height_cm / 10000) * (protein_per_kg + 0.4))"],
+        ["fat_g", "round(kcal * fat_share / 9)"],
         ["carbs_g", "round(max(0, (kcal - protein_g * 4 - fat_g * 9) / 4))"],
         ["fibre_g", "round(kcal / 1000 * 14)"],
-        // Ranges for the day: calories within 10%, fat 20-35% of calories, carbs within 15%.
-        ["kcal_low", "round(kcal * 0.9 / 10) * 10"],
-        ["kcal_high", "round(kcal * 1.1 / 10) * 10"],
+        // Ranges for the day: calories within 10% (15% to eat healthier), fat 20-35% of calories (30% for endurance), carbs within 15%.
+        ["kcal_low", "max(round(kcal * (1 - kcal_spread) / 10) * 10, kcal_floor)"],
+        ["kcal_high", "round(kcal * (1 + kcal_spread) / 10) * 10"],
         ["fat_low", "round(kcal * 0.2 / 9)"],
-        ["fat_high", "round(kcal * 0.35 / 9)"],
+        ["fat_high", "round(kcal * fat_top / 9)"],
         ["carbs_low", "round(carbs_g * 0.85)"],
         ["carbs_high", "round(carbs_g * 1.15)"],
         // WHO: under 5 g of salt (2 g of sodium) a day.
         ["salt_max_g", "5"],
         ["trend_kg_week", "round(weight_trend, 2)"],
-        ["pace_known", "weigh_days - 2"],
-        ["pace_gap", "round(weight_trend - goal_rate, 2)"],
-        ["to_goal_kg", "when(goal_weight_kg, round(goal_weight_kg - weight_now, 1), 0)"],
-        ["weeks_to_goal", "when(goal_weight_kg, when(abs(goal_rate), when(to_goal_kg / goal_rate, round(to_goal_kg / goal_rate), 0), 0), 0)"],
+        // A few days of weigh-ins are mostly water, so the trend is compared with the plan only after two weeks.
+        ["pace_known", "min(weigh_days - 3, weigh_span - 13)"],
+        ["pace_gap", "round(weight_trend - pace_kg_week, 2)"],
+        ["to_goal_kg", "when(plan_goal_kg, round(plan_goal_kg - weight_now, 1), 0)"],
+        ["weeks_to_goal", "when(abs(plan_rate), when(abs(pace_kg_week), when(to_goal_kg / pace_kg_week, round(to_goal_kg / pace_kg_week), 0), 0), 0)"],
       ],
-      units: { weight_now: "kg", resting_kcal: "kcal", formula_maintenance: "kcal", observed_maintenance: "kcal", maintenance_kcal: "kcal", goal_rate_kg_week: "kg/week", kcal: "kcal", protein_g: "g", fat_g: "g", carbs_g: "g", fibre_g: "g", kcal_low: "kcal", kcal_high: "kcal", fat_low: "g", fat_high: "g", carbs_low: "g", carbs_high: "g", salt_max_g: "g", trend_kg_week: "kg/week", to_goal_kg: "kg", weeks_to_goal: "weeks" },
+      units: { weight_now: "kg", resting_kcal: "kcal", formula_maintenance: "kcal", observed_maintenance: "kcal", maintenance_kcal: "kcal", goal_rate_kg_week: "kg/week", healthy_min_kg: "kg", plan_goal_kg: "kg", plan_rate: "kg/week", pace_kg_week: "kg/week", kcal: "kcal", protein_g: "g", protein_high: "g", fat_g: "g", carbs_g: "g", fibre_g: "g", kcal_low: "kcal", kcal_high: "kcal", fat_low: "g", fat_high: "g", carbs_low: "g", carbs_high: "g", salt_max_g: "g", trend_kg_week: "kg/week", to_goal_kg: "kg", weeks_to_goal: "weeks" },
     },
     {
       kind: "compute",
@@ -273,37 +324,52 @@ export const nutritionExtension: ExtensionManifest = {
       name: "report",
       input: "profile",
       quiet: true,
-      description: "A report for the last 7 days (or the period the user picks): average calories and protein, change from the period before, days logged, days inside the calorie range, days protein and fibre were reached, days over the salt limit, and weight change. Today is not counted.",
+      description: "A report for the last 7 days (or the period the user picks), without today. Averages and counts of food use only whole_days (800 kcal or more); the rest of logged were logged in part. protein_ok, fibre_ok and salt_over are out of protein_days, fibre_days and salt_days, the whole days with enough known values to tell; avg_protein needs those too. Give kcal_change only when whole_days and logged_before (whole days before) are both 3 or more. avg_water is per day water was logged, and exercise is only what was logged in Nutrition. A missing output is unknown: say so and give no number.",
       aggregates: {
-        kcal_now: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "period", excludeToday: true },
-        kcal_before: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "prev_period", excludeToday: true },
-        protein_now: { collection: "food_entries", op: "daily_avg", field: "protein_g", range: "period", excludeToday: true },
+        kcal_now: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, orUnknown: true },
+        kcal_before: { collection: "food_entries", op: "daily_avg", field: "kcal", range: "prev_period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, orUnknown: true },
+        days_whole: { collection: "food_entries", op: "days", field: "kcal", range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
+        days_before: { collection: "food_entries", op: "days", field: "kcal", range: "prev_period", excludeToday: true, minDay: PARTIAL_DAY_KCAL },
+        // The same days as the calorie average, so they can be read together. “sure” leaves out days with too many
+        // foods that have no value, unless what is known settles them: that much more could only add to it.
+        protein_now: { collection: "food_entries", op: "daily_avg", field: "protein_g", ...WHOLE_DAYS, ...KNOWN, orUnknown: true },
+        protein_sure: { collection: "food_entries", op: "days", field: "protein_g", ...WHOLE_DAYS, ...KNOWN },
+        protein_sure_ok: { collection: "food_entries", op: "days_within", field: "protein_g", ...WHOLE_DAYS, ...KNOWN, low: { compute: "targets", output: "protein_g" } },
+        fibre_sure: { collection: "food_entries", op: "days", field: "fibre_g", ...WHOLE_DAYS, ...KNOWN },
+        fibre_sure_ok: { collection: "food_entries", op: "days_within", field: "fibre_g", ...WHOLE_DAYS, ...KNOWN, low: { compute: "targets", output: "fibre_g" } },
+        salt_any: { collection: "food_entries", op: "days", field: "salt_g", ...WHOLE_DAYS },
+        salt_sure_ok: { collection: "food_entries", op: "days_within", field: "salt_g", ...WHOLE_DAYS, ...KNOWN, high: { compute: "targets", output: "salt_max_g" } },
         days_logged: { collection: "food_entries", op: "days", range: "period", excludeToday: true },
-        days_kcal_ok: { collection: "food_entries", op: "days_within", field: "kcal", range: "period", excludeToday: true, low: { compute: "targets", output: "kcal_low" }, high: { compute: "targets", output: "kcal_high" } },
-        days_protein_ok: { collection: "food_entries", op: "days_within", field: "protein_g", range: "period", excludeToday: true, low: { compute: "targets", output: "protein_g" } },
-        days_fibre_ok: { collection: "food_entries", op: "days_within", field: "fibre_g", range: "period", excludeToday: true, low: { compute: "targets", output: "fibre_g" } },
-        days_salt_over: { collection: "food_entries", op: "days_within", field: "salt_g", range: "period", excludeToday: true, low: { compute: "targets", output: "salt_max_g" } },
-        weight_end: { collection: "body_stats", op: "latest", field: "weight_kg", range: "period" },
-        water_now: { collection: "water", op: "daily_avg", field: "ml", range: "period", excludeToday: true },
+        days_kcal_ok: { collection: "food_entries", op: "days_within", field: "kcal", range: "period", excludeToday: true, minDay: PARTIAL_DAY_KCAL, low: { compute: "targets", output: "kcal_low" }, high: { compute: "targets", output: "kcal_high" } },
+        days_protein_ok: { collection: "food_entries", op: "days_within", field: "protein_g", ...WHOLE_DAYS, low: { compute: "targets", output: "protein_g" } },
+        days_fibre_ok: { collection: "food_entries", op: "days_within", field: "fibre_g", ...WHOLE_DAYS, low: { compute: "targets", output: "fibre_g" } },
+        // Exactly the limit is still within it.
+        days_salt_ok: { collection: "food_entries", op: "days_within", field: "salt_g", ...WHOLE_DAYS, high: { compute: "targets", output: "salt_max_g" } },
+        weight_now: { collection: "body_stats", op: "change", field: "weight_kg", range: "period", excludeToday: true },
+        water_now: { collection: "water", op: "daily_avg", field: "ml", range: "period", excludeToday: true, orUnknown: true },
         exercise_now: { collection: "exercise", op: "sum", field: "minutes", range: "period", excludeToday: true },
         exercise_days_now: { collection: "exercise", op: "days", range: "period", excludeToday: true },
-        weight_start: { collection: "body_stats", op: "latest", field: "weight_kg", range: "prev_period" },
       },
       formulas: [
         ["avg_kcal", "round(kcal_now)"],
-        ["kcal_change", "when(kcal_before, round(kcal_now - kcal_before), 0)"],
+        ["kcal_change", "round(kcal_now - kcal_before)"],
         ["avg_protein", "round(protein_now)"],
         ["logged", "days_logged"],
+        ["whole_days", "days_whole"],
         ["kcal_ok", "days_kcal_ok"],
         ["protein_ok", "days_protein_ok"],
         ["fibre_ok", "days_fibre_ok"],
-        ["salt_over", "days_salt_over"],
-        ["weight_change", "when(min(weight_end, weight_start), round(weight_end - weight_start, 1), 0)"],
+        ["salt_over", "salt_any - days_salt_ok"],
+        ["logged_before", "days_before"],
+        ["protein_days", "protein_sure - protein_sure_ok + days_protein_ok"],
+        ["fibre_days", "fibre_sure - fibre_sure_ok + days_fibre_ok"],
+        ["salt_days", "salt_sure_ok + salt_over"],
+        ["weight_change", "round(weight_now, 1)"],
         ["avg_water", "round(water_now / 50) * 50"],
         ["exercise_min", "round(exercise_now)"],
         ["exercise_days", "exercise_days_now"],
       ],
-      units: { avg_kcal: "kcal", kcal_change: "kcal", avg_protein: "g", logged: "days", kcal_ok: "days", protein_ok: "days", fibre_ok: "days", salt_over: "days", weight_change: "kg", avg_water: "ml", exercise_min: "min", exercise_days: "days" },
+      units: { avg_kcal: "kcal", kcal_change: "kcal", avg_protein: "g", logged: "days", whole_days: "days", kcal_ok: "days", protein_ok: "days", fibre_ok: "days", salt_over: "days", logged_before: "days", protein_days: "days", fibre_days: "days", salt_days: "days", weight_change: "kg", avg_water: "ml", exercise_min: "min", exercise_days: "days" },
     },
   ],
   views: [
@@ -339,15 +405,15 @@ export const nutritionExtension: ExtensionManifest = {
           ],
         },
         { type: "list", label: { en: "Meals today", "zh-CN": "今天的饮食", ja: "今日の食事" }, collection: "food_entries", range: "today", columns: ["meal", "meal_time", "meal_zone", "item", "grams", "kcal", "protein_g", "source"],
-          empty: { en: "Nothing logged yet today. Send Alba a photo of your meal or its label.", "zh-CN": "今天还没有记录。把餐食或营养标签的照片发给 Alba 吧。", ja: "今日はまだ記録がありません。食事や成分表示の写真を Alba に送ってください。" } },
+          empty: { en: "Nothing logged yet today.", "zh-CN": "今天还没有记录。", ja: "今日はまだ記録がありません。" } },
         { type: "quick", label: { en: "Usual foods", "zh-CN": "常吃食物", ja: "いつもの食品" }, from: "saved_foods", into: "food_entries", title: "name",
           map: { item: "name", grams: "grams", kcal: "kcal", protein_g: "protein_g", fat_g: "fat_g", carbs_g: "carbs_g", fibre_g: "fibre_g", salt_g: "salt_g" },
           scale: ["grams", "kcal", "protein_g", "fat_g", "carbs_g", "fibre_g", "salt_g"], choose: ["meal"],
-          empty: { en: "Foods you eat often appear here for one-tap logging. Alba offers to save them, or add one on the Foods tab.", "zh-CN": "常吃的食物会出现在这里，一键即可记录。Alba 会提议保存，也可以在“食物”页添加。", ja: "よく食べる食品がここに表示され、ワンタップで記録できます。Alba が保存を提案するほか、「食品」タブでも追加できます。" } },
+          empty: { en: "Foods you eat often appear here for one-tap logging. Add one on the Foods tab.", "zh-CN": "常吃的食物会出现在这里，一键即可记录。可以在“食物”页添加。", ja: "よく食べる食品がここに表示され、ワンタップで記録できます。「食品」タブで追加できます。" } },
         { type: "quick", label: { en: "Saved meals", "zh-CN": "常吃套餐", ja: "いつもの食事セット" }, from: "saved_meals", into: "food_entries", title: "item", group: "name",
           map: { item: "item", grams: "grams", kcal: "kcal", protein_g: "protein_g", fat_g: "fat_g", carbs_g: "carbs_g", fibre_g: "fibre_g", salt_g: "salt_g" },
           scale: ["kcal", "grams", "protein_g", "fat_g", "carbs_g", "fibre_g", "salt_g"], choose: ["meal"],
-          empty: { en: "Meals of several foods you eat often, logged in one tap. Save one below from a meal you logged, or ask Alba.", "zh-CN": "常吃的多种食物组合，一键记录。可以在下方把记录过的一餐保存为套餐，或让 Alba 帮你保存。", ja: "よく食べる複数の食品の組み合わせを、ワンタップで記録。下で記録済みの食事から保存するか、Alba に頼んでください。" } },
+          empty: { en: "Meals of several foods you eat often, logged in one tap. Save one below from a meal you logged.", "zh-CN": "常吃的多种食物组合，一键记录。可以在下方把记录过的一餐保存为套餐。", ja: "よく食べる複数の食品の組み合わせを、ワンタップで記録。下で、記録済みの食事から保存できます。" } },
         { type: "repeat", label: { en: "Log a past meal again", "zh-CN": "再记一次之前的餐", ja: "前の食事をもう一度記録" }, collection: "food_entries", by: "meal", title: "item", sum: "kcal", days: 7,
           copy: ["item", "grams", "kcal", "protein_g", "fat_g", "carbs_g", "fibre_g", "salt_g", "source", "confidence"],
           save: { collection: "saved_meals", name: "name", map: { item: "item", grams: "grams", kcal: "kcal", protein_g: "protein_g", fat_g: "fat_g", carbs_g: "carbs_g", fibre_g: "fibre_g", salt_g: "salt_g" } },
@@ -402,6 +468,16 @@ export const nutritionExtension: ExtensionManifest = {
       ],
     },
     {
+      id: "measurements",
+      label: { en: "Measurements", "zh-CN": "身体数据", ja: "測定記録" },
+      blocks: [
+        { type: "chart", label: { en: "Weight, 90 days", "zh-CN": "近 90 天体重", ja: "体重（過去90日）" }, chart: "line", collection: "body_stats", field: "weight_kg", range: "90d", perDay: "latest", unit: "kg" },
+        { type: "form", label: { en: "Log a weigh-in", "zh-CN": "记录体重", ja: "体重を記録" }, collection: "body_stats", fields: ["date", "weight_kg", "note"], submit: { en: "Save", "zh-CN": "保存", ja: "保存" } },
+        { type: "list", label: { en: "Weigh-ins", "zh-CN": "体重记录", ja: "体重の記録" }, collection: "body_stats", range: "90d", columns: ["date", "weight_kg", "note"], limit: 10,
+          empty: { en: "No weigh-ins yet. Log your weight above.", "zh-CN": "还没有体重记录。请在上方记录。", ja: "体重の記録はまだありません。上で記録してください。" } },
+      ],
+    },
+    {
       id: "foods",
       label: { en: "Foods", "zh-CN": "食物", ja: "食品" },
       blocks: [
@@ -418,7 +494,7 @@ export const nutritionExtension: ExtensionManifest = {
     },
     {
       id: "goals",
-      label: { en: "Goals & weight", "zh-CN": "目标与体重", ja: "目標と体重" },
+      label: { en: "Goals", "zh-CN": "目标", ja: "目標" },
       blocks: [
         { type: "callout", value: { compute: "targets", output: "adaptive" }, cases: [
           { below: 0.5, tone: "info", text: { en: "Targets use a standard formula for now. After two weeks of logged meals and four weigh-ins, they adjust to how your weight actually changes.", "zh-CN": "目前目标按标准公式计算。记录两周饮食并称重四次后，会根据你体重的实际变化自动调整。", ja: "現在の目標は標準的な式によるものです。2週間分の食事と4回の体重記録がたまると、実際の体重の変化に合わせて調整されます。" } },
@@ -454,16 +530,13 @@ export const nutritionExtension: ExtensionManifest = {
             { type: "stat", label: { en: "Weeks to goal", "zh-CN": "距目标周数", ja: "目標までの週数" }, value: { compute: "targets", output: "weeks_to_goal" }, caption: { en: "At the planned pace, if you set a goal weight", "zh-CN": "按计划速度，需设置目标体重", ja: "計画のペースで（目標体重の設定時）" } },
           ],
         },
-        { type: "form", label: { en: "Log a weigh-in", "zh-CN": "记录体重", ja: "体重を記録" }, collection: "body_stats", fields: ["date", "weight_kg", "note"], submit: { en: "Save", "zh-CN": "保存", ja: "保存" } },
-        { type: "list", label: { en: "Weigh-ins", "zh-CN": "体重记录", ja: "体重の記録" }, collection: "body_stats", range: "90d", columns: ["date", "weight_kg", "note"], limit: 10,
-          empty: { en: "No weigh-ins yet. Tell Alba your weight, or log it above.", "zh-CN": "还没有体重记录。告诉 Alba 你的体重，或在上方记录。", ja: "体重の記録はまだありません。Alba に伝えるか、上で記録してください。" } },
         { type: "form", label: { en: "Your profile", "zh-CN": "你的资料", ja: "プロフィール" }, collection: "profile", fields: ["sex", "age", "height_cm", "weight_kg", "activity", "goal", "goal_weight_kg", "region", "diet_notes"], submit: { en: "Save profile", "zh-CN": "保存资料", ja: "プロフィールを保存" } },
         {
           type: "markdown",
           text: {
-            en: "Targets start from the Mifflin-St Jeor formula with an activity factor, then move toward your goal pace (at most 25% below or 15% above maintenance), never below 1,200 kcal (female) or 1,500 kcal (male). With enough logs they blend in your real results. On Today, calories, carbs and fat show a range to stay inside, protein and fibre a minimum, and salt the WHO limit of 5 g. They are estimates, not medical advice. If you have a health condition, are pregnant, or have had an eating disorder, ask a doctor or dietitian first. Your region is only used for food ideas and is never looked up automatically.",
-            "zh-CN": "目标从 Mifflin-St Jeor 公式乘以活动系数开始，再按目标速度调整（最多比维持热量低 25% 或高 15%），且不低于 1200 千卡（女）或 1500 千卡（男）。记录足够后会结合你的实际结果。“今天”页中，热量、碳水和脂肪显示为范围，蛋白质和膳食纤维为最低量，盐为世界卫生组织建议的上限 5 克。这些只是估算，不构成医疗建议。如有健康问题、正在怀孕或曾有饮食障碍，请先咨询医生或营养师。地区只用于饮食建议，绝不会被自动定位。",
-            ja: "目標は Mifflin-St Jeor 式に活動係数を掛けた値から始まり、目標のペースに合わせて調整されます（維持カロリーの最大25%減または15%増）。1,200 kcal（女性）・1,500 kcal（男性）を下回ることはありません。記録が十分にたまると実際の結果も反映されます。「今日」では、カロリー・炭水化物・脂質は範囲、たんぱく質と食物繊維は最低量、塩分は WHO の上限 5g で表示されます。推定値であり、医療上の助言ではありません。持病がある方、妊娠中の方、摂食障害の経験がある方は、まず医師や管理栄養士に相談してください。地域は食品の提案にのみ使われ、自動で取得されることはありません。",
+            en: "These are estimates, not medical advice. If you're pregnant, have had an eating disorder, have kidney disease or another condition, or follow a medical diet, use the numbers your doctor or dietitian gives you. The range never goes below 1,200 kcal (female) or 1,500 kcal (male), and a plan to lose weight stops at the lower end of the usual healthy range for your height (BMI 18.5). Your region is only used for food ideas and is never looked up automatically.",
+            "zh-CN": "这些只是估算，不构成医疗建议。如果你怀孕、曾有饮食障碍、患有肾脏疾病或其他疾病，或正在遵循医疗饮食，请以医生或营养师给出的数值为准。范围不会低于 1200 千卡（女）或 1500 千卡（男），减重计划到该身高通常健康范围的下限（BMI 18.5）为止。地区只用于饮食建议，绝不会被自动定位。",
+            ja: "推定値であり、医療上の助言ではありません。妊娠中の方、摂食障害の経験がある方、腎臓病などの持病がある方、治療のための食事をしている方は、医師や管理栄養士の指示する値に従ってください。範囲が 1,200 kcal（女性）・1,500 kcal（男性）を下回ることはなく、減量の計画は身長に対する一般的な健康範囲の下限（BMI 18.5）で止まります。地域は食品の提案にのみ使われ、自動で取得されることはありません。",
           },
         },
       ],

@@ -1,7 +1,9 @@
 "use client";
-import { useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { BookHeart, MessageCircleQuestion, Sparkles } from "lucide-react";
 import type { CompanionSettings } from "@/lib/extensions/companion";
+import { hasAssistant } from "@/lib/extensions/edition";
 import type { ResolvedBlock } from "@/lib/server/extensions/runtime";
 import { ASSISTANT_NAME } from "@/lib/assistant-name";
 import { companionApi, formatDay } from "./journal-client";
@@ -57,15 +59,24 @@ function Question({ ctx, prompt, onDone }: { ctx: JournalCtx; prompt: { id: stri
     </section>
   );
 }
+/** Drafts already brought into view, so that rereading the page never moves it again. */
+const brought = new Set<string>();
 function Proposal({ ctx, block, entry, first, onDone }: { ctx: JournalCtx; block: Block<"companion">; entry: Block<"companion">["proposals"][number]; first: boolean; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // It arrives above the conversation that asked for it, where the browser would keep it scrolled out of sight.
+    if (!entry.asked || brought.has(entry.id)) return;
+    brought.add(entry.id);
+    card.current?.scrollIntoView?.({ block: "nearest" });
+  }, [entry.asked, entry.id]);
   const decide = (decision: "keep" | "discard" | "always") => {
     setBusy(true);
     companionApi.decide(ctx.manifest.id, entry.id, decision).then(onDone).catch(() => { setFailed(true); setBusy(false); });
   };
   return (
-    <div className={styles.proposal}>
+    <div ref={card} className={styles.proposal}>
       <p className={styles.subhead}><BookHeart size={14} aria-hidden="true" />{entry.recap === "week"
         ? ctx.copy(`${ASSISTANT_NAME} looked back on your week. Keep it?`, `${ASSISTANT_NAME} 回顾了你的这一周，要保留吗？`, `${ASSISTANT_NAME} が今週をふりかえりました。残しますか？`)
         : entry.recap === "year"
@@ -83,12 +94,12 @@ function Proposal({ ctx, block, entry, first, onDone }: { ctx: JournalCtx; block
   );
 }
 export function CompanionBlock({ block, ctx }: { block: Block<"companion">; ctx: JournalCtx }) {
-  if (block.settings.learning === null) return <FirstRun ctx={ctx} onDone={ctx.reload} />;
-  if (!block.settings.learning || (!block.prompt && !block.proposals.length)) return null;
+  if (block.settings.learning === null && !block.proposals.length) return <FirstRun ctx={ctx} onDone={ctx.reload} />;
+  if (!block.prompt && !block.proposals.length) return null;
   return (
-    <div className={styles.stack}>
+    <div className={styles.companion}>
       {block.prompt ? <Question ctx={ctx} prompt={block.prompt} onDone={ctx.reload} /> : null}
-      {block.proposals.map((entry, i) => <Proposal key={entry.id} ctx={ctx} block={block} entry={entry} first={i === 0 && block.settings.mode === "propose"} onDone={ctx.reload} />)}
+      {block.proposals.map((entry, i) => <Proposal key={entry.id} ctx={ctx} block={block} entry={entry} first={i === 0 && !entry.asked && Boolean(block.settings.learning) && block.settings.mode === "propose"} onDone={ctx.reload} />)}
     </div>
   );
 }
@@ -129,6 +140,15 @@ export function CompanionSettingsBlock({ block, ctx }: { block: Block<"companion
     });
   };
   const on = settings.learning === true;
+  if (!hasAssistant(ctx.manifest)) return (
+    <section className={styles.section}>
+      <h2 className={styles.dayTitle}>{c("Privacy", "隐私", "プライバシー")}</h2>
+      <p className={styles.settingsNote}>{c("Your entries, photos and drawings are kept in Albarque's data folder. This edition has no assistant, so nothing you write is sent anywhere.",
+        "日记、照片和手绘都保存在 Albarque 的数据文件夹里。这个版本没有助手，你写的内容不会发送到任何地方。",
+        "日記・写真・絵は Albarque のデータフォルダーに保存されます。この版にアシスタントはなく、書いた内容がどこかに送られることはありません。")}</p>
+      <p className={styles.settingsNote}><Link className={styles.link} href="/extensions?tab=installed">{c("Export or delete your diary", "导出或删除日记", "日記の書き出しと削除")}</Link></p>
+    </section>
+  );
   return (
     <section className={styles.section}>
       {ctx.manifest.permissions.includes("notifications") ? (

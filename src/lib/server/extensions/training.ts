@@ -4,6 +4,7 @@ import { addDays, cleanTimeZone } from "@/lib/extensions/records";
 import { catalogExtension } from "./catalog";
 import { compute, extensionState, openExtension, type ExtensionContext } from "./runtime";
 import { ExtensionError, getInstall, type StoredRecord } from "./store";
+import { hasAssistant } from "@/lib/extensions/edition";
 const LIMIT = 500;
 // The same ride may already exist in Nutrition. Match one for one across logs only.
 // Keep two separate runs of the same duration in a single log.
@@ -34,12 +35,13 @@ export function trainingPattern(sessions: StoredRecord[], today: string) {
 }
 async function livePair(source: ExtensionContext) {
   const id = source.manifest.id, other = partnerId(id);
-  if (!other || !canAsk(source.install)) return;
+  const assistant = hasAssistant(source.manifest);
+  if (!other || (assistant && !canAsk(source.install))) return;
   const a = catalogExtension(id), b = catalogExtension(other);
   if (!a || !b) return;
   const { userId, db } = source.records;
   const [one, two] = await Promise.all([getInstall(userId, id, db), getInstall(userId, other, db)]);
-  if (!one || !two || accessKey(one) !== accessKey(source.install) || !linked(one, two) ||
+  if (!one || !two || accessKey(one) !== accessKey(source.install) || !linked(one, two, assistant) ||
       a.version !== one.version || b.version !== two.version || a.schemaVersion !== one.schemaVersion ||
       b.schemaVersion !== two.schemaVersion || extensionState(a, one) !== "ready" || extensionState(b, two) !== "ready") return;
   return [accessKey(one), accessKey(two)].sort().join("|");

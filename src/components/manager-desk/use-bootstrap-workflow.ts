@@ -1,122 +1,44 @@
 "use client";
 import { useProductTransport } from "@/lib/product-transport/context";
-import type { FormEvent } from "react";
-import { applyMutation } from "@/lib/workspace-mutations";
-import type { Workspace } from "@/lib/types";
 import type { WorkspaceCore } from "./use-workspace-core";
-import type { AgentWorkflow } from "./use-agent-workflow";
 /**
- * Owns onboarding bootstrap: saving the display name, snapshotting bootstrap
- * answers into the workspace, and running the bootstrap_profile agent call
- * (both the full setup and the basic setup variant).
+ * Creates the workspace at the end of setup: saves the display name and the
+ * answers given, then writes the first instructions note from them. No AI is
+ * involved, so it works before a model is connected.
  */
-export function useBootstrapWorkflow(core: WorkspaceCore, agent: AgentWorkflow) {
-  const { workspaceOps } = useProductTransport();
+export function useBootstrapWorkflow(core: WorkspaceCore) {
   const { desk } = useProductTransport();
   const {
-    tBootstrapStatus,
-    setAgentBusy,
-    setAgentStatus,
-    loadedWorkspace,
-    userDisplayName,
-    savedProfileDisplayName,
-    bootstrapAnswers,
-    bootstrapStep,
-    setWorkspace,
-    replaceWorkspace
+    tBootstrapStatus, setAgentBusy, setAgentStatus, loadedWorkspace, userDisplayName, savedProfileDisplayName,
+    bootstrapAnswers, bootstrapStep, setWorkspace, replaceWorkspace
   } = core;
 
-  async function runBootstrap({
-    startingStatus,
-    successStatus,
-    manual = false
-  }: {
-    startingStatus: string;
-    successStatus: string;
-    manual?: boolean;
-  }) {
-    setAgentBusy(true);
-    setAgentStatus(startingStatus);
-
+  /** Keeps the name the person goes by in their profile. Setup continues if it can't be saved. */
+  async function saveDisplayName() {
+    const displayName = userDisplayName.trim();
+    if (!displayName || displayName === savedProfileDisplayName.current) return;
     try {
-      if (!loadedWorkspace) {
-        throw new Error("Workspace is not loaded.");
-      }
+      const response = await desk.profile.save({ displayName });
+      if (response.ok) core.markProfileNameSaved(displayName);
+    } catch {
+      // Best-effort: the name is also in the answers.
+    }
+  }
 
-      const trimmedDisplayName = userDisplayName.trim();
-      if (trimmedDisplayName && trimmedDisplayName !== savedProfileDisplayName.current) {
-        try {
-          const response = await desk.profile.save({ displayName: trimmedDisplayName });
-          if (response.ok) {
-            core.markProfileNameSaved(trimmedDisplayName);
-          }
-        } catch {
-          // Best-effort: bootstrap continues even if the display name save fails.
-        }
-      }
-
-      const nextWorkspace = {
-        ...loadedWorkspace,
-        bootstrapAnswers,
-        bootstrapStep
-      };
-      setWorkspace(nextWorkspace);
-      if (manual || !(await workspaceOps.workspace.capabilities()).ai?.available) {
-        await core.patchWorkspaceSettings({ bootstrapAnswers, bootstrapStep }, { replace: false });
-        const response = await desk.workspace.manualSetup();
-        const payload = await response.json();
-        if (!response.ok || !payload.workspace) throw new Error(payload.error ?? "Could not complete manual setup.");
-        replaceWorkspace(payload.workspace);
-        setAgentStatus(tBootstrapStatus("basicCreated"));
-        return true;
-      }
-      const answer = await agent.callAgent(
-        "Create the initial AGENTS.md with my personal details and chosen manager name and style. Help across work and everyday life; my profile does not limit the scope of help.",
-        "bootstrap_profile"
-      );
-
-      if (answer.workspace) {
-        replaceWorkspace(answer.workspace);
-      } else {
-        setWorkspace((current) => {
-          if (!current) {
-            return current;
-          }
-
-          if (answer.setupRequired) {
-            return {
-              ...current,
-              bootstrapAnswers,
-              bootstrapStep,
-              onboardingComplete: false
-            };
-          }
-
-          const baseWorkspace: Workspace = {
-            ...current,
-            pendingMutations: [...current.pendingMutations, ...answer.proposedMutations],
-            bootstrapAnswers,
-            bootstrapStep,
-            onboardingComplete: true,
-            chatMessages: [
-              ...current.chatMessages,
-              {
-                id: `assistant-bootstrap-${Date.now()}`,
-                role: "assistant",
-                body: answer.reply,
-                citations: answer.citations
-              }
-            ]
-          };
-
-          return answer.proposedMutations.reduce<Workspace>(
-            (nextWorkspace, mutation) => applyMutation(nextWorkspace, mutation),
-            baseWorkspace
-          );
-        });
-      }
-      setAgentStatus(answer.setupRequired ? tBootstrapStatus("setupRepairFailed") : successStatus);
-      return !answer.setupRequired;
+  async function useBasicSetup() {
+    setAgentBusy(true);
+    setAgentStatus(tBootstrapStatus("creatingBasic"));
+    try {
+      if (!loadedWorkspace) throw new Error("Workspace is not loaded.");
+      await saveDisplayName();
+      setWorkspace({ ...loadedWorkspace, bootstrapAnswers, bootstrapStep });
+      await core.patchWorkspaceSettings({ bootstrapAnswers, bootstrapStep }, { replace: false });
+      const response = await desk.workspace.manualSetup();
+      const payload = await response.json();
+      if (!response.ok || !payload.workspace) throw new Error(payload.error ?? "Could not complete manual setup.");
+      replaceWorkspace(payload.workspace);
+      setAgentStatus(tBootstrapStatus("basicCreated"));
+      return true;
     } catch {
       setAgentStatus(tBootstrapStatus("setupFailed"));
       return false;
@@ -125,24 +47,5 @@ export function useBootstrapWorkflow(core: WorkspaceCore, agent: AgentWorkflow) 
     }
   }
 
-  async function completeBootstrap(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    return runBootstrap({
-      startingStatus: tBootstrapStatus("creatingInitial"),
-      successStatus: tBootstrapStatus("initialCreated")
-    });
-  }
-
-  async function useBasicSetup() {
-    return runBootstrap({
-      manual: true,
-      startingStatus: tBootstrapStatus("creatingBasic"),
-      successStatus: tBootstrapStatus("basicCreated")
-    });
-  }
-
-  return {
-    completeBootstrap,
-    useBasicSetup
-  };
+  return { useBasicSetup, saveDisplayName };
 }
