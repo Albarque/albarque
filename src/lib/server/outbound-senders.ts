@@ -5,7 +5,7 @@ import { EmailServiceConflictError, EmailServiceDeliveryError, normalizeEmailLis
 import { GMAIL_OAUTH_REAUTH_ERROR, GmailOAuthReauthRequiredError, refreshGmailAccessToken } from "./gmail-oauth";
 import { GmailApiSendError, sendGmailApiMessage } from "./gmail-outbound";
 import { authorizedSmtpSender, SmtpSubmissionRejected, submitIndependentMail } from "./independent-smtp";
-import { MailAccountReadOnlyError, claimMailAccount, releaseMailAccount, type StoredMailAccount } from "./mail-accounts";
+import { MailAccountError, MailAccountReadOnlyError, claimMailAccount, releaseMailAccount, type StoredMailAccount } from "./mail-accounts";
 import { createMailAdapter, MailSendNotSent, type MailSend } from "./mail-adapters";
 import { OutboundSendFailure, type OutboundMessage, type OutboundSender, type OutboundSendHooks } from "./outbound-sender";
 import { sendResendThreadedReply } from "./resend-outbound";
@@ -51,6 +51,22 @@ async function accountFromName(userId: string, account: StoredMailAccount) {
     return null;
   }
 }
+/** A lease lasts 90 seconds, so a wait this long outlives whatever held the mailbox when the send began. */
+const MAILBOX_WAIT_MS = 95_000;
+const MAILBOX_POLL_MS = 500;
+/** Takes the mailbox for a send, waiting while a sync or another change holds it. */
+async function claimMailboxForSend(userId: string, accountId: string) {
+  const deadline = Date.now() + MAILBOX_WAIT_MS;
+  for (;;) {
+    try {
+      return await claimMailAccount(userId, accountId, { forSend: true });
+    } catch (error) {
+      if (!(error instanceof MailAccountError && error.code === "MAIL_ACCOUNT_LEASE_UNAVAILABLE")) throw error;
+      if (Date.now() >= deadline) throw new MailAccountError("This email account is still busy, so nothing was sent. Try again in a moment.", 409);
+      await new Promise(resolve => setTimeout(resolve, MAILBOX_POLL_MS));
+    }
+  }
+}
 /** The draft's connected mailbox account, sent through its MailAdapter while holding the mailbox lease. */
 export function mailAccountSender(input: { userId: string; account: StoredMailAccount; fromEmail: string }): OutboundSender {
   const { userId, account, fromEmail } = input;
@@ -60,10 +76,11 @@ export function mailAccountSender(input: { userId: string; account: StoredMailAc
     accountId: account.id,
     sendsCalendarReplies: true,
     async send(message, hooks) {
-      await beforeContact(hooks);
+      // Wait first: the attempt is marked sending only once the mailbox is ours, so closing the app
+      // during the wait cannot leave a message that was never sent looking as if it might have been.
       let leased: Awaited<ReturnType<typeof claimMailAccount>>;
       try {
-        leased = await claimMailAccount(userId, account.id);
+        leased = await claimMailboxForSend(userId, account.id);
       } catch (error) {
         throw OutboundSendFailure.notSent(error);
       }
@@ -71,6 +88,7 @@ export function mailAccountSender(input: { userId: string; account: StoredMailAc
       let contacted = false;
       let prepared = "";
       try {
+        await hooks.beforeContact();
         adapter = await createMailAdapter(leased.account, fromEmail);
         contacted = true;
         const fromName = await accountFromName(userId, leased.account);

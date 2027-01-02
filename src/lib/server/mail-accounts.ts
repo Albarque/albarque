@@ -457,7 +457,32 @@ export async function updateMailAccountSettings(
   }
   return { ok: true };
 }
-export async function claimMailAccount(userId: string, id: string) {
+/** Sync failures inside Albarque. The provider still answers, so the pause before the next sync need not hold up a send. */
+const SEND_IGNORES_PAUSE_AFTER: MailSyncFailureReason[] = ["message_import", "message_too_large", "storage", "busy"];
+/** Takes the account for a send that the plain claim refused: see SEND_IGNORES_PAUSE_AFTER. */
+async function claimPausedAccountForSend(userId: string, id: string, leaseId: string) {
+  const { data, error } = await createSupabaseAdmin().from("email_accounts")
+    .update({ lease_id: leaseId, lease_until: new Date(Date.now() + 90000).toISOString() })
+    .eq("user_id", userId).eq("id", id).eq("status", "connected").eq("enabled", true)
+    .in("last_error_reason", SEND_IGNORES_PAUSE_AFTER)
+    .or(`lease_until.is.null,lease_until.lte.${new Date().toISOString()}`)
+    .select("*");
+  if (error) throw new MailAccountError("Could not reserve this email account.", 409);
+  if (data?.length) return data[0] as StoredMailAccount;
+  // Waiting only helps while something holds the account. A pause or a sign-in problem outlasts any send.
+  const now = await loadMailAccount(userId, id);
+  if (now.status !== "connected" || now.enabled === false)
+    throw new MailAccountError("This email account is disconnected. Reconnect it in Settings, then try again.", 409);
+  if (!mailAccountLeased(now) && now.retry_at && Date.parse(now.retry_at) > Date.now())
+    throw new MailAccountError("Mail sync for this account is paused after an error, so nothing was sent. Try again in a few minutes.", 409);
+  return undefined;
+}
+/**
+ * Reserves the account for one caller at a time. Throws MAIL_ACCOUNT_LEASE_UNAVAILABLE when it cannot be
+ * taken now. `forSend` ignores the pause after a sync that failed inside Albarque, and then uses that code
+ * only while waiting can help.
+ */
+export async function claimMailAccount(userId: string, id: string, options: { forSend?: boolean } = {}) {
   const current = await loadMailAccount(userId, id);
   if (current.enabled === false) throw new MailAccountError("Enable this email account before continuing.", 409);
   const leaseId = randomUUID();
@@ -465,6 +490,10 @@ export async function claimMailAccount(userId: string, id: string) {
     "om_claim_mail_account",
     { p_account_id: id, p_user_id: userId, p_lease_id: leaseId },
   );
+  if (options.forSend && !error && !data?.length) {
+    const account = await claimPausedAccountForSend(userId, id, leaseId);
+    if (account) return { account, leaseId };
+  }
   if (error || !data?.length)
     throw new MailAccountError(
       "Account is busy, disconnected, or waiting to retry.",

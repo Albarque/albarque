@@ -14,6 +14,10 @@ export type InboxCountFilters = {
   query?: string;
   includeOutgoing?: boolean;
   conversations?: boolean;
+  /** Only snoozed conversations. Needs `conversations`. */
+  snoozed?: boolean;
+  /** Only muted conversations. Needs `conversations`. */
+  muted?: boolean;
 };
 export type InboxCountBundle = {
   counts: InboxViewCounts;
@@ -42,7 +46,8 @@ export async function getInboxCountBundle(
   const search = decodeEmailSearch(filters.query ?? "");
   if (!search) throw new Error("Invalid search conditions.");
   if (filters.conversations) {
-    const { data, error } = await db.rpc("om_conversation_inbox_counts", { p_user: userId, p_workflows: storedInboxWorkflows(filters.workflows), p_categories: conversationInboxCategoryTokens(filters.label), p_spec: search.spec as Json, p_accounts: accountIds, p_priority: filters.priority ?? null, p_flag: filters.flag ?? null, p_flagged: filters.flagged === true, p_include_outgoing: filters.includeOutgoing === true });
+    const spec = { ...search.spec, ...(filters.snoozed ? { snoozed: true } : {}), ...(filters.muted ? { muted: true } : {}) };
+    const { data, error } = await db.rpc("om_conversation_inbox_counts", { p_user: userId, p_workflows: storedInboxWorkflows(filters.workflows), p_categories: conversationInboxCategoryTokens(filters.label), p_spec: spec as Json, p_accounts: accountIds, p_priority: filters.priority ?? null, p_flag: filters.flag ?? null, p_flagged: filters.flagged === true, p_include_outgoing: filters.includeOutgoing === true });
     if (error) throw new Error(error.message);
     const value = data as Record<string, unknown>;
     return { counts: normalizeCounts(value?.counts), unreadCounts: normalizeCounts(value?.unreadCounts), hasPinned: value?.hasPinned === true, hasUnpinned: value?.hasUnpinned === true };

@@ -26,6 +26,8 @@ export function EmailSendSafetyProvider({ userId, children, reopenDraftAfterUndo
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const refreshVersion = useRef(0);
+  /** Ends with this account's view. Polling stops as soon as nothing is active, which is when a final state still has to be read. */
+  const viewSignal = useRef<AbortSignal | undefined>(undefined);
   // Immediate sends queued in this tab. Each shows an Undo toast instead of a
   // panel row, and settles once it leaves the queue.
   const watched = useRef(new Map<string, { send: QueuedEmailSend; toastId?: string; timer?: ReturnType<typeof setTimeout> }>());
@@ -78,7 +80,7 @@ export function EmailSendSafetyProvider({ userId, children, reopenDraftAfterUndo
       if (!signal?.aborted && version === refreshVersion.current) {
         const listed = data.sends ?? [];
         setEnabled(data.enabled === true); setSends(listed); setNow(Date.now()); setRefreshFailed(false);
-        void reconcile(listed, signal);
+        void reconcile(listed, viewSignal.current);
       }
     }).catch(() => {
       if (!signal?.aborted && version === refreshVersion.current) setRefreshFailed(true);
@@ -148,6 +150,7 @@ export function EmailSendSafetyProvider({ userId, children, reopenDraftAfterUndo
   if (useInputsChanged(userId)) { setSends([]); setError(""); setEnabled(false); }
   useEffect(() => {
     const controller = new AbortController();
+    viewSignal.current = controller.signal;
     void refresh(controller.signal);
     const queued = (event: Event) => {
       const detail = (event as CustomEvent<EmailSendEventDetail>).detail;
