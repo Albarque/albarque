@@ -237,6 +237,7 @@ export async function loadEmailConversation(
     throw new Error("Conversation source ownership mismatch");
   const localIds = page.map(m => m.id);
   const accountEmails = new Map<string, string>();
+  const splitParents: EmailMessageRow[] = [];
   if (source.account_id) {
     const loaded = new Set(page.map(m => headerId(m.message_id)));
     const missing = [...new Set(page.map(m => headerId(m.in_reply_to) || headerId(m.references_header?.at(-1))))]
@@ -260,9 +261,14 @@ export async function loadEmailConversation(
       .flatMap(batch => batch.length < 100 ? batch : []);
     const parents = missing.flatMap(id => {
       const candidates = matches.filter(m => m.user_id === userId && headerId(m.message_id) === id);
-      // A parent in the original account may be on another page.
-      return candidates.length === 1 && candidates[0].account_id && candidates[0].account_id !== source.account_id
-        ? [candidates[0]] : [];
+      if (candidates.length !== 1 || !candidates[0].account_id) return [];
+      const parent = candidates[0];
+      if (parent.account_id !== source.account_id) return [parent];
+      // Gmail can split replies across threads. Follow only the exact parent,
+      // leaving rows in the current thread to normal pagination.
+      if (source.gmail_thread_id && parent.gmail_thread_id !== source.gmail_thread_id &&
+          (!source.provider || parent.provider === source.provider)) splitParents.push(parent);
+      return [];
     });
     const accountIds = [...new Set(parents.flatMap(m => m.account_id ? [m.account_id] : []))];
     if (accountIds.length) {
@@ -298,7 +304,9 @@ export async function loadEmailConversation(
     const primaryRows = [...page];
     const primaryIdSet = new Set(page.map((m) => m.id));
     const byThread = new Map<string, EmailMessageRow[]>();
-    for (const r of recent) {
+    // Include older exact matches under the usual related-thread safeguards.
+    const candidates = new Map([...splitParents, ...recent].map(row => [row.id, row]));
+    for (const r of candidates.values()) {
       if (primaryIdSet.has(r.id) || r.user_id !== userId) continue;
       if (source.account_id && r.account_id !== source.account_id) continue;
       const bodyText = normalizeFullEmailBody({ textBody: r.text_body, htmlBody: r.html_body });

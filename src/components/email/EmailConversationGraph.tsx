@@ -114,7 +114,7 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
       const m = entry.message;
       if (!m) return [];
       const p = conversationParent(m, stored);
-      const missing = !!(m.inReplyTo || m.references?.length) && !p;
+      const missing = !!(m.inReplyTo || m.references?.length) && !p && !m.hasQuotedReply;
       const time = entry.time !== undefined ? format.format(entry.time)
         : m.dateLabel ? `${m.dateLabel} · ${t("unknownTimezone")}` : t("unknownDate");
       const to = emailPeople(m.toEmails), cc = emailPeople(m.ccEmails ?? []).filter(p => !to.some(q => q.email === p.email));
@@ -126,7 +126,7 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
         data: {
           messageId: m.id, time: entry.time,
           label: m.fromLabel || m.fromEmail || t("unknownSender"),
-          detail: [m.quotedForward ? t("quotedForward") : m.relatedTopic && !p ? t("relatedThread") : missing ? t("missingParent") : !m.messageHeaderId ? t("earliestAvailable") : p ? (m.id === latest ? t("latestReply") : t("reply")) : t("original"), time, m.accountEmail].filter(Boolean).join(" · "),
+          detail: [m.quotedForward ? t("quotedForward") : m.relatedTopic && !p ? t("relatedThread") : missing ? t("missingParent") : !m.messageHeaderId ? t("earliestAvailable") : p || m.hasQuotedReply ? (m.id === latest ? t("latestReply") : t("reply")) : t("original"), time, m.accountEmail].filter(Boolean).join(" · "),
           recipient: recipient ? (recipient.label.toLowerCase() === recipient.email ? knownNames.get(recipient.email) ?? recipient.label : recipient.label)
             : t("unknownRecipient"),
           recipientDirection: t("to"),

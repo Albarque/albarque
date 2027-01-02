@@ -140,7 +140,7 @@
   },
   {
     "id": "mail-reader",
-    "coverage": ["Return to the unfiltered Inbox from the desktop tab and open Inbox from the mobile drawer", "See unread conversations per category under the current Inbox filters and check the total for each status", "Resize the persistent desktop Inbox sidebar with the pointer or keyboard"],
+    "coverage": ["Return to the unfiltered Inbox from the desktop tab and open Inbox from the mobile drawer", "See unread conversations per category under the current Inbox filters and check the total for each status", "Resize the persistent desktop Inbox sidebar with the pointer or keyboard", "Expand quoted history within a reply independently of earlier messages"],
     "status": "active",
     "route": "/inbox",
     "availability": "all",
