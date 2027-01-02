@@ -1,6 +1,6 @@
 import type { EmailConversationPage, EmailThreadItem } from "@/lib/types";
 import { defaultUpdatesPreferences, parseUpdatesPreferences } from "@/lib/updates-policy";
-import { emailPeople, headerId } from "@/lib/email-conversation";
+import { emailPeople, headerId, withoutSentDraftCopies } from "@/lib/email-conversation";
 import { isDegradedAttachmentFilename, resolveAttachmentFilename, uniqueEmailAttachments } from "@/lib/email-attachments";
 import { normalizeFullEmailBody } from "@/lib/email-body-text";
 import { latestEmailText } from "@/lib/email-latest-text";
@@ -400,6 +400,7 @@ export async function loadEmailConversation(
       kind:
         m.direction === "outgoing" ? ("sent" as const) : ("inbound" as const),
       source: "stored" as const,
+      outgoingDraftId: m.direction === "outgoing" ? m.outgoing_draft_id ?? undefined : undefined,
       summary: m.triage_summary?.trim() || undefined,
       omitGraphSummary: shouldOmitGraphSummary(m, bodyText) ? (true as const) : undefined,
       ...(relatedTopicIds.size > 0
@@ -452,9 +453,17 @@ export async function loadEmailConversation(
       .eq("user_id", userId)
       .in("message_id", localIds);
     if (drafts.error) throw new Error(drafts.error.message);
-    compose = await Promise.all(((drafts.data ?? []) as EmailDraftRow[])
-      .filter((d) => d.state !== "rejected")
-      .map(mapDraft));
+    const active = ((drafts.data ?? []) as EmailDraftRow[]).filter(d => d.state !== "rejected");
+    // Older snapshots can lack the draft link. Match the exact account-scoped
+    // receipt used by mail sync, never just the subject, participants or time.
+    const byReceipt = new Map<string, EmailDraftRow>(active.flatMap(d => d.account_id && d.sent_message_id
+      ? [[`account-sent:${d.account_id}:${d.sent_message_id}`, d] as const] : []));
+    for (const [index, row] of page.entries()) {
+      if (row.direction !== "outgoing" || row.outgoing_draft_id || !row.resend_email_id) continue;
+      const draft = byReceipt.get(row.resend_email_id);
+      if (draft && draft.account_id === row.account_id) messages[index].outgoingDraftId = draft.id;
+    }
+    compose = await Promise.all(active.map(mapDraft));
   }
   const extra = compose
     .filter(
@@ -475,7 +484,7 @@ export async function loadEmailConversation(
           : ("draft" as const),
     }));
   return {
-    messages: [...messages, ...extra],
+    messages: withoutSentDraftCopies([...messages, ...extra]),
     nextOffset,
     truncated,
     ...(imagePolicy === "auto" ? {} : { allowRemoteImages: imagePolicy }),

@@ -579,6 +579,8 @@ export type NotificationRuleProposal = {
 };
 export type SenderImageException = { address: string; addedAt: string | null };
 export type EmailConversationMessage = EmailThreadItem & {
+  /** The local send represented by this saved outgoing message. */
+  outgoingDraftId?: string;
   /** Canonical address with an explicit remote-image exception, when present. */
   senderImageException?: string;
   source: "stored" | "quoted" | "draft";
