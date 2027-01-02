@@ -1,8 +1,13 @@
 // @vitest-environment node
 import path from "node:path";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { storedInboxWorkflows } from "@/lib/inbox-query";
 import { LOCAL_USER_ID } from "@/lib/local-user";
+import { createLocalSupabaseClient } from "./local-db/client";
 import { openLocalDatabase } from "./local-db/database";
+import { listInboxMessagesWithTiming, type ListInboxMessagesFilters } from "./email-inbox-projection";
+
+vi.mock("./supabase-admin", () => ({ createSupabaseAdmin: () => createLocalSupabaseClient("service_role", async () => database) }));
 
 // om_conversation_inbox_messages builds every conversation's full row, so it is the reference the
 // lighter count, startup and first-page functions have to agree with.
@@ -38,6 +43,8 @@ beforeAll(async () => {
   await rows("update email_messages set html_body = '<p>budget</p>', sender = 'Ann <ann@example.test>' where subject = 'mail-20'");
   await rows("delete from email_message_search s using email_messages m where m.id = s.message_id and m.subject = 'mail-20'");
   await rows("update email_messages set text_body = 'budget', triage_disposition = 'system_hidden' where subject = 'mail-21'");
+  // Conversations with the same time, so a page can end between them.
+  await rows("update email_messages set received_at = (select received_at from email_messages where subject = 'mail-22') where subject in ('mail-26', 'mail-30')");
 }, 120_000);
 afterAll(async () => { await database?.close(); });
 
@@ -90,6 +97,32 @@ it("opens the inbox and the Muted mailbox with the same rows in the same order",
   expect(first.result.rows.length).toBeGreaterThan(5);
   expect(first.result.rows).toEqual(muted.rows);
 });
+
+const scrolls: Array<[ListInboxMessagesFilters, object, string]> = [
+  [{}, {}, "true"], [{ sort: "priority" }, {}, "true"], [{ sort: "priority", priority: "medium" }, {}, "triage_priority = 'medium'"],
+  [{ workflows: ["fyi"] }, {}, "true"], [{ label: ["!project"] }, {}, "true"], [{ unread: true }, {}, "opened_at is null"],
+  [{ muted: true }, { muted: true }, "true"], [{ snoozed: true }, { snoozed: true }, "true"], [{ query: "mail-1" }, { text: "mail-1" }, "true"],
+];
+it.each(scrolls)("shows every conversation once, in order, while scrolling: %j", async (filters, spec, condition) => {
+  const priority = filters.sort === "priority" ? "array_position(array['high', 'medium', 'low'], triage_priority)," : "";
+  const expected = (await rows<{ id: string }>(`select id from ${REFERENCE} where ${condition} order by user_pinned_at is not null desc, ${priority} conversation_activity_at desc, id desc`,
+    [owner, storedInboxWorkflows(filters.workflows), filters.label ?? [], spec])).map(row => row.id);
+  expect(expected.length).toBeGreaterThan(3);
+  const [markers] = await rows(`select bool_or(user_pinned_at is not null) pinned, bool_or(user_pinned_at is null) unpinned from ${REFERENCE} where ${condition}`,
+    [owner, storedInboxWorkflows(filters.workflows), filters.label ?? [], spec]);
+  for (const limit of [1, 3, 7]) {
+    const shown: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const { payload } = await listInboxMessagesWithTiming(owner, { ...filters, conversations: true, includeOutgoing: true, includeCounts: false, limit, cursor });
+      // The markers describe the whole list on every page.
+      expect({ pinned: payload.hasPinned, unpinned: payload.hasUnpinned }).toEqual(markers);
+      shown.push(...payload.messages.map(message => message.id));
+      cursor = payload.nextCursor;
+    } while (cursor && shown.length <= expected.length);
+    expect(shown).toEqual(expected);
+  }
+}, 60_000);
 
 it("queues exactly the waiting conversations that are due", async () => {
   // Connecting an account starts automation from that moment; these messages are older.

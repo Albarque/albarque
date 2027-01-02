@@ -278,7 +278,7 @@ export async function listInboxMessagesWithTiming(
   const reuseMarkerPresence = !includeCounts && cursor && filters.includeMarkerPresence === false;
   const action = filters.action && filters.action !== "all" ? filters.action : undefined;
   const useFirstPageSegments = !cursor && sort === "newest" && !action && !includeCounts;
-  if ((filters.conversations || filters.snoozed) && !cursor && !action && !includeCounts) {
+  if ((filters.conversations || filters.snoozed) && !action && !includeCounts) {
     const parsed = decodeEmailSearch(filters.query ?? "");
     if (!parsed) throw new Error("Invalid search conditions.");
     const accountIds = inboxAccountIds(filters);
@@ -298,6 +298,7 @@ export async function listInboxMessagesWithTiming(
         workQueue: filters.workQueue,
         includeOutgoing: filters.includeOutgoing,
         sort,
+        ...(cursor ? { after: { pinned: cursor.segment === "pinned", priority: cursor.priority, at: cursor.receivedAt, id: cursor.id } } : {}),
       },
       p_limit: limit + 1,
     });
@@ -310,8 +311,7 @@ export async function listInboxMessagesWithTiming(
     return {
       payload: {
         messages,
-        hasPinned: page.hasPinned,
-        hasUnpinned: page.hasUnpinned,
+        ...(!reuseMarkerPresence ? { hasPinned: page.hasPinned, hasUnpinned: page.hasUnpinned } : {}),
         ...(last && page.rows.length > limit ? { nextCursor: encodeInboxCursor(last, sort) } : {}),
       },
       timing: { query, hydration: performance.now() - hydrationStartedAt, counts: 0 },

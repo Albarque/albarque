@@ -236,7 +236,8 @@ as $function$
   group by label_id
 $function$;
 
--- Adds the `muted` option, so the Muted mailbox can use this page too.
+-- Adds the `muted` option, so the Muted mailbox can use this page too, and `after`, the last row already
+-- shown ({pinned, priority, at, id}), which returns the page below it. The markers always cover the whole list.
 CREATE OR REPLACE FUNCTION public.om_conversation_inbox_first_page(p_user uuid, p_workflows text[], p_categories text[], p_spec jsonb, p_options jsonb, p_limit integer) RETURNS jsonb
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
@@ -305,8 +306,20 @@ CREATE OR REPLACE FUNCTION public.om_conversation_inbox_first_page(p_user uuid, 
   ), markers as (
     select coalesce(bool_or(pinned),false) has_pinned,
            coalesce(bool_or(not pinned),false) has_unpinned from scoped
+  ), last_shown as materialized (
+    select (c->>'pinned')::boolean as pinned,
+      case when p_options->>'sort'='priority' then
+        case c->>'priority' when 'high' then 0 when 'medium' then 1 else 2 end
+      else 0 end as priority_rank,
+      (c->>'at')::timestamptz as activity_at, (c->>'id')::uuid as id
+    from (select p_options->'after' as c) cursor_value where c is not null
   ), page as materialized (
-    select * from scoped order by pinned desc,priority_rank,activity_at desc,id desc
+    select s.* from scoped s
+    left join last_shown l on true
+    where l.id is null
+      or (not s.pinned,s.priority_rank)>(not l.pinned,l.priority_rank)
+      or ((s.pinned,s.priority_rank)=(l.pinned,l.priority_rank) and (s.activity_at,s.id)<(l.activity_at,l.id))
+    order by s.pinned desc,s.priority_rank,s.activity_at desc,s.id desc
     limit greatest(1,least(coalesce(p_limit,31),51))
   ), hydrated as (
     select page.*, to_jsonb(h)||jsonb_build_object(
