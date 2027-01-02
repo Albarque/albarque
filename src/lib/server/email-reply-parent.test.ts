@@ -22,6 +22,8 @@ async function load(matches: EmailMessageRow[]) {
       expect(url.searchParams.get("user_id")).toBe("eq.owner");
       if (url.pathname.endsWith("/email_accounts")) return Response.json([{ id: "account", email: sent.sender }]);
       if (url.pathname.endsWith("/email_messages")) {
+        const ids = url.searchParams.get("id");
+        if (ids) return Response.json([reply, ...matches].filter(m => ids.slice(4, -1).split(",").includes(m.id)));
         if (url.searchParams.has("gmail_thread_id")) return Response.json([reply]);
         if (url.searchParams.get("message_id")?.includes("sent@example.org")) return Response.json(matches);
       }

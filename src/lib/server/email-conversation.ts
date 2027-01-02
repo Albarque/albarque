@@ -131,13 +131,23 @@ export async function loadEmailConversation(
   let page: EmailMessageRow[];
   let nextOffset: number | undefined;
   let truncated = false;
-  const scoped = () => {
-    const query=db.from("email_messages").select("*").eq("user_id",userId);
-    return source.account_id ? query.eq("account_id",source.account_id) : query;
+  const scoped = (columns = "*") => {
+    let query = db.from("email_messages").select(columns).eq("user_id", userId);
+    if (source.account_id) query = query.eq("account_id", source.account_id);
+    else if (source.account_id === null && source.gmail_thread_id) query = query.is("account_id", null);
+    if (source.gmail_thread_id && source.provider) query = query.eq("provider", source.provider);
+    return query;
   };
-  if (source.gmail_thread_id) {
-    let query = scoped().eq("gmail_thread_id", source.gmail_thread_id);
-    if (source.provider) query = query.eq("provider", source.provider);
+  const headers = () => scoped("id,user_id,gmail_thread_id,message_id,in_reply_to,references_header,received_at");
+  // A subject change can split a reply chain across Gmail threads. Walk both
+  // kinds of link before paging, fetching bodies only for the requested page.
+  const seeds = source.gmail_thread_id
+    ? await rows(headers().eq("gmail_thread_id", source.gmail_thread_id).limit(1000))
+    : [source];
+  if (source.gmail_thread_id && seeds.length >= 1000) {
+    // Preserve native pagination if the thread alone exhausts the traversal budget.
+    truncated = true;
+    const query = scoped().eq("gmail_thread_id", source.gmail_thread_id);
     page = await rows(
       query
         .order("received_at", { ascending: false })
@@ -149,18 +159,10 @@ export async function loadEmailConversation(
       page = page.slice(0, 50);
     }
   } else {
-    // Header-linked component only. Never associate by subject or sender.
-    const headers = () => {
-      const query=db
-        .from("email_messages")
-        .select(
-          "id,user_id,message_id,in_reply_to,references_header,received_at",
-        )
-        .eq("user_id", userId);
-      return source.account_id ? query.eq("account_id",source.account_id) : query;
-    };
-    const found = new Map<string, EmailMessageRow>([[source.id, source]]);
-    let frontier = [source];
+    const found = new Map(seeds.map(m => [m.id, m]));
+    const searched = new Set<string>();
+    const threads = new Set([source.gmail_thread_id]);
+    let frontier = seeds;
     for (
       let depth = 0;
       frontier.length && depth < 20 && found.size < 1000;
@@ -175,8 +177,16 @@ export async function loadEmailConversation(
             m.references_header?.[0] ?? "",
           ])
           .filter(Boolean),
-      );
-      const related: EmailMessageRow[] = [];
+      ).filter(id => !searched.has(id));
+      frontier = [];
+      const collect = (matches: EmailMessageRow[]) => {
+        for (const row of matches) {
+          if (found.size >= 1000) break;
+          if (found.has(row.id)) continue;
+          found.set(row.id, row);
+          frontier.push(row);
+        }
+      };
       if (ids.length > 1000) {
         truncated = true;
       }
@@ -195,6 +205,7 @@ export async function loadEmailConversation(
           chunks.push(chunk);
           chunk = [];
         }
+        searched.add(id);
         chunk.push(id);
       }
       if (chunk.length) chunks.push(chunk);
@@ -205,13 +216,34 @@ export async function loadEmailConversation(
           rows(headers().in("in_reply_to", chunk).limit(1000)),
           rows(headers().overlaps("references_header", referenceFilter).limit(1000)),
         ]);
-        related.push(...results.flat());
+        const [parents, replies, references] = results;
+        if (source.gmail_thread_id) {
+          // Only an unambiguous saved original can connect another thread.
+          // The seed already covers the entire opened thread.
+          const counts = new Map<string, number>();
+          for (const parent of parents) {
+            const id = headerId(parent.message_id);
+            counts.set(id, (counts.get(id) ?? 0) + 1);
+          }
+          collect(parents.filter(parent => parent.user_id === userId &&
+            parent.gmail_thread_id !== source.gmail_thread_id && counts.get(headerId(parent.message_id)) === 1));
+        } else collect(parents);
+        collect(replies);
+        collect(references);
+        if (found.size >= 1000) break;
       }
-      frontier = [];
-      for (const row of related) {
-        if (!found.has(row.id)) {
-          found.set(row.id, row);
-          frontier.push(row);
+      if (source.gmail_thread_id) {
+        // Keep siblings whose own reply headers were stripped by a mail client.
+        const pending: string[] = [];
+        for (const row of frontier) {
+          const thread = row.gmail_thread_id;
+          if (thread && !threads.has(thread)) {
+            threads.add(thread);
+            pending.push(thread);
+          }
+        }
+        for (let i = 0; i < pending.length && found.size < 1000; i += 50) {
+          collect(await rows(headers().in("gmail_thread_id", pending.slice(i, i + 50)).limit(1000)));
         }
       }
       if (depth === 19 && frontier.length) truncated = true;
@@ -237,7 +269,6 @@ export async function loadEmailConversation(
     throw new Error("Conversation source ownership mismatch");
   const localIds = page.map(m => m.id);
   const accountEmails = new Map<string, string>();
-  const splitParents: EmailMessageRow[] = [];
   if (source.account_id) {
     const loaded = new Set(page.map(m => headerId(m.message_id)));
     const missing = [...new Set(page.map(m => headerId(m.in_reply_to) || headerId(m.references_header?.at(-1))))]
@@ -263,12 +294,7 @@ export async function loadEmailConversation(
       const candidates = matches.filter(m => m.user_id === userId && headerId(m.message_id) === id);
       if (candidates.length !== 1 || !candidates[0].account_id) return [];
       const parent = candidates[0];
-      if (parent.account_id !== source.account_id) return [parent];
-      // Gmail can split replies across threads. Follow only the exact parent,
-      // leaving rows in the current thread to normal pagination.
-      if (source.gmail_thread_id && parent.gmail_thread_id !== source.gmail_thread_id &&
-          (!source.provider || parent.provider === source.provider)) splitParents.push(parent);
-      return [];
+      return parent.account_id !== source.account_id ? [parent] : [];
     });
     const accountIds = [...new Set(parents.flatMap(m => m.account_id ? [m.account_id] : []))];
     if (accountIds.length) {
@@ -279,7 +305,9 @@ export async function loadEmailConversation(
       page.push(...parents.filter(m => m.account_id && accountEmails.has(m.account_id)));
     }
   }
-  const relatedTopicIds = new Set<string>();
+  // Keep other Gmail threads separable even when they were found by exact headers.
+  const relatedTopicIds = new Set(page.filter(m => source.gmail_thread_id &&
+    m.account_id === source.account_id && m.gmail_thread_id !== source.gmail_thread_id).map(m => m.id));
   const primaryThreadKey = rowThreadKey(source, `msg:${source.id}`);
   if (
     offset === 0 &&
@@ -297,16 +325,14 @@ export async function loadEmailConversation(
       .order("received_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(100);
-    if (source.provider) recentQuery = recentQuery.eq("provider", source.provider);
+    if (!source.gmail_thread_id && source.provider) recentQuery = recentQuery.eq("provider", source.provider);
     // Related-topic discovery is optional. The primary thread can still be read
     // when the recent-message lookup fails.
     const recent = await rows(recentQuery).catch(() => []);
     const primaryRows = [...page];
     const primaryIdSet = new Set(page.map((m) => m.id));
     const byThread = new Map<string, EmailMessageRow[]>();
-    // Include older exact matches under the usual related-thread safeguards.
-    const candidates = new Map([...splitParents, ...recent].map(row => [row.id, row]));
-    for (const r of candidates.values()) {
+    for (const r of recent) {
       if (primaryIdSet.has(r.id) || r.user_id !== userId) continue;
       if (source.account_id && r.account_id !== source.account_id) continue;
       const bodyText = normalizeFullEmailBody({ textBody: r.text_body, htmlBody: r.html_body });
