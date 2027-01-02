@@ -216,7 +216,20 @@ export async function loadEmailConversation(
           rows(headers().in("in_reply_to", chunk).limit(1000)),
           rows(headers().overlaps("references_header", referenceFilter).limit(1000)),
         ]);
-        for (const matches of results) collect(matches);
+        const [parents, replies, references] = results;
+        if (source.gmail_thread_id) {
+          // Only an unambiguous saved original can connect another thread.
+          // The seed already covers the entire opened thread.
+          const counts = new Map<string, number>();
+          for (const parent of parents) {
+            const id = headerId(parent.message_id);
+            counts.set(id, (counts.get(id) ?? 0) + 1);
+          }
+          collect(parents.filter(parent => parent.user_id === userId &&
+            parent.gmail_thread_id !== source.gmail_thread_id && counts.get(headerId(parent.message_id)) === 1));
+        } else collect(parents);
+        collect(replies);
+        collect(references);
         if (found.size >= 1000) break;
       }
       if (source.gmail_thread_id) {
@@ -279,9 +292,9 @@ export async function loadEmailConversation(
       .flatMap(batch => batch.length < 100 ? batch : []);
     const parents = missing.flatMap(id => {
       const candidates = matches.filter(m => m.user_id === userId && headerId(m.message_id) === id);
-      // A parent in the original account may be on another page.
-      return candidates.length === 1 && candidates[0].account_id && candidates[0].account_id !== source.account_id
-        ? [candidates[0]] : [];
+      if (candidates.length !== 1 || !candidates[0].account_id) return [];
+      const parent = candidates[0];
+      return parent.account_id !== source.account_id ? [parent] : [];
     });
     const accountIds = [...new Set(parents.flatMap(m => m.account_id ? [m.account_id] : []))];
     if (accountIds.length) {
@@ -292,7 +305,9 @@ export async function loadEmailConversation(
       page.push(...parents.filter(m => m.account_id && accountEmails.has(m.account_id)));
     }
   }
-  const relatedTopicIds = new Set<string>();
+  // Keep other Gmail threads separable even when they were found by exact headers.
+  const relatedTopicIds = new Set(page.filter(m => source.gmail_thread_id &&
+    m.account_id === source.account_id && m.gmail_thread_id !== source.gmail_thread_id).map(m => m.id));
   const primaryThreadKey = rowThreadKey(source, `msg:${source.id}`);
   if (
     offset === 0 &&

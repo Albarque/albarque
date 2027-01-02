@@ -99,38 +99,13 @@ export function inboxScopedMessagesQuery(
   if (!filters.includeOutgoing) query = query.eq("direction", "incoming");
   return query;
 }
-/** The ordinary count RPC omits Snoozed and cannot filter Muted. Read only the matching heads' count fields. */
+/** Counts for the Snoozed and Muted mailboxes, which are always grouped by conversation. */
 export async function getSpecialMailboxCounts(
   userId: string,
   filters: ListInboxMessagesFilters,
   db = createSupabaseAdmin(),
 ) {
-  const counts = emptyCounts();
-  const unreadCounts = emptyCounts();
-  const workflows = storedInboxWorkflows(filters.workflows);
-  let hasPinned = false;
-  let hasUnpinned = false;
-  const size = 1000;
-  for (let offset = 0; ; offset += size) {
-    const { data, error } = await inboxScopedMessagesQuery(userId, { ...filters, workflows: [], unread: false }, db)
-      .select("id,opened_at,user_pinned_at,conversation_open_request_id,triage_disposition,triage_queue")
-      .order("id", { ascending: true })
-      .range(offset, offset + size - 1);
-    if (error) throw new Error(error.message);
-    if (!Array.isArray(data)) throw new Error("Expected a list of conversation heads.");
-    for (const row of data) {
-      const status = row.conversation_open_request_id ? "suggestions" : mailStatusFor({
-        disposition: normalizeStoredDisposition(row.triage_disposition) ?? "inbox",
-        queue: normalizeTriageQueue(row.triage_queue) ?? "review",
-      });
-      counts[status]++;
-      if (!row.opened_at) unreadCounts[status]++;
-      if (workflows.length && !workflows.includes(status)) continue;
-      if (row.user_pinned_at) hasPinned = true;
-      else hasUnpinned = true;
-    }
-    if (data.length < size) return { counts, unreadCounts, hasPinned, hasUnpinned };
-  }
+  return getInboxCountBundle(userId, { ...filters, workflows: filters.workflows ?? [], conversations: true }, db);
 }
 
 export type ListRoutedEmailMessagesFilters = {
@@ -303,8 +278,7 @@ export async function listInboxMessagesWithTiming(
   const reuseMarkerPresence = !includeCounts && cursor && filters.includeMarkerPresence === false;
   const action = filters.action && filters.action !== "all" ? filters.action : undefined;
   const useFirstPageSegments = !cursor && sort === "newest" && !action && !includeCounts;
-  // The first-page function has no mute filter, so the Muted view takes the paged path below.
-  if ((filters.conversations || filters.snoozed) && !filters.muted && !cursor && !action && !includeCounts) {
+  if ((filters.conversations || filters.snoozed) && !action && !includeCounts) {
     const parsed = decodeEmailSearch(filters.query ?? "");
     if (!parsed) throw new Error("Invalid search conditions.");
     const accountIds = inboxAccountIds(filters);
@@ -320,9 +294,11 @@ export async function listInboxMessagesWithTiming(
         flag: filters.flag,
         flagged: filters.flagged,
         unread: filters.unread,
+        muted: filters.muted,
         workQueue: filters.workQueue,
         includeOutgoing: filters.includeOutgoing,
         sort,
+        ...(cursor ? { after: { pinned: cursor.segment === "pinned", priority: cursor.priority, at: cursor.receivedAt, id: cursor.id } } : {}),
       },
       p_limit: limit + 1,
     });
@@ -335,8 +311,7 @@ export async function listInboxMessagesWithTiming(
     return {
       payload: {
         messages,
-        hasPinned: page.hasPinned,
-        hasUnpinned: page.hasUnpinned,
+        ...(!reuseMarkerPresence ? { hasPinned: page.hasPinned, hasUnpinned: page.hasUnpinned } : {}),
         ...(last && page.rows.length > limit ? { nextCursor: encodeInboxCursor(last, sort) } : {}),
       },
       timing: { query, hydration: performance.now() - hydrationStartedAt, counts: 0 },

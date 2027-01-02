@@ -47,7 +47,8 @@ it("reunites saved Gmail replies across subject changes in either direction befo
       const messages = conversationMessages(page.messages, source.id);
       const graph = temporalConversationGraph(messages, source.id, source.id, []);
       expect(graph.entries.map(entry => entry.id)).toEqual(rows.map(m => m.id));
-      expect(messages.some(m => m.relatedTopic)).toBe(false);
+      expect(messages.filter(m => !m.relatedTopic).map(m => m.id))
+        .toEqual(rows.filter(m => m.gmail_thread_id === source.gmail_thread_id).map(m => m.id));
       expect(conversationParent(messages.at(-1)!, messages)).toBe(messages.at(-2)!.id);
       expect(page.truncated).toBe(false);
     }

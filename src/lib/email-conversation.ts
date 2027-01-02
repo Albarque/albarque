@@ -182,6 +182,9 @@ export function conversationMessages(
         forward ||
         /forwarded message|転送されたメッセージ|转发的邮件/i.test(s.headerText ?? ""),
       );
+      if (s === body.quotes[0] && s.fromEmail && !explicitForward && !storedForward) {
+        item.hasQuotedReply = true;
+      }
       const meta = parseQuotedHeaderMeta(s.headerText);
       const email = (s.fromEmail ?? "").toLowerCase();
       const label = (s.fromLabel ?? "").trim().toLowerCase();
