@@ -593,6 +593,8 @@ export type EmailConversationMessage = EmailThreadItem & {
   messageHeaderId?: string;
   inReplyTo?: string;
   references?: string[];
+  /** A readable attributed reply quote, independent of stored Message-ID links. */
+  hasQuotedReply?: boolean;
   quotedInId?: string;
   quotedInIds?: string[];
   quotedForward?: boolean;

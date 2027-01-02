@@ -182,7 +182,18 @@ function truncateAtDomQuoteBoundary(
     range.setEndBefore(boundary);
     const current = clone.ownerDocument.createElement("div");
     current.append(range.cloneContents());
-    if (comparableEmailText(textOf(current)) !== expected) continue;
+    const actual = comparableEmailText(textOf(current));
+    if (actual !== expected) {
+      // Gmail can wrap the plain part between adjacent HTML spans. Only relax
+      // whitespace for an explicit, trailing quote, never a guessed text split.
+      if (!expected || !boundary.matches(quoteSelector) ||
+          actual.replaceAll(" ", "") !== expected.replaceAll(" ", "")) continue;
+      range.setStartAfter(boundary);
+      range.setEnd(clone, clone.childNodes.length);
+      const tail = clone.ownerDocument.createElement("div");
+      tail.append(range.cloneContents());
+      if (hasEmailHtmlContent(tail.innerHTML)) return undefined;
+    }
     // Leave the preceding reply in place, including any inline quote/answer pairs.
     range.setStartBefore(boundary);
     return splitAtRange(range, clone);

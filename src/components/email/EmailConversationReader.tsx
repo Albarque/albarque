@@ -528,7 +528,7 @@ export function EmailConversationReader({
               ? `↩ ${t("reply")}`
               : t("original");
     const missing =
-      m.source === "stored" && (m.inReplyTo || m.references?.length) && !parent;
+      m.source === "stored" && (m.inReplyTo || m.references?.length) && !parent && !m.hasQuotedReply;
     const hasAddresses = (!hosted.has("to") && m.toEmails.length > 0) || (!hosted.has("cc") && !!m.ccEmails?.length) || (!hosted.has("bcc") && !!m.bccEmails?.length);
     const renderedBody = open ? body(m) : null;
     if (!showHeading && !hasAddresses && !missing && !renderedBody) return null;
