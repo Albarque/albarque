@@ -115,6 +115,14 @@ function sameQuotedDate(quote: EmailConversationMessage, segment: { occurredAt?:
   const wallTime = (label?: string) => parseDateLabelMs(label?.replace(/\s*(?:UTC|GMT|[ECMP][SD]T|JST|[+-]\d{2}:?\d{2}|(?<=\d)Z)\s*$/i, ""));
   return wallTime(quote.dateLabel) === wallTime(segment.dateLabel);
 }
+// A sent draft and its saved outgoing message can have different Message-IDs.
+// Resolve the explicit link again after paging, before expanding quoted history.
+export function withoutSentDraftCopies(items: EmailConversationMessage[]) {
+  const saved = new Set(items.flatMap(m =>
+    m.source === "stored" && m.kind === "sent" && m.outgoingDraftId ? [m.outgoingDraftId] : [],
+  ));
+  return items.filter(m => m.source !== "stored" || m.kind !== "sent" || !saved.has(m.id));
+}
 export function conversationMessages(
   items: EmailConversationMessage[],
   selectedMessageId?: string,
@@ -128,7 +136,7 @@ export function conversationMessages(
     matches[0];
 
   const unique = Array.from(
-    new Map(items.map((m) => [m.id, { ...m }])).values(),
+    new Map(withoutSentDraftCopies(items).map((m) => [m.id, { ...m }])).values(),
   ).filter(
     (m, _i, all) =>
       !m.messageHeaderId ||

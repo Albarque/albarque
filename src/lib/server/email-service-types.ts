@@ -33,6 +33,8 @@ export type EmailConnectorRow = {
   updated_at: string;
 };
 export type EmailMessageRow = EmailMessageTriageRow & {
+  outgoing_draft_id?: string | null;
+  resend_email_id?: string | null;
   account_id?: string | null;
   id: string;
   user_id: string;
