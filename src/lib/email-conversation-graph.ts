@@ -91,6 +91,7 @@ export type ConversationGraphEntry = {
   id: string;
   message?: EmailConversationMessage;
   hidden?: string[];
+  quoteHosts?: string[];
   parent?: string;
   depth: number;
   row: number;
@@ -199,11 +200,21 @@ export function temporalConversationGraph(
   expanded: Set<string> = new Set(messages.map(message => message.id)),
 ) {
   const byId = new Map(messages.map(m => [m.id, m]));
-  const forwards = messages.filter(m => m.source === "quoted" && m.quotedForward);
-  const quoteEndpoints = messages.flatMap(m => m.quotedMessageIds?.length ? [m.id, ...m.quotedMessageIds]
-    : m.quotedForward && m.quotedInId ? [m.quotedInId] : []);
+  // Only display excerpts with a visible saved host, including shared excerpts.
+  const quoted: ConversationGraphEntry[] = [];
+  const quoteEndpoints: string[] = [];
+  for (const m of messages) {
+    if (m.source === "quoted") {
+      const hosts = m.quotedInIds ?? (m.quotedInId ? [m.quotedInId] : []);
+      const quoteHosts = hosts.filter(id => byId.get(id)?.source === "stored");
+      if (!quoteHosts.length) continue;
+      quoted.push({ id: m.id, message: m, depth: 0, row: 0, quoteHosts });
+      quoteEndpoints.push(...quoteHosts);
+    } else if (m.quotedMessageIds?.length) {
+      quoteEndpoints.push(m.id, ...m.quotedMessageIds);
+    }
+  }
   const saved = compactConversationGraph(messages, selected, [...highlighted, ...quoteEndpoints], expanded, opened);
-  const quoted: ConversationGraphEntry[] = forwards.map(m => ({ id: m.id, message: m, depth: 0, row: 0 }));
   const entries = [...saved, ...quoted].map(entry => {
       const dates = (entry.message ? [entry.message] : entry.hidden!.map(id => byId.get(id)!))
         .map(m => Date.parse(m.occurredAt)).filter(Number.isFinite).sort((a, b) => a - b);
@@ -319,7 +330,7 @@ export function conversationStory(
   type Action = { message: EmailConversationMessage; time?: number; caption: ReturnType<typeof conversationCaption> };
   const groups: Action[][] = [];
   for (const { message, time } of entries) {
-    if (!message || message.omitGraphSummary) continue;
+    if (message?.source !== "stored" || message.omitGraphSummary) continue;
     const caption = conversationSummaryCaption(message, options);
     if (!caption) continue;
     const previous = groups.at(-1);

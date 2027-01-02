@@ -14073,6 +14073,9 @@ a.email-conversation-attachment-row:hover span { text-decoration: underline; }
 .email-graph-quoted-history { position:static; max-height:140px; overflow:auto; flex-shrink:0; }
 .email-graph-markers { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; font-size:.7rem; font-weight:600; }
 .email-graph-opened-label { color:var(--green); }
+.email-message-node.is-quoted { border:2px dashed var(--muted); background:var(--panel-soft); }
+.email-graph-quote-label { display:inline-flex; align-items:center; gap:5px; color:var(--ink); }
+.email-message-node.is-quoted .email-message-node-route strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 .email-graph-reading-label { color:var(--ink); border-bottom:1px dashed var(--muted); }
 .email-conversation-node.is-opened { border-left:4px solid var(--green); background:var(--panel-soft); }
 .email-conversation-node.is-selected { outline:2px solid var(--green); outline-offset:3px; border-color:var(--line); }

@@ -5,7 +5,11 @@ import en from "../../../messages/en.json";
 import type { EmailConversationMessage } from "../../lib/types";
 import { EmailConversationReader } from "./EmailConversationReader";
 
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
+const graph = vi.hoisted(() => vi.fn(({ messages, onSelect }: {
+  messages: EmailConversationMessage[];
+  onSelect: (id: string) => void;
+}) => <>{messages.map(m => <button key={m.id} onClick={() => onSelect(m.id)}>{m.id}</button>)}</>));
+vi.mock("next/dynamic", () => ({ default: () => graph }));
 
 const reply: EmailConversationMessage = {
   id: "reply", source: "stored", kind: "inbound", inReplyTo: "<sent@example.org>",
@@ -22,6 +26,17 @@ function show(message: EmailConversationMessage) {
     <EmailConversationReader selectedMessageId={message.id} items={[]} conversation={{ messages: [message] }} />
   </NextIntlClientProvider>);
 }
+
+it("passes the same excerpt to Graph as Timeline", () => {
+  const { container } = show(reply);
+  const id = container.querySelector('[data-source="quoted"]')?.getAttribute("data-message-id");
+  expect(id).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
+  fireEvent.click(screen.getByRole("button", { name: id! }));
+  const excerpt = container.querySelector('.email-conversation-selected [data-source="quoted"]');
+  expect(excerpt).toHaveAttribute("data-message-id", id);
+  expect(excerpt).toHaveTextContent("Original report");
+});
 
 it("folds Gmail history across plain-text wraps without reporting the readable quote as missing", () => {
   const { container } = show(reply);

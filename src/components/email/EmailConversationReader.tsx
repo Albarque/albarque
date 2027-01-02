@@ -790,7 +790,7 @@ export function EmailConversationReader({
               ) : null}
               <div className="email-conversation-graph-layout" role="tabpanel">
                 <div className="email-conversation-graph-pane">
-                  <ConversationGraph key={selectedMessageId} languageMode={contentLanguageMode} designatedLanguage={designatedLanguage} messages={mails.filter(m => m.source !== "quoted" || m.quotedForward)}
+                  <ConversationGraph key={selectedMessageId} languageMode={contentLanguageMode} designatedLanguage={designatedLanguage} messages={mails}
                     opened={selectedMessageId} fullScreen={fullScreen}
                     onFullScreen={openFullScreen} selected={selected}
                     highlighted={highlighted} onSelect={pick} />

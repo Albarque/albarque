@@ -3,7 +3,7 @@ import { useInputsChanged } from "@/lib/use-render-inputs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlow, Background, Controls, Handle, Position, MarkerType, type Node, type NodeProps, type Edge, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Expand, Scan, Link2 } from "lucide-react";
+import { Expand, Scan, Link2, Quote } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { conversationParent, conversationReplies, emailPeople } from "@/lib/email-conversation";
 import { graphParticipantLabel, temporalConversationGraph, conversationStory, conversationGraphRowHeight } from "@/lib/email-conversation-graph";
@@ -17,6 +17,7 @@ type Data = {
   extraRecipients?: number;
   selected: boolean;
   opened?: boolean;
+  quoteLabel?: string;
   openedLabel?: string;
   readingLabel?: string;
   conflictLabel?: string;
@@ -34,9 +35,10 @@ function ConversationNode({ data }: NodeProps<Node<Data>>) {
   return <>
     <Handle type="target" position={Position.Top} />
     <div data-message-id={data.messageId} data-time={data.time}
-      className={`email-conversation-node email-message-node ${data.selected ? "is-selected" : ""} ${data.opened ? "is-opened" : ""}`}>
+      className={`email-conversation-node email-message-node ${data.quoteLabel ? "is-quoted" : ""} ${data.selected ? "is-selected" : ""} ${data.opened ? "is-opened" : ""}`}>
       <button className="email-message-node-open" onClick={data.activate} type="button">
-        {(data.opened || data.selected) && <span className="email-graph-markers">
+        {(data.quoteLabel || data.opened || data.selected) && <span className="email-graph-markers">
+          {data.quoteLabel && <span className="email-graph-quote-label"><Quote size={13} aria-hidden="true" />{data.quoteLabel}</span>}
           {data.opened && <span className="email-graph-opened-label">{data.openedLabel}</span>}
           {data.selected && <span className="email-graph-reading-label">{data.readingLabel}</span>}
         </span>}
@@ -99,6 +101,7 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
   const t = useTranslations("emailConversation"), locale = useLocale();
   const [activeSummary, setActiveSummary] = useState<string | null>(null);
   if (useInputsChanged(selected, highlighted)) { setActiveSummary(null); }
+  const lastQuote = useRef<string | undefined>(undefined);
   const flow = useRef<ReactFlowInstance<Node<Data>, Edge> | null>(null);
   const format = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }), [locale]);
   const dayFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }), [locale]);
@@ -125,7 +128,8 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
         data: {
           messageId: m.id, time: entry.time,
           label: participant(m.fromEmail, m.fromLabel) || t("unknownSender"),
-          detail: [m.quotedForward ? t("quotedForward") : m.relatedTopic && !p ? t("relatedThread") : missing ? t("missingParent") : !m.messageHeaderId ? t("earliestAvailable") : p || m.hasQuotedReply ? (m.id === latest ? t("latestReply") : t("reply")) : t("original"), time, m.accountEmail].filter(Boolean).join(" · "),
+          quoteLabel: m.source === "quoted" ? t(m.quotedForward ? "quotedForward" : "quotedOnly") : undefined,
+          detail: m.source === "quoted" ? time : [m.relatedTopic && !p ? t("relatedThread") : missing ? t("missingParent") : !m.messageHeaderId ? t("earliestAvailable") : p || m.hasQuotedReply ? (m.id === latest ? t("latestReply") : t("reply")) : t("original"), time, m.accountEmail].filter(Boolean).join(" · "),
           recipient: recipient ? participant(recipient.email, recipient.label)
             : t("unknownRecipient"),
           recipientDirection: t("to"),
@@ -136,8 +140,8 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
           activate: () => onSelect(m.id),
           recipientLabel: `${t("to")} ${to.length}${cc.length ? ` · Cc ${cc.length}` : ""}`,
           recipients: people.map(person => {
+            if (m.source === "quoted") return { ...person, detail: person.role, activate: () => onSelect(m.id) };
             const replies = conversationReplies(m, person.email, stored);
-            if (m.quotedForward) return { ...person, detail: person.role, activate: () => onSelect(m.id) };
             return { ...person, detail: `${person.role} · ${replies.length ? t("replied", { count: replies.length }) : t("noReply")}`,
               activate: () => onSelect(replies[0]?.id ?? m.id, replies.map(r => r.id), replies.length ? "" : t("noReply")) };
           }),
@@ -164,10 +168,10 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
       style: { stroke: e.timestampConflict ? "var(--amber, #a66a17)" : "var(--line-strong)" },
     }));
     const entriesById = new Map(layout.entries.map(entry => [entry.id, entry]));
-    for (const { message } of layout.entries) {
+    for (const { message, quoteHosts } of layout.entries) {
       if (!message) continue;
-      const links = message.quotedForward && message.quotedInId
-        ? [{ source: message.id, target: message.quotedInId }]
+      const links = quoteHosts
+        ? quoteHosts.map(target => ({ source: message.id, target }))
         : (message.quotedMessageIds ?? []).map(source => ({ source, target: message.id }));
       for (const link of links) {
         const target = entriesById.get(link.target);
@@ -176,7 +180,7 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
           style: { stroke: "var(--line-strong)", strokeDasharray: "2 4" } });
       }
     }
-    const primaryEntries = layout.entries.filter(e => e.message && !e.message.relatedTopic);
+    const primaryEntries = layout.entries.filter(e => e.message?.source === "stored" && !e.message.relatedTopic);
     for (const entry of layout.entries) {
       if (!entry.message?.relatedTopic || entry.parent) continue;
       const preceding = [...primaryEntries].reverse().find(p => (p.time ?? -Infinity) <= (entry.time ?? Infinity));
@@ -231,11 +235,12 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
     if (activeSources) for (const node of nodes) {
       if (node.type === "conversation") node.className = activeSources.includes(node.id) ? "email-graph-related" : undefined;
     }
-    const dated = layout.entries.filter(e => e.time !== undefined);
+    const quotes = layout.entries.filter(e => e.quoteHosts).map(e => e.id);
+    const dated = layout.entries.filter(e => e.message?.source === "stored" && e.time !== undefined);
     const initialSource = layout.entries.some(e => e.id === opened) ? opened : dated[0]?.id;
     const initialSummary = [...summarySources].find(([, ids]) => ids.includes(initialSource ?? ""))?.[0];
     const initialIds = [initialSource, initialSummary].filter((id): id is string => !!id);
-    return { nodes, edges, initialIds, earliest: dated[0]?.id, hasSummaries: summarySources.size > 0 };
+    return { nodes, edges, initialIds, quotes, earliest: dated[0]?.id, hasSummaries: summarySources.size > 0 };
   }, [messages, participant, selected, opened, highlighted, activeSummary, t, format, dayFormat, onSelect, locale, languageMode, designatedLanguage]);
   useEffect(() => {
     if (!activeSummary) return;
@@ -259,6 +264,13 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
       <div className="email-conversation-graph-toolbar">
         <button type="button" onClick={() => focus(opened)}>{t("openedEmail")}</button>
         <button type="button" disabled={!graph.earliest} onClick={() => focus(graph.earliest)}>{t("earliestAvailable")}</button>
+        {graph.quotes.length > 0 && <button type="button" className="email-graph-icon-button" onClick={() => {
+          const index = graph.quotes.findIndex(id => id === lastQuote.current);
+          lastQuote.current = graph.quotes[(index + 1) % graph.quotes.length];
+          focus(lastQuote.current);
+        }}>
+          <Quote size={15} aria-hidden="true" />{t("quotedHistoryCount", { count: graph.quotes.length })}
+        </button>}
         <button type="button" className="email-graph-icon-button" onClick={fitAll}
           aria-label={t("fitAll")} title={t("fitAll")}>
           <Scan size={16} aria-hidden="true" /><span>{t("fitAll")}</span>
