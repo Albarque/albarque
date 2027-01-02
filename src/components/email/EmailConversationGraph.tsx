@@ -6,7 +6,7 @@ import "@xyflow/react/dist/style.css";
 import { Expand, Scan, Link2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { conversationParent, conversationReplies, emailPeople } from "@/lib/email-conversation";
-import { temporalConversationGraph, conversationStory, conversationGraphRowHeight } from "@/lib/email-conversation-graph";
+import { graphParticipantLabel, temporalConversationGraph, conversationStory, conversationGraphRowHeight } from "@/lib/email-conversation-graph";
 import type { EmailConversationMessage } from "@/lib/types";
 type Recipient = { email: string; label: string; detail: string; activate: () => void };
 type Data = {
@@ -103,13 +103,12 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
   const format = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }), [locale]);
   const dayFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }), [locale]);
   const timezone = format.resolvedOptions().timeZone;
+  const participant = useMemo(() => graphParticipantLabel(messages), [messages]);
   const graph = useMemo(() => {
     const stored = messages.filter(m => m.source === "stored");
     const layout = temporalConversationGraph(messages, selected, opened, highlighted);
     const latest = stored.filter(m => Number.isFinite(Date.parse(m.occurredAt)))
       .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt)).at(-1)?.id;
-    const knownNames = new Map(messages.filter(m => m.fromEmail && m.fromLabel && m.fromLabel !== m.fromEmail)
-      .map(m => [m.fromEmail.toLowerCase(), m.fromLabel]));
     const nodes: Node<Data>[] = layout.entries.flatMap(entry => {
       const m = entry.message;
       if (!m) return [];
@@ -125,9 +124,9 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
         className: highlighted.includes(m.id) ? "email-graph-related" : undefined,
         data: {
           messageId: m.id, time: entry.time,
-          label: m.fromLabel || m.fromEmail || t("unknownSender"),
+          label: participant(m.fromEmail, m.fromLabel) || t("unknownSender"),
           detail: [m.quotedForward ? t("quotedForward") : m.relatedTopic && !p ? t("relatedThread") : missing ? t("missingParent") : !m.messageHeaderId ? t("earliestAvailable") : p || m.hasQuotedReply ? (m.id === latest ? t("latestReply") : t("reply")) : t("original"), time, m.accountEmail].filter(Boolean).join(" · "),
-          recipient: recipient ? (recipient.label.toLowerCase() === recipient.email ? knownNames.get(recipient.email) ?? recipient.label : recipient.label)
+          recipient: recipient ? participant(recipient.email, recipient.label)
             : t("unknownRecipient"),
           recipientDirection: t("to"),
           extraRecipients: Math.max(people.length - 1, 0),
@@ -206,7 +205,7 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
       const label = first.time === undefined ? first.message.dateLabel || t("unknownDate")
         : dayFormat.formatRange(first.time, last.time ?? first.time);
       const actions = group.map(({ message, caption }) => ({ id: message.id,
-        sender: message.fromLabel || message.fromEmail || t("unknownSender"),
+        sender: participant(message.fromEmail, message.fromLabel) || t("unknownSender"),
         ...caption }));
       const y = Math.max(entriesById.get(first.message.id)!.y, calloutBottom);
       // Conservative line budget (including full-width CJK) prevents callout overlap.
@@ -237,7 +236,7 @@ export default function EmailConversationGraph({ messages, selected, opened, hig
     const initialSummary = [...summarySources].find(([, ids]) => ids.includes(initialSource ?? ""))?.[0];
     const initialIds = [initialSource, initialSummary].filter((id): id is string => !!id);
     return { nodes, edges, initialIds, earliest: dated[0]?.id, hasSummaries: summarySources.size > 0 };
-  }, [messages, selected, opened, highlighted, activeSummary, t, format, dayFormat, onSelect, locale, languageMode, designatedLanguage]);
+  }, [messages, participant, selected, opened, highlighted, activeSummary, t, format, dayFormat, onSelect, locale, languageMode, designatedLanguage]);
   useEffect(() => {
     if (!activeSummary) return;
     const sources = graph.edges.filter(edge => edge.target === activeSummary).map(edge => edge.source);

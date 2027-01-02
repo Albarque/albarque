@@ -19,7 +19,7 @@ export function displayEmailSegments(body: string) {
         return line
           .replace(/^(\s*(?:>\s*)*)(发件人|寄件者|差出人)\s*[:：]/, "$1From:")
           .replace(
-            /^(\s*(?:>\s*)*)(发送时间|寄件日期|送信日時)\s*[:：]/,
+            /^(\s*(?:>\s*)*)(发送时间|寄件日期|送信(?:日時)?)\s*[:：]/,
             "$1Sent:",
           )
           .replace(/^(\s*(?:>\s*)*)(收件人|收件者|宛先)\s*[:：]/, "$1To:")
