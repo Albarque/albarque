@@ -29,9 +29,8 @@ import { loadInboxRouteSurface } from "./primary-surface-loaders";
 import { ProductTransportProvider } from "@/lib/product-transport/context";
 import { createHttpTransport } from "@/lib/product-transport/http";
 import type { ProductTransport } from "@/lib/product-transport/types";
-const BootstrapScreen = dynamic(() => import("@/components/manager-desk/bootstrap").then(module => module.BootstrapScreen), { loading: PrimarySurfaceLoading });
 const AnimatedIntroduction = dynamic(() => import("@/components/manager-desk/animated-introduction").then(module => module.AnimatedIntroduction), { loading: PrimarySurfaceLoading });
-const BootstrapConnections = dynamic(() => import("@/components/manager-desk/bootstrap-connections").then(module => module.BootstrapConnections), { loading: PrimarySurfaceLoading });
+const SetupFlow = dynamic(() => import("@/components/setup/SetupFlow").then(module => module.SetupFlow), { loading: PrimarySurfaceLoading });
 const EmailSetupWizard = dynamic(() => import("@/components/email-setup-wizard").then(module => module.EmailSetupWizard), { loading: PrimarySurfaceLoading });
 type WorkflowState = ReturnType<typeof useManagerDeskWorkflows>;
 export type ManagerWorkspaceValue = Omit<WorkflowState, "workspace" | "loadedWorkspace" | "workspaceHydrationState" | "workspaceContentState" | "ensureWorkspaceContent"> & {
@@ -127,8 +126,6 @@ export function ManagerWorkspaceProvider({
     agentBusy,
     agentStatus,
     bootstrapAnswers,
-    bootstrapStep,
-    completeBootstrap,
     emailBusy,
     emailForwardingConfirmation,
     emailRefreshing,
@@ -141,22 +138,22 @@ export function ManagerWorkspaceProvider({
     sendForwardingVerification,
     setAgentStatus,
     setBootstrapAnswers,
-    setBootstrapStep,
     updateEmailForm,
     updateWorkspaceState,
     useBasicSetup: applyBasicSetup,
-    userDisplayName,
-    setUserDisplayName,
     handleInlineProposalAction
   } = workflows;
 
-  const connectionStepKey = "om-onboarding-connections:" + userId;
-  const readStep = () => {
-    try { return window.sessionStorage.getItem(connectionStepKey) === "open"; } catch { return false; }
+  const setupKey = "om-onboarding-connections:" + userId;
+  // The page setup is on, or null while it is closed. It survives a reload and a provider's sign-in page.
+  const readSetupPage = () => {
+    try {
+      const page = window.sessionStorage.getItem(setupKey);
+      return page === "open" ? "mail" : page;
+    } catch { return null; }
   };
-  const [connectionStepOpen, setConnectionStepOpen] = useBrowserState(false, readStep);
+  const [setupPage, setSetupPage] = useBrowserState<string | null>(null, readSetupPage);
   const [introductionOwner, setIntroductionOwner] = useState<string | null>(null);
-  const [bootstrapStepSaving, setBootstrapStepSaving] = useState(false);
   const introductionCheckedOwner = useRef<string | null>(null);
   const activeOwner = useRef(userId);
   useLayoutEffect(() => { activeOwner.current = userId; });
@@ -164,10 +161,10 @@ export function ManagerWorkspaceProvider({
     // Local cached onboarding state must not reopen a guide already skipped on the server.
     if (workspaceHydrationState !== "loaded" || !loadedWorkspace?.onboardingComplete || introductionCheckedOwner.current === userId) return;
     introductionCheckedOwner.current = userId;
-    let connecting = false;
-    try { connecting = window.sessionStorage.getItem(connectionStepKey) === "open"; } catch { /* Optional session continuity. */ }
-    if (loadedWorkspace.bootstrapAnswers?.introductionStatus === "pending" && !connecting) setIntroductionOwner(userId);
-  }, [workspaceHydrationState, loadedWorkspace?.onboardingComplete, loadedWorkspace?.bootstrapAnswers?.introductionStatus, connectionStepKey, userId]);
+    let settingUp = false;
+    try { settingUp = window.sessionStorage.getItem(setupKey) !== null; } catch { /* Optional session continuity. */ }
+    if (loadedWorkspace.bootstrapAnswers?.introductionStatus === "pending" && !settingUp) setIntroductionOwner(userId);
+  }, [workspaceHydrationState, loadedWorkspace?.onboardingComplete, loadedWorkspace?.bootstrapAnswers?.introductionStatus, setupKey, userId]);
 
   async function finishIntroduction(status: "completed" | "skipped") {
     const answers = { ...(loadedWorkspace?.bootstrapAnswers ?? bootstrapAnswers), introductionStatus: status };
@@ -178,33 +175,24 @@ export function ManagerWorkspaceProvider({
     setIntroductionOwner(null);
   }
 
-  async function saveBootstrapStep(step: typeof bootstrapStep) {
-    if (bootstrapStepSaving) return;
-    setBootstrapStepSaving(true);
-    try {
-      await patchWorkspaceSettings({ bootstrapAnswers, bootstrapStep: step }, { replace: false });
-      if (activeOwner.current === userId) setBootstrapStep(step);
-    } catch { if (activeOwner.current === userId) setAgentStatus(tOnboarding("bootstrap.personal.saveFailed")); }
-    finally { if (activeOwner.current === userId) setBootstrapStepSaving(false); }
-  }
-  if (useInputsChanged(connectionStepKey)) { setConnectionStepOpen(readStep()); }
+  if (useInputsChanged(setupKey)) { setSetupPage(readSetupPage()); }
 
-  function showConnectionStep() {
-    setConnectionStepOpen(true);
+  function openSetup(page: string) {
+    setSetupPage(page);
     try {
-      window.sessionStorage.setItem(connectionStepKey, "open");
+      window.sessionStorage.setItem(setupKey, page);
     } catch {
-      // The step still opens when session storage is unavailable.
+      // Setup still opens when session storage is unavailable.
     }
   }
 
-  function finishConnectionStep() {
-    setConnectionStepOpen(false);
-    if (loadedWorkspace?.bootstrapAnswers?.introductionStatus === "pending") setIntroductionOwner(userId);
+  function closeSetup(tour: boolean) {
+    setSetupPage(null);
+    if (tour || loadedWorkspace?.bootstrapAnswers?.introductionStatus === "pending") setIntroductionOwner(userId);
     try {
-      window.sessionStorage.removeItem(connectionStepKey);
+      window.sessionStorage.removeItem(setupKey);
     } catch {
-      // The step still closes when session storage is unavailable.
+      // Setup still closes when session storage is unavailable.
     }
   }
 
@@ -382,7 +370,7 @@ export function ManagerWorkspaceProvider({
           <h1>Albarque</h1>
           <p>{tOnboarding("manualSetup.description")}</p>
           {agentStatus && <p role="status">{agentStatus}</p>}
-          <button className="primary-button" type="button" disabled={agentBusy || bootstrapStepSaving}
+          <button className="primary-button" type="button" disabled={agentBusy}
             onClick={() => void applyBasicSetup()}>{tOnboarding("manualSetup.open")}</button>
         </section>
       </main>
@@ -406,7 +394,7 @@ export function ManagerWorkspaceProvider({
     closeEmailWizard,
     handleChecklistCollapse,
     handleChecklistReopen,
-    showConnectionStep,
+    showConnectionStep: () => openSetup("mail"),
     showIntroduction: () => {
       try { window.localStorage.removeItem(guideProgressKey(userId)); } catch { /* Replay still opens. */ }
       setIntroductionOwner(userId);
@@ -421,12 +409,9 @@ export function ManagerWorkspaceProvider({
     <ManagerWorkspaceContext.Provider value={value}>
       <ProductTransportProvider transport={productTransport}>
       <AssistantIdentityProvider name={value.assistantName}>
-      {connectionStepOpen ? (
-        <BootstrapConnections
-          emailConnected={isEmailSetupComplete(loadedWorkspace)}
-          onConnectEmail={() => openEmailWizard()}
-          onContinue={finishConnectionStep}
-        />
+      {setupPage ? (
+        <SetupFlow page={setupPage} onPage={openSetup} onSkip={() => openSetup("ready")} onFinish={closeSetup}
+          emailConnected={isEmailSetupComplete(loadedWorkspace)} onConnectEmail={() => openEmailWizard()} />
       ) : introductionOwner === userId ? (
         <AnimatedIntroduction key={userId} assistantName={value.assistantName} userId={userId} onFinish={finishIntroduction} />
       ) : (

@@ -7,6 +7,7 @@
  * Media fields hold ids of files kept in Albarque's data folder.
  */
 
+import type { JournalFields } from "./manifest";
 export const RICH_BLOCK_TYPES = ["p", "h", "li", "todo", "quote"] as const;
 export type RichBlockType = (typeof RICH_BLOCK_TYPES)[number];
 export type RichBlock = { t: RichBlockType; text: string; done?: boolean };
@@ -66,6 +67,16 @@ export function richTextPlain(value: unknown, maxLength = Infinity): string {
   const text = doc.blocks.map((b) => (b.t === "li" ? `• ${b.text}` : b.t === "todo" ? `${b.done ? "☑" : "☐"} ${b.text}` : b.text)).filter((line) => line.trim()).join("\n");
   return text.length > maxLength ? `${text.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…` : text;
 }
+/**
+ * Whether an entry holds nothing: no words, mood, energy or photos. A page style, a layout or the
+ * private mark is not something written. Text that can't be read, such as one that grew too long, is.
+ */
+export function isBlankEntry(fields: JournalFields, data: Record<string, unknown>) {
+  const doc = parseRichText(data[fields.text]);
+  return doc !== null && !doc.blocks.some((b) => b.text.trim())
+    && !(fields.mark && data[fields.mark]) && !(fields.energy && typeof data[fields.energy] === "number")
+    && !(fields.media && mediaIds(data[fields.media]).length);
+}
 /** Media ids in a media field's stored value, in order. */
 export function mediaIds(value: unknown): string[] {
   if (typeof value !== "string" || !value) return [];
@@ -75,6 +86,73 @@ export function mediaIds(value: unknown): string[] {
 export function joinMediaIds(ids: string[]): string | null {
   const clean = [...new Set(ids.filter((id) => MEDIA_ID.test(id)))].slice(0, MEDIA_LIMIT);
   return clean.length ? clean.join(",") : null;
+}
+/**
+ * A media field after a change made to `was`, when it holds `now` by then. What the change added and
+ * took off is applied to `now`, so photos that another window added or removed meanwhile stay that way.
+ */
+export function mergeMediaIds(was: unknown, wanted: unknown, now: unknown): string | null {
+  const before = mediaIds(was), mine = mediaIds(wanted);
+  const kept = mediaIds(now).filter((id) => !before.includes(id) || mine.includes(id));
+  return joinMediaIds([...kept, ...mine.filter((id) => !before.includes(id))]);
+}
+/** For each paragraph of `from`, which one of `to` it is, or -1. As many as possible, in order. */
+export function matchBlocks(from: RichBlock[], to: RichBlock[]): number[] {
+  // How many can still be paired from each two places on.
+  const left = Array.from({ length: from.length + 1 }, () => new Uint16Array(to.length + 1));
+  for (let i = from.length - 1; i >= 0; i--) for (let j = to.length - 1; j >= 0; j--) left[i][j] = from[i].text === to[j].text ? left[i + 1][j + 1] + 1 : Math.max(left[i + 1][j], left[i][j + 1]);
+  const at = from.map(() => -1);
+  for (let i = 0, j = 0; i < from.length && j < to.length;) {
+    if (from[i].text === to[j].text) at[i++] = j++;
+    else if (left[i][j + 1] >= left[i + 1][j]) j++; else i++;
+  }
+  return at;
+}
+/** What `side` added between two paragraphs both sides kept, each with how many of the earlier ones it comes after. */
+function addedBetween(side: RichBlock[], at: number[], from: number, to: number) {
+  let after = from;
+  return side.slice(from ? at[from - 1] + 1 : 0, at[to]).flatMap((block, i) => {
+    const kept = at.indexOf(i + (from ? at[from - 1] + 1 : 0));
+    if (kept >= 0) after = kept + 1;
+    return kept >= 0 ? [] : [{ block, after }];
+  });
+}
+/**
+ * The paragraphs after `was` was changed to `wanted`, when they are `now` by then. What either side wrote
+ * is kept, with both versions of a paragraph that both changed. One that either side took off goes.
+ */
+export function mergeBlocks(was: RichBlock[], wanted: RichBlock[], now: RichBlock[]): RichBlock[] {
+  const mine = matchBlocks(was, wanted), theirs = matchBlocks(was, now), merged: RichBlock[] = [];
+  for (let i = 0, from = 0; i <= was.length; i++) {
+    if (mine[i] < 0 || theirs[i] < 0) continue;
+    const here = addedBetween(wanted, mine, from, i), there = addedBetween(now, theirs, from, i);
+    const both = matchBlocks(here.map((h) => h.block), there.map((t) => t.block));
+    let next = 0;
+    const take = (until: number, after = Infinity) => {
+      for (; next < until && there[next].after <= after; next++) {
+        const { block } = there[next];
+        // The start of a paragraph written here was saved on the way, and isn't another one.
+        if (!block.text || !here.some((h) => h.block.text.startsWith(block.text))) merged.push(block);
+      }
+    };
+    here.forEach(({ block, after }, j) => {
+      take(both.slice(j).find((n) => n >= 0) ?? there.length, both[j] < 0 ? after : Infinity);
+      merged.push(block);
+      if (both[j] >= 0) next++;
+    });
+    take(there.length);
+    from = i + 1;
+    if (i === was.length) break;
+    const kept = wanted[mine[i]];
+    merged.push(kept.t === was[i].t && !kept.done === !was[i].done ? now[theirs[i]] : kept);
+  }
+  return merged;
+}
+/** A rich text field after a change made to `was`, when it holds `now` by then, as `mergeMediaIds` does for photos. */
+export function mergeRichText(was: unknown, wanted: unknown, now: unknown): string | null {
+  if (typeof wanted === "string" && (was ?? null) === (now ?? null)) return wanted;
+  const [before, mine, theirs] = [was, wanted, now].map((value) => (value ? parseRichText(value)?.blocks ?? [] : []));
+  return serializeRichText({ v: 1, blocks: mergeBlocks(before, mine, theirs) });
 }
 /** The type of an image from its first bytes; only the types the media store keeps. */
 export function imageTypeOf(bytes: Uint8Array): "image/png" | "image/jpeg" | "image/webp" | null {

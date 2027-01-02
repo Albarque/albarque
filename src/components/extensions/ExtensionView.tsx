@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useInputsChanged } from "@/lib/use-render-inputs";
 import { Fragment, useState, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
@@ -12,17 +13,20 @@ import { announceExtensionsChanged, askAlbaHref, extensionsApi, useGo } from "./
 import { text, type Copy } from "./copy";
 import styles from "./extensions.module.css";
 import { formatNumber, formatValue } from "./format";
-import { ComposerBlock, MonthBlock, OnThisDayBlock, PixelsBlock, TimelineBlock } from "./journal/Journal";
+import { ComposerBlock, MonthBlock, OnThisDayBlock, PixelsBlock } from "./journal/Journal";
 import { CompanionBlock, CompanionSettingsBlock } from "./journal/Companion";
 import { LockSettingsBlock } from "./Lock";
-import { TrendsBlock } from "./journal/Trends";
-import { BookBlock } from "./journal/Book";
-import { MapBlock } from "./journal/PlacesMap";
-import { RecurringBills } from "./RecurringBills";
 import { CurrencyInput, LimitWarnings, SetupCard, SourcesBlock, SplitPanel, SuggestSenders } from "./MoneyBlocks";
 import { currentUndoScope, pendingBatches } from "./pending-writes";
 import { OptionTips } from "./OptionTips";
-type Ctx = { manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void; setAt?: (date: string) => void };
+// Only a diary shows these, and not on its first view.
+const TrendsBlock = dynamic(() => import("./journal/Trends").then((m) => m.TrendsBlock));
+const BookBlock = dynamic(() => import("./journal/Book").then((m) => m.BookBlock));
+const MapBlock = dynamic(() => import("./journal/PlacesMap").then((m) => m.MapBlock));
+// Loaded with Expense book, so the other extensions don't download it.
+const ExpenseScreen = dynamic(() => import("./expenses/ExpenseScreen").then(m => m.ExpenseScreen));
+const RecurringBills = dynamic(() => import("./RecurringBills").then(m => m.RecurringBills));
+type Ctx = { manifest: ExtensionManifest; locale: string; copy: Copy; reload: () => void; setAt?: (date: string) => void; open?: (view: string) => void };
 function collectionOf(manifest: ExtensionManifest, id: string) {
   return manifest.collections.find((c) => c.id === id)!;
 }
@@ -30,11 +34,13 @@ function fieldOf(collection: ExtensionCollection, name: string) {
   return collection.fields.find((f) => f.name === name)!;
 }
 export function Blocks({ blocks, ctx }: { blocks: ResolvedBlock[]; ctx: Ctx }) {
-  return <>{blocks.map((block, index) => <Block key={index} block={block} ctx={ctx} />)}</>;
+  // By kind, not place: a block that appears above another must not rebuild the page someone is typing on.
+  return <>{blocks.map((block, index) => <Block key={`${block.type}-${blocks.slice(0, index).filter(other => other.type === block.type).length}`} block={block} ctx={ctx} />)}</>;
 }
 function Block({ block, ctx }: { block: ResolvedBlock; ctx: Ctx }) {
   switch (block.type) {
     case "bills": return <RecurringBills view={block.overview} {...ctx} />;
+    case "expenses": return <ExpenseScreen data={block.data} ctx={ctx} />;
     case "row": return <div className={styles.row}>{block.blocks.map((b, i) => <Block key={i} block={b} ctx={ctx} />)}</div>;
     case "stat": return <Stat block={block} ctx={ctx} />;
     case "ring": return <Ring block={block} ctx={ctx} />;
@@ -56,7 +62,6 @@ function Block({ block, ctx }: { block: ResolvedBlock; ctx: Ctx }) {
       <p>{block.adaptive ? ctx.copy("Includes your intake and weight trend.", "已结合饮食和体重趋势。", "食事と体重の変化を反映しています。")
         : ctx.copy("Based on your profile. Missing days do not count as zero intake.", "根据个人资料估算，未记录的日期不计为零摄入。", "プロフィールに基づく推定です。未記録日は摂取ゼロとして扱いません。")}</p>
     </details>;
-    case "conversion": return <Conversion block={block} ctx={ctx} />;
     case "breakdown": return <Breakdown block={block} ctx={ctx} />;
     case "options": return <Options block={block} ctx={ctx} />;
     case "optionTips": return <OptionTips block={block} ctx={ctx} />;
@@ -70,7 +75,6 @@ function Block({ block, ctx }: { block: ResolvedBlock; ctx: Ctx }) {
     case "month": return <MonthBlock block={block} ctx={ctx} />;
     case "pixels": return <PixelsBlock block={block} ctx={ctx} />;
     case "trends": return <TrendsBlock block={block} ctx={ctx} />;
-    case "timeline": return <TimelineBlock block={block} ctx={ctx} />;
     case "book": return <BookBlock block={block} ctx={ctx} />;
     case "map": return <MapBlock block={block} ctx={ctx} />;
     case "onthisday": return <OnThisDayBlock block={block} ctx={ctx} />;
@@ -344,7 +348,7 @@ function Form({ block, ctx }: { block: Extract<ResolvedBlock, { type: "form" }>;
               {field.type === "boolean" ? (
                 <input id={id} type="checkbox" className={styles.checkbox} checked={values[name] === "true"} onChange={(e) => setValues({ ...values, [name]: String(e.target.checked) })} />
               ) : field.format === "currency" ? (
-                <CurrencyInput id={id} value={values[name]} required={field.required} onChange={(v) => setValues({ ...values, [name]: v })} />
+                <CurrencyInput id={id} value={values[name]} locale={ctx.locale} required={field.required} empty={field.required ? undefined : "—"} onChange={(v) => setValues({ ...values, [name]: v })} />
               ) : field.type === "enum" ? (
                 <select id={id} value={values[name]} required={field.required} onChange={(e) => setValues({ ...values, [name]: e.target.value })}>
                   <option value="">{ctx.copy("Choose…", "请选择…", "選択…")}</option>
@@ -735,35 +739,6 @@ function Options({ block, ctx }: { block: Extract<ResolvedBlock, { type: "option
       {problem ? <p className={styles.error} role="alert">{problem}</p> : null}
     </section>
   );
-}
-function Conversion({ block, ctx }: { block: Extract<ResolvedBlock, { type: "conversion" }>; ctx: Ctx }) {
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const c = ctx.copy;
-  return <section className={styles.panel}>
-    <h3 className={styles.panelTitle}>{c("Awaiting conversion", "等待换算", "換算待ち")}</h3>
-    <p className={styles.muted}>{c("Excluded from totals. Confirm the amount in your home currency.", "暂不计入合计。请确认本币金额。", "合計から除外しています。基準通貨での金額を確認してください。")}</p>
-    {block.rows.map(r => <form className={styles.convert} key={r.id} onSubmit={async event => {
-      event.preventDefault();
-      const amount = Number(new FormData(event.currentTarget).get("amount"));
-      setBusy(true); setError(false);
-      try {
-        await extensionsApi.updateRecord(ctx.manifest.id, "expenses", r.id, { amount, currency: block.home, original_currency: r.currency, original_amount: r.amount });
-        announceExtensionsChanged(); ctx.reload();
-      } catch { setError(true); } finally { setBusy(false); }
-    }}>
-      <span>{r.date} · {r.merchant} · {r.amount} {r.currency}</span>
-      <label>{block.home} <input name="amount" required type="number" min={r.amount >= 0 ? 0 : undefined} max={r.amount < 0 ? 0 : undefined} step="0.01" /></label>
-      <button type="submit" disabled={busy} className="om-button om-button-secondary">{c("Confirm", "确认", "確定")}</button>
-    </form>)}
-    <details className={styles.detailDisclosure}>
-      <summary>{c("Edit or delete pending transactions", "编辑或删除待换算交易", "換算待ちの取引を編集・削除")}</summary>
-      <List ctx={ctx} block={{ type: "list", label: c("Original amounts", "原始金额", "元の金額"), collection: "expenses",
-        rows: block.rows.map(r => ({ id: r.id, data: { ...r.data, currency: r.currency } })),
-        columns: ["date", "merchant", "kind", "currency", "amount"], edit: ["kind"], split: true }} />
-    </details>
-    {error && <p role="alert">{c("Could not save. Check the amount and retry.", "无法保存，请检查金额并重试。", "保存できません。金額を確認してやり直してください。")}</p>}
-  </section>;
 }
 function Breakdown({ block: base, ctx }: { block: Extract<ResolvedBlock, { type: "breakdown" }>; ctx: Ctx }) {
   const [open, setOpen] = useState<string | null>(null);

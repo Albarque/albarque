@@ -366,6 +366,35 @@ export function parseSettingsPatch(value) {
 }
 
 /**
+ * Hides a closed window while the app keeps running. The page is told first:
+ * unlike in a minimized window, nothing in it can be reached any more, so it
+ * can stop what needs someone there, such as an open microphone.
+ * @param {{ hide: () => void, webContents: { send: (channel: string) => void } }} window
+ */
+export function putWindowAway(window) {
+  window.webContents.send("albarque:window:put-away");
+  window.hide();
+}
+
+/**
+ * Closes windows for good. Their pages are told, so each can send what it still
+ * has, such as the last words of a diary entry. One that hangs is destroyed.
+ * @param {import("electron").BrowserWindow[]} windows
+ */
+export async function closeWindows(windows, wait = 1000) {
+  await Promise.all(windows.map((window) => new Promise((resolve) => {
+    const timer = setTimeout(() => window.destroy(), wait);
+    window.once("closed", () => {
+      clearTimeout(timer);
+      resolve(undefined);
+    });
+    // A page with unsent work can object, but the app is quitting either way.
+    window.webContents.on("will-prevent-unload", (event) => event.preventDefault());
+    window.close();
+  })));
+}
+
+/**
  * Where a notification click may take the window: a path inside the app only.
  * @param {unknown} url
  * @param {string} appOrigin

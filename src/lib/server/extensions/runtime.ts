@@ -4,14 +4,17 @@ import { needsConversion, transactionCurrency, categoryColor, currencyDigits } f
 import { accessKey, canAsk, NUTRITION, WORKOUT } from "@/lib/extensions/access";
 import { EXPENSE_BOOK } from "@/lib/extensions/bills";
 import { permissionsGranted, type Aggregate, type Binding, type DateRange, type ExtensionManifest, type ExtensionTool, type JournalFields, type RecordFilter, type ViewBlock } from "@/lib/extensions/manifest";
-import { lookBack, mediaIds, richTextPlain } from "@/lib/extensions/journal";
+import { isBlankEntry, lookBack, mediaIds, monthsBefore, richTextPlain } from "@/lib/extensions/journal";
 import { addDays, cleanSender, localDate, matchesWhere, senderFor, rangeEnd, rangeStart, type Period, type RecordData } from "@/lib/extensions/records";
 import { evaluateFormula, FormulaInputMissing } from "@/lib/extensions/formula";
 import { catalogExtension } from "./catalog";
 import { withinReadingScope, companionSettings, PROPOSAL_DAYS, type CompanionSettings } from "@/lib/extensions/companion";
 import { isPendingAlba, mentionsOf, PROPOSAL_LOOKBACK, proposalDay } from "./companion-records";
 import { pinsOf, placeKey, waitingPlaces, type PlacePin } from "./places";
+import { expenseScreen, monthHeading, workingBlocks, type ScreenData } from "./expense-book";
+import { readAll } from "./read-all";
 import { ExtensionError, ExtensionRecords, getInstall, RECORD_READ_LIMIT, type ExtensionInstall, type StoredRecord } from "./store";
+import { nutritionView } from "./nutrition-view";
 import { busyDays, computeTrends, moodScores, TREND_WEEKS, type Trends } from "./trends";
 import type { BillOverview } from "@/lib/extensions/bills";
 import { billOverview } from "./bills";
@@ -74,9 +77,16 @@ function perDay(context: ExtensionContext, collectionId: string, records: Stored
     const value = record.data[field];
     if (!isNumber(value)) continue;
     const day = dayOf(context, collectionId, record);
-    days.set(day, mode === "sum" ? (days.get(day) ?? 0) + value : value);
+    // Rounded, so 0.2 + 0.4 + 4.4 is exactly 5 when it is compared with a limit.
+    days.set(day, mode === "sum" ? round((days.get(day) ?? 0) + value, 6) : value);
   }
   return [...days.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+/** Days where records without `field` hold more than a share of the day's total of another field. */
+function unclearDays(context: ExtensionContext, collectionId: string, records: StoredRecord[], field: string, { of, share }: { of: string; share: number }) {
+  const totals = new Map(perDay(context, collectionId, records, of, "sum"));
+  const without = perDay(context, collectionId, records.filter((r) => !isNumber(r.data[field])), of, "sum");
+  return new Set(without.filter(([day, value]) => value / Math.max(totals.get(day) ?? 0, 1) > share).map(([day]) => day));
 }
 const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / 864e5;
 /** Least-squares slope of daily values, per week. 0 with fewer than two days. */
@@ -100,8 +110,7 @@ async function homeRows(context: ExtensionContext, collection: string, rows: Sto
 function lister(context: ExtensionContext): Lister {
   const cache = new Map<string, Promise<StoredRecord[]>>();
   return (collection, range, excludeToday, where) => {
-    // Filters the database can apply narrow the read before its cap, so an old unsettled split
-    // isn't pushed out by newer entries; the rest are applied in memory by filtered().
+    // Filters the database can apply keep the read short; the rest are applied in memory by filtered().
     const pushed = pushableWhere(where);
     const key = `${collection}:${range}:${excludeToday ? 1 : 0}:${pushed ? JSON.stringify(pushed) : ""}`;
     if (!cache.has(key)) {
@@ -109,25 +118,30 @@ function lister(context: ExtensionContext): Lister {
       const from = rangeStart(range, base, context.period);
       // Only an unrestricted list (for example, planned sessions) can extend into the future.
       const to = rangeEnd(range, base, context.period) ?? (range === "all" && !excludeToday ? undefined : base);
-      cache.set(key, context.records.list(collection, { from, to, where: pushed }).then(rows => homeRows(context, collection, rows)));
+      cache.set(key, readAll(context, { from, to, where: pushed }, collection).then(rows => homeRows(context, collection, rows)));
     }
     return cache.get(key)!;
   };
 }
 async function aggregate(context: ExtensionContext, list: Lister, spec: Aggregate): Promise<number | undefined> {
   const records = filtered(await list(spec.collection, spec.range, spec.excludeToday, spec.where), spec.where);
+  const of = spec.minDayOf ? new Map(perDay(context, spec.collection, records, spec.minDayOf, "sum")) : undefined;
+  const unclear = spec.maxUnknown ? unclearDays(context, spec.collection, records, spec.field!, spec.maxUnknown) : undefined;
+  const enough = ([day, total]: [string, number]) => !unclear?.has(day) && (spec.minDay === undefined || (of ? of.get(day) ?? 0 : total) >= spec.minDay);
   if (spec.op === "days_within") {
     const bound = async (b?: { compute: string; output: string }) => {
       if (!b) return undefined;
       const tool = context.manifest.tools.find((t) => t.kind === "compute" && t.name === b.compute) as ComputeTool;
       const result = await compute(context, tool, list);
-      return result.ok ? result.outputs[b.output] : null;
+      return result.ok ? result.outputs[b.output] ?? null : null;
     };
     const [low, high] = await Promise.all([bound(spec.low), bound(spec.high)]);
     // Without its bounds (no profile yet) the count is unknown, not zero.
     if (low === null || high === null) return undefined;
-    return perDay(context, spec.collection, records, spec.field!, "sum").filter(([, v]) => (low === undefined || v >= low) && (high === undefined || v <= high)).length;
+    return perDay(context, spec.collection, records, spec.field!, "sum").filter(enough).filter(([, v]) => (low === undefined || v >= low) && (high === undefined || v <= high)).length;
   }
+  // With a field, "days" counts the days that have a value for it.
+  if (spec.op === "days" && spec.field) return perDay(context, spec.collection, records, spec.field, "sum").filter(enough).length;
   if (spec.op === "days" || spec.op === "span_days") {
     const days = [...new Set(records.map((r) => dayOf(context, spec.collection, r)))].sort();
     if (spec.op === "days") return days.length;
@@ -139,8 +153,15 @@ async function aggregate(context: ExtensionContext, list: Lister, spec: Aggregat
     const value = records.find((r) => isNumber(r.data[spec.field!]))?.data[spec.field!];
     return isNumber(value) ? value : 0;
   }
-  const points = perDay(context, spec.collection, records, spec.field!, spec.op === "daily_avg" ? "sum" : "latest");
-  if (spec.op === "daily_avg") return points.length ? round(points.reduce((a, [, v]) => a + v, 0) / points.length) : 0;
+  if (spec.op === "change") {
+    const known = (rows: StoredRecord[]) => filtered(rows, spec.where).filter((r) => isNumber(r.data[spec.field!]));
+    // A period can leave out today, as an unfinished day, but a value from today is whole.
+    const now = [...(spec.excludeToday && context.period !== "last_month" ? known(await list(spec.collection, "today")) : []), ...known(records)];
+    const last = now[0], first = known(await list(spec.collection, "prev_period", spec.excludeToday, spec.where))[0] ?? now.at(-1);
+    return last && first && first.id !== last.id ? round((last.data[spec.field!] as number) - (first.data[spec.field!] as number), 3) : undefined;
+  }
+  const points = perDay(context, spec.collection, records, spec.field!, spec.op === "daily_avg" ? "sum" : "latest").filter(enough);
+  if (spec.op === "daily_avg") return points.length ? round(points.reduce((a, [, v]) => a + v, 0) / points.length) : spec.orUnknown ? undefined : 0;
   return round(trendPerWeek(points), 3);
 }
 type ComputeTool = Extract<ExtensionTool, { kind: "compute" }>;
@@ -179,6 +200,10 @@ export async function compute(context: ExtensionContext, tool: ComputeTool, list
         if (inputCollection.fields.some((f) => f.name === field)) missing.add(field);
       }
     }
+  }
+  // A rent paid on the 1st is not spent again every day, so the heading isn't the pace so far.
+  if (tool.name === "month_status" && context.manifest.id === EXPENSE_BOOK) {
+    Object.assign(outputs, await monthHeading(context));
   }
   return missing.size ? { ok: false as const, missing: [...missing] } : { ok: true as const, outputs };
 }
@@ -234,9 +259,9 @@ async function resolveSources(context: ExtensionContext, block: Extract<ViewBloc
   const monthStart = rangeStart("month", context.today)!;
   const rangeFrom = rangeStart(block.range, context.today, context.period);
   const rangeTo = to < context.today ? to : context.today;
-  const records = filtered(await homeRows(context, block.collection, await context.records.list(block.collection, {
+  const records = filtered(await homeRows(context, block.collection, await readAll(context, {
     from: rangeFrom && rangeFrom < monthStart ? rangeFrom : rangeFrom ? monthStart : undefined, to: context.today, where: pushableWhere(block.where),
-  })), block.where);
+  }, block.collection)), block.where);
   const mail = context.manifest.mail!;
   const senders = (await context.records.list(mail.senders.collection, { limit: 200 }))
     .map((r) => ({ id: r.id, address: cleanSender(r.data[mail.senders.field]), label: typeof r.data.label === "string" ? r.data.label.trim() : "" }))
@@ -312,8 +337,8 @@ export type BreakdownRow = { key: string; label: string; value: number; limit: n
 export type BreakdownData = { label: string; total: number; gross?: number; refunds?: number; rows: BreakdownRow[]; empty?: string; totalBefore?: number };
 export type ResolvedBlock =
   | { type: "targetReason"; activity: string; weight: number; logged: number; weighDays: number; adaptive: boolean }
-  | { type: "conversion"; home: string; rows: { id: string; data: RecordData; date: string; merchant: string; amount: number; currency: string }[] }
   | { type: "bills"; overview: BillOverview }
+  | { type: "expenses"; data: ScreenData }
   | { type: "row"; blocks: ResolvedBlock[] }
   | { type: "stat"; label: string; value: number | null; unit?: string; decimals?: number; signed?: boolean; caption?: string; of?: number | null; to?: number | null }
   | { type: "ring"; label: string; value: number | null; target: number | null; unit?: string; decimals?: number; goal: "target" | "range" | "min" | "max"; low?: number | null; high?: number | null }
@@ -339,11 +364,12 @@ export type ResolvedBlock =
   | ResolvedTips
   | { type: "options"; label: string; collection: string; field: string; store: string; empty?: string;
       rows: { key: string; label: string; color?: string; builtIn: boolean; hidden: boolean; renamed: boolean; recordId: string | null; count: number }[] }
-  | { type: "composer"; label: string; collection: string; fields: JournalFields; date: string; entries: JournalEntry[]; companion?: { learning: boolean | null; defaultPrivate: boolean } }
+  | { type: "composer"; label: string; collection: string; fields: JournalFields; date: string; entries: JournalEntry[]; companion?: CompanionFlags;
+      /** Yesterday, when it has no entry although the days before it do. */
+      missed?: string }
   | { type: "month"; label: string; collection: string; fields: JournalFields; month: string; days: JournalDay[] }
   | { type: "pixels"; label: string; collection: string; fields: JournalFields; year: string; days: JournalDay[] }
   | { type: "trends"; label: string; collection: string; fields: JournalFields; trends: Trends; calendar: boolean }
-  | { type: "timeline"; label: string; collection: string; fields: JournalFields; entries: JournalEntry[]; truncated: boolean }
   /** Pins for places Alba found, the entries behind them, and who was mentioned with them (for the person filter). */
   | { type: "map"; label: string; collection: string; fields: JournalFields; pins: PlacePin[]; entries: JournalEntry[]; people: { name: string; entries: string[] }[]; waiting: number; unfound: string[]; lookups: boolean }
   /** The years that have entries, newest first, with how many; the page loads the entries it prints. */
@@ -352,6 +378,8 @@ export type ResolvedBlock =
   | { type: "companion"; label: string; collection: string; fields: JournalFields; settings: CompanionSettings; proposals: JournalEntry[]; prompt: { id: string; date: string; question: string } | null }
   | { type: "companionSettings"; label: string; settings: CompanionSettings; error: string | null }
   | { type: "lockSettings"; label: string; enabled: boolean; minutes: number | null };
+/** What the pages need to know about Alba's part to offer the private mark. */
+export type CompanionFlags = { learning: boolean | null; defaultPrivate: boolean };
 /** One record of a journal collection, as the journal blocks show it. `data` is there only when the block edits it. */
 export type JournalEntry = {
   id: string; date: string; excerpt: string; mark: string | null; media: string[]; template: string | null; layout: string | null;
@@ -362,7 +390,12 @@ export type JournalEntry = {
   earlier?: true;
   /** A recap Alba wrote of the week that ends that day, or of the year. */
   recap?: "week" | "year";
+  /** Alba wrote it because someone asked in a conversation. */
+  asked?: true;
   data?: RecordData;
+  /** When it was written and last changed, with `data`. */
+  createdAt?: string;
+  updatedAt?: string;
   /** What Alba found in it: chips and proposals (only where the block edits it). */
   mentions?: JournalMention[];
 };
@@ -371,7 +404,9 @@ export type JournalMention = { id: string; kind: string; label: string; ref: str
 export type JournalDay = { date: string; mark: string | null; media: string | null; excerpt: string; count: number; alba?: true };
 export type ViewMissingInputs = { tool: string; fields: string[] };
 const EXCERPT = 280;
-function journalEntry(context: ExtensionContext, collection: string, fields: JournalFields, record: StoredRecord, full = false): JournalEntry {
+/** How many days back "you missed yesterday" looks for a habit. */
+const MISSED_LOOKBACK = 14;
+export function journalEntry(context: ExtensionContext, collection: string, fields: JournalFields, record: StoredRecord, full = false): JournalEntry {
   const pick = (name?: string) => (name && typeof record.data[name] === "string" ? record.data[name] as string : null);
   return {
     id: record.id, date: dayOf(context, collection, record), excerpt: richTextPlain(record.data[fields.text], EXCERPT),
@@ -379,12 +414,31 @@ function journalEntry(context: ExtensionContext, collection: string, fields: Jou
     ...(fields.author && record.data[fields.author] === "alba" ? { alba: true as const } : {}),
     ...(fields.private && record.data[fields.private] === true ? { private: true as const } : {}),
     ...(fields.recap && (record.data[fields.recap] === "week" || record.data[fields.recap] === "year") ? { recap: record.data[fields.recap] as "week" | "year" } : {}),
-    ...(full ? { data: record.data, ...(!withinReadingScope(context.install.settings.companion, record) ? { earlier: true as const } : {}) } : {}),
+    ...(full ? { data: record.data, createdAt: record.createdAt, updatedAt: record.updatedAt, ...(!withinReadingScope(context.install.settings.companion, record) ? { earlier: true as const } : {}) } : {}),
   };
 }
-const mentionOf = (m: StoredRecord): JournalMention => ({ id: m.id, kind: String(m.data.kind), label: String(m.data.label), ref: typeof m.data.ref === "string" ? m.data.ref : null, state: String(m.data.state ?? "auto") });
-/** Alba's entries the user hasn't kept yet appear only on Alba's cards, never in the look-back views. */
-const shown = (fields: JournalFields) => (record: StoredRecord) => !(fields.author && fields.status && record.data[fields.author] === "alba" && record.data[fields.status] === "proposed");
+const askedFor = (r: StoredRecord) => r.source?.kind === "chat";
+export const mentionOf = (m: StoredRecord): JournalMention => ({ id: m.id, kind: String(m.data.kind), label: String(m.data.label), ref: typeof m.data.ref === "string" ? m.data.ref : null, state: String(m.data.state ?? "auto") });
+/**
+ * Entries that belong in the diary's pages. Alba's entries the user hasn't kept yet appear only on
+ * Alba's cards, and an entry that was emptied of everything is not a day written.
+ */
+export const shown = (fields: JournalFields) => (record: StoredRecord) => !isBlankEntry(fields, record.data)
+  && !(fields.author && fields.status && record.data[fields.author] === "alba" && record.data[fields.status] === "proposed");
+/** Every record of a collection up to a day, newest first, past the limit of one read. */
+export async function allRecords(records: ExtensionRecords, collection: string, to: string) {
+  const all: StoredRecord[] = [];
+  for (;;) {
+    const page = await records.list(collection, { to, offset: all.length });
+    all.push(...page);
+    if (page.length < RECORD_READ_LIMIT) return all;
+  }
+}
+export function companionFlags(context: ExtensionContext, collection: string): CompanionFlags | undefined {
+  if (context.manifest.companion?.collection !== collection) return undefined;
+  const { learning, defaultPrivate } = companionSettings(context.install.settings.companion);
+  return { learning, defaultPrivate };
+}
 /** Records grouped by day (records arrive newest first, so the first one seen is the newest). */
 export function journalDays(context: ExtensionContext, collection: string, fields: JournalFields, records: StoredRecord[]): JournalDay[] {
   const days = new Map<string, JournalDay>();
@@ -400,7 +454,7 @@ export function journalDays(context: ExtensionContext, collection: string, field
   }
   return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
-const monthEnd = (month: string) => {
+export const monthEnd = (month: string) => {
   const [y, m] = month.split("-").map(Number);
   return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
 };
@@ -474,6 +528,7 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
   const resolve = async (block: ViewBlock): Promise<ResolvedBlock | null> => {
     const unit = "unit" in block ? await unitOf(block.unit) : undefined;
     switch (block.type) {
+      case "expenses": return { type: "expenses", data: await expenseScreen(context, block.screen, context.at, locale) };
       case "row": return { type: "row", blocks: (await Promise.all(block.blocks.map(resolve))).filter((b): b is ResolvedBlock => Boolean(b)) };
       case "stat": if (block.show && ((await value(block.show)) ?? 0) <= 0) return null; return { of: block.of ? await value(block.of) : undefined, to: block.to ? await value(block.to) : undefined, type: "stat", label: text(block.label), value: await value(block.value), unit, decimals: currencyDigits(unit) ?? block.decimals, signed: block.signed, caption: block.caption ? text(block.caption) : undefined };
       case "ring": {
@@ -626,7 +681,7 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
         const stored = new Map((await context.records.list(store, { limit: 200 })).map((r) => [String(r.data.key), r]));
         const counts = new Map<string, number>();
         const dated = context.records.collection(block.collection).dateField;
-        for (const r of await context.records.list(block.collection, dated ? { from: addDays(context.today, -89) } : {})) {
+        for (const r of await readAll(context, dated ? { from: addDays(context.today, -89) } : {}, block.collection)) {
           const key = r.data[block.field];
           if (typeof key === "string") counts.set(key, (counts.get(key) ?? 0) + 1);
         }
@@ -642,9 +697,9 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
       case "limits": {
         const by = context.records.collection(block.collection).fields.find((f) => f.name === block.by)!;
         // Spending so far: an entry dated later this month doesn't count yet, as in the desktop alert.
-        const sums = sumBy(filtered(await homeRows(context, block.collection, await context.records.list(block.collection, {
+        const sums = sumBy(filtered(await homeRows(context, block.collection, await readAll(context, {
           from: rangeStart(block.range, context.today, context.period), to: context.today, where: pushableWhere(block.where),
-        })), block.where), block.by, block.field, by);
+        }, block.collection)), block.where), block.by, block.field, by);
         const rows = [...await limitsOf(context, block.limits)].filter(([, limit]) => limit > 0)
           .map(([key, limit]) => ({ key, label: by.optionLabels?.[key] ? text(by.optionLabels[key]) : key, value: round(sums.get(key) ?? 0, 2), limit }))
           .filter((r) => r.value >= r.limit * block.near)
@@ -677,30 +732,31 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
       case "import": return { type: "import", label: text(block.label) };
       case "suggestSenders": return { type: "suggestSenders", label: text(block.label) };
       case "composer": {
-        const records = (await context.records.list(block.collection, { from: context.today, to: context.today })).filter(shown(block.fields));
-        const entries = records.map((r) => journalEntry(context, block.collection, block.fields, r, true));
-        let companion: { learning: boolean | null; defaultPrivate: boolean } | undefined;
-        if (context.manifest.companion?.collection === block.collection) {
-          const settings = companionSettings(context.install.settings.companion);
-          companion = { learning: settings.learning, defaultPrivate: settings.defaultPrivate };
-          const mentions = await mentionsOf(context, entries.map((e) => e.id), context.today, context.today);
+        const yesterday = addDays(context.today, -1);
+        const recent = (await context.records.list(block.collection, { from: addDays(context.today, -MISSED_LOOKBACK), to: context.today })).filter(shown(block.fields));
+        const entries = recent.filter((r) => dayOf(context, block.collection, r) === context.today).map((r) => journalEntry(context, block.collection, block.fields, r, true));
+        const companion = companionFlags(context, block.collection);
+        if (companion) {
+          const mentions = await mentionsOf(context, entries.map((e) => e.id));
           for (const entry of entries) entry.mentions = mentions.filter((m) => m.data.entry === entry.id).map(mentionOf);
         }
-        return { type: "composer", label: text(block.label), collection: block.collection, fields: block.fields, date: context.today, entries, ...(companion ? { companion } : {}) };
+        // Someone who writes most days may want to fill the gap. After a longer break nothing is said.
+        const earlier = recent.map((r) => dayOf(context, block.collection, r)).filter((date) => date < context.today);
+        return { type: "composer", label: text(block.label), collection: block.collection, fields: block.fields, date: context.today, entries,
+          ...(companion ? { companion } : {}), ...(earlier.length && !earlier.includes(yesterday) ? { missed: yesterday } : {}) };
       }
       case "companion": {
         const companion = context.manifest.companion!;
         const settings = companionSettings(context.install.settings.companion);
         const from = addDays(context.today, -PROPOSAL_DAYS + 1);
         const dateField = context.manifest.collections.find((c) => c.id === companion.collection)?.dateField ?? "date";
-        const pending = settings.learning
-          ? (await context.records.list(companion.collection, { from: addDays(context.today, -PROPOSAL_LOOKBACK), to: context.today }))
-            .filter((r) => isPendingAlba(companion, r.data) && proposalDay(r, dateField) >= from)
-          : [];
+        // Drafts someone asked for wait here whether or not Alba reads the diary.
+        const pending = (await context.records.list(companion.collection, { from: addDays(context.today, -PROPOSAL_LOOKBACK), to: context.today }))
+          .filter((r) => isPendingAlba(companion, r.data) && proposalDay(r, dateField) >= from && (settings.learning || askedFor(r)));
         const prompts = settings.learning ? await context.records.list(companion.prompts, { from: addDays(context.today, -1), to: context.today }) : [];
         const open = prompts.find((p) => p.data.state === "asked");
         return { type: "companion", label: text(block.label), collection: companion.collection, fields: companion.fields, settings,
-          proposals: pending.map((r) => journalEntry(context, companion.collection, companion.fields, r, true)),
+          proposals: pending.map((r) => ({ ...journalEntry(context, companion.collection, companion.fields, r, true), ...(askedFor(r) ? { asked: true as const } : {}) })),
           prompt: open ? { id: open.id, date: String(open.data.date), question: String(open.data.question) } : null };
       }
       case "bills": return { type: "bills", overview: await billOverview(context) };
@@ -742,16 +798,11 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
         const records = await context.records.list(block.collection, { from: `${year}-01-01`, to: `${year}-12-31` });
         return { type: "pixels", label: text(block.label), collection: block.collection, fields: block.fields, year, days: journalDays(context, block.collection, block.fields, records) };
       }
-      case "timeline": {
-        const records = (await context.records.list(block.collection, { to: context.today })).filter(shown(block.fields));
-        return { type: "timeline", label: text(block.label), collection: block.collection, fields: block.fields,
-          entries: records.map((r) => journalEntry(context, block.collection, block.fields, r)), truncated: records.length >= RECORD_READ_LIMIT };
-      }
       case "map": {
         const companion = context.manifest.companion;
         const settings = companionSettings(context.install.settings.companion);
-        const mentions = companion ? await context.records.list(companion.mentions, { to: context.today }) : [];
-        const records = (await context.records.list(block.collection, { to: context.today })).filter(shown(block.fields));
+        const mentions = companion ? await allRecords(context.records, companion.mentions, context.today) : [];
+        const records = mentions.length ? (await allRecords(context.records, block.collection, context.today)).filter(shown(block.fields)) : [];
         const ids = new Set(records.map((r) => r.id));
         const pins = pinsOf(mentions, ids);
         const pinned = new Set(pins.flatMap((p) => p.entries));
@@ -772,7 +823,7 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
       }
       case "book": {
         const counts = new Map<string, number>();
-        for (const r of (await context.records.list(block.collection, { to: context.today })).filter(shown(block.fields))) {
+        for (const r of (await allRecords(context.records, block.collection, context.today)).filter(shown(block.fields))) {
           const year = dayOf(context, block.collection, r).slice(0, 4);
           if (/^\d{4}$/.test(year)) counts.set(year, (counts.get(year) ?? 0) + 1);
         }
@@ -780,15 +831,21 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
           years: [...counts].sort((a, b) => b[0].localeCompare(a[0])).map(([year, entries]) => ({ year, entries })) };
       }
       case "onthisday": {
-        const records = (await context.records.list(block.collection, { to: addDays(context.today, -1) })).filter(shown(block.fields))
-          .filter((r) => lookBack(context.today, dayOf(context, block.collection, r)) !== undefined);
+        // Each day is asked for by date, so an anniversary is found however many entries came after it.
+        const [oldest] = await context.records.list(block.collection, { to: addDays(context.today, -1), oldestFirst: true, limit: 1 });
+        const first = oldest ? Number(dayOf(context, block.collection, oldest).slice(0, 4)) : Infinity;
+        const thisYear = Number(context.today.slice(0, 4));
+        const days = [monthsBefore(context.today, 1), monthsBefore(context.today, 6)];
+        for (let year = thisYear - 1; year >= Math.max(first, thisYear - 120); year--) days.push(monthsBefore(context.today, 12 * (thisYear - year)));
+        const records = (await Promise.all(days.filter((day) => day !== undefined).map((day) => context.records.list(block.collection, { from: day, to: day })))).flat()
+          .filter(shown(block.fields)).filter((r) => lookBack(context.today, dayOf(context, block.collection, r)) !== undefined);
         return { type: "onthisday", label: text(block.label), collection: block.collection, fields: block.fields, date: context.today,
           entries: records.map((r) => journalEntry(context, block.collection, block.fields, r)), empty: block.empty ? text(block.empty) : undefined };
       }
       case "prompts": return { type: "prompts", label: block.label ? text(block.label) : undefined, items: block.items.map((i) => ({ label: text(i.label), ask: text(i.ask) })) };
     }
   };
-  const blocks = (await Promise.all(view.blocks.map(resolve))).filter((b): b is ResolvedBlock => Boolean(b));
+  const blocks = (await Promise.all(workingBlocks(context.manifest, view.blocks).map(resolve))).filter((b): b is ResolvedBlock => Boolean(b));
   if (context.manifest.id === NUTRITION && (view.id === "today" || view.id === "goals")) {
     const target = await computed("targets");
     if (target.ok) {
@@ -799,29 +856,17 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
         logged: await logged("food_entries", true), weighDays: await logged("body_stats"), adaptive: target.outputs.adaptive === 1 });
     }
   }
-  if (money && (view.id === "month" || view.id === "report")) {
-    const home = await unitOf("=settings.currency");
-    if (home) {
-      const range = view.id === "month" ? "month" : "period";
-      const raw = await context.records.list("expenses", { from: rangeStart(range, context.today, context.period), to: rangeEnd(range, context.today, context.period) ?? context.today });
-      const pending = raw.filter(r => needsConversion(r.data, home)).map(({ id, data }) => ({ id, data, date: String(data.date),
-        merchant: String(data.merchant), currency: transactionCurrency(data), amount: Number(data.amount) }));
-      if (pending.length) blocks.unshift({ type: "conversion", home, rows: pending });
-    }
-  }
   // Keep future-dated entries accessible for correction without counting them as history.
-  const workout = context.manifest.id === WORKOUT && view.id === "sessions";
-  if ((money && view.id === "month") || workout) {
-    const collection = workout ? "sessions" : "expenses";
-    const where = workout ? [{ field: "status", is: ["completed", "cancelled"] }] : undefined;
-    const future = filtered(await context.records.list(collection, {
+  if (context.manifest.id === WORKOUT && view.id === "sessions") {
+    const where: RecordFilter[] = [{ field: "status", is: ["completed", "cancelled"] }];
+    const future = filtered(await context.records.list("sessions", {
       from: addDays(context.today, 1), oldestFirst: true, where, limit: 50,
     }), where);
     if (future.length) blocks.push({
-      type: "list", collection,
+      type: "list", collection: "sessions",
       label: text({ en: "Future entries", "zh-CN": "未来记录", ja: "今後の記録" }),
-      columns: workout ? ["date", "activity", "minutes", "intensity", "status"] : ["date", "merchant", "kind", "currency", "amount"],
-      edit: workout ? ["status"] : ["kind"],
+      columns: ["date", "activity", "minutes", "intensity", "status"],
+      edit: ["status"],
       rows: future.map(({ id, data }) => ({ id, data })),
     });
   }
@@ -833,8 +878,9 @@ export async function resolveView(context: ExtensionContext, viewId: string, loc
       blocks.unshift({ type: "setup", label: text(setup.label), text: text(setup.text), collection: setup.collection, fields: setup.fields, ...(initial ? { initial } : {}) });
     }
   }
+  const nutrition = context.manifest.id === NUTRITION ? await nutritionView(context, view.id, computed) : undefined;
   const period = view.periods ? context.period ?? (view.periods === "months" ? "month" : 7) : undefined;
   // Forms and lists on the page show the user's own option names.
   const fields = context.manifest.collections.flatMap((c) => c.fields.filter((f) => f.custom).map((f) => ({ collection: c.id, field: f.name, options: f.options ?? [], optionLabels: f.optionLabels ?? {}, hiddenOptions: f.hiddenOptions ?? [] })));
-  return { view: view.id, today: context.today, period, periods: view.periods, blocks, fields, missing: [...new Map(missing.map((m) => [m.tool, m])).values()] };
+  return { view: view.id, today: context.today, period, periods: view.periods, blocks, fields, missing: [...new Map(missing.map((m) => [m.tool, m])).values()], ...(nutrition ? { nutrition } : {}) };
 }

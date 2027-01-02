@@ -1,5 +1,6 @@
 import { checkFormula } from "./formula";
 import { EXPENSE_BOOK } from "./bills";
+import { EXPENSE_SCREENS, type ExpenseScreen } from "./expense-book";
 export const EXTENSION_LOCALES = ["en", "zh-CN", "ja"] as const;
 export type ExtensionLocale = (typeof EXTENSION_LOCALES)[number];
 /** A string in each language; English is required and is the fallback. */
@@ -69,6 +70,21 @@ export type ExtensionCollection = {
   single?: boolean;
   /** The date or datetime field that places a record in time, for "today" and charts. */
   dateField?: string;
+  /** Body measurements these records hold, each drawn as its own trend. */
+  measures?: ExtensionMeasure[];
+};
+export type ExtensionMeasure = {
+  id: string;
+  /** One number field, or two that are read together, such as the two of a blood pressure. */
+  fields: string[];
+  /** Whether the first of two fields is always the higher one. */
+  descending?: true;
+  /** Its name, when that isn't the first field's. */
+  label?: Localized;
+  /** An enum field with each reading's unit, and what one of each unit is worth, so a trend has one scale. `usual` is where a new user starts. */
+  unit?: { field: string; values: Record<string, number>; usual?: Partial<Record<ExtensionLocale, string>> };
+  /** The yes/no setting that lets an assistant read it, and any others of that record that let it be read for something else. Without one, it is read like any other record. */
+  share?: { collection: string; field: string; also?: string[] };
 };
 /** A page look for records written in the composer. Templates are data: a paper, a font, a colour and optional section headings. */
 export type ExtensionTemplate = {
@@ -139,11 +155,21 @@ export type ExtensionTool =
  * trend_per_week: least-squares slope of the field's daily value, per week.
  * days: days with entries. span_days: days from the first entry to the last.
  * latest: the newest value. Ranges can leave today out, as an unfinished day.
+ * change: over "period", the newest value less the last one from the period before, or this period's
+ * first. Today's value counts, and with nothing to compare the change is unknown.
  */
 /** `days_within` counts days whose total of `field` is between `low` and `high`, taken from another compute tool. */
 export type Aggregate = {
-  collection: string; op: "sum" | "count" | "daily_avg" | "trend_per_week" | "days" | "span_days" | "latest" | "days_within"; field?: string; range: DateRange; excludeToday?: boolean;
+  collection: string; op: "sum" | "count" | "daily_avg" | "trend_per_week" | "days" | "span_days" | "latest" | "days_within" | "change"; field?: string; range: DateRange; excludeToday?: boolean;
   where?: RecordFilter[];
+  /** For `daily_avg`, `days` and `days_within`: leave out days whose total of `field` is below this (a day logged only in part). */
+  minDay?: number;
+  /** The field `minDay` is about, when it isn't `field`: protein on days with enough calories. */
+  minDayOf?: string;
+  /** For the same ops: leave out days where records without `field` hold more than this share of the day's total of another field. */
+  maxUnknown?: { of: string; share: number };
+  /** For `daily_avg`: with no day to average, the value is unknown instead of 0, and outputs that use it are left out. */
+  orUnknown?: boolean;
   low?: { compute: string; output: string }; high?: { compute: string; output: string };
 };
 export type Binding =
@@ -152,6 +178,7 @@ export type Binding =
 /** A block `unit` is literal text, or "=collection.field" to read it from a single-record collection, such as "=settings.currency". */
 export type ViewBlock =
   | { type: "bills" }
+  | { type: "expenses"; screen: ExpenseScreen }
   | { type: "row"; blocks: ViewBlock[] }
   /** `of` shows "value / of"; `to` shows a range "value–to" (a daily aim). */
   | { type: "stat"; label: Localized; value: Binding; unit?: string; decimals?: number; signed?: boolean; caption?: Localized; show?: Binding; of?: Binding; to?: Binding }
@@ -220,14 +247,12 @@ export type ViewBlock =
       limits?: { collection: string; key: string; field: string } }
   /** Write and edit records of a dated collection: a quick mark, rich text on a template, photos and drawings. */
   | { type: "composer"; label: Localized; collection: string; fields: JournalFields }
-  /** A month grid: each day shows its mark or a photo; a day opens its records. */
+  /** Every record to read, newest first, with search and a month calendar to jump to a day. */
   | { type: "month"; label: Localized; collection: string; fields: JournalFields }
   /** A year as small squares coloured by the mark (the first option is the best). */
   | { type: "pixels"; label: Localized; collection: string; fields: JournalFields }
   /** Mood and energy by week and weekday over 12 weeks, with plain observations. Needs a mark field. */
   | { type: "trends"; label: Localized; collection: string; fields: JournalFields }
-  /** Every record as a feed, newest first, with search and filters. */
-  | { type: "timeline"; label: Localized; collection: string; fields: JournalFields }
   /** Places Alba found in entries, pinned on an OpenStreetMap map (the maps permission, and the companion's mentions). */
   | { type: "map"; label: Localized; collection: string; fields: JournalFields }
   /** A printable book of entries over a year or a date range, saved as PDF or printed. */
@@ -358,7 +383,7 @@ const FIELD_TYPES = new Set<FieldType>(["number", "integer", "string", "text", "
 const COMPOSER_ONLY = new Set<FieldType>(["richtext", "media"]);
 /** Field names the host writes itself. */
 const RESERVED_FIELDS = new Set(["id", "created_at", "updated_at"]);
-const MAX = { collections: 12, fields: 40, tools: 24, views: 8, blocks: 30, skill: 12_000, formulas: 24, templates: 16 };
+const MAX = { collections: 16, measures: 6, fields: 40, tools: 24, views: 8, blocks: 30, skill: 12_000, formulas: 32, templates: 16 };
 export class ManifestError extends Error {
   constructor(readonly problems: string[]) {
     super(`Extension manifest is not valid: ${problems.slice(0, 5).join("; ")}`);
@@ -432,6 +457,7 @@ export function validateManifest(input: unknown): ExtensionManifest {
         need(date && (date.type === "date" || date.type === "datetime"), `collection ${c.id} dateField must name a date or datetime field`);
       }
     }
+    checkMeasures(collections, need);
   }
   const fieldOf = (collection: string, field: string) => collections.get(collection)?.fields.find((f) => f.name === field);
   const hasDate = (collection: string) => Boolean(collections.get(collection)?.dateField);
@@ -468,7 +494,8 @@ export function validateManifest(input: unknown): ExtensionManifest {
         for (const [name, aggregate] of Object.entries(t.aggregates ?? {})) {
           const where = `compute tool ${t.name} aggregate ${name}`;
           if (!need(NAME.test(name) && aggregate && collections.has(aggregate.collection), `${where} names an unknown collection`)) continue;
-          need(["sum", "count", "daily_avg", "trend_per_week", "days", "span_days", "latest", "days_within"].includes(aggregate.op), `${where} has an unknown op`);
+          need(["sum", "count", "daily_avg", "trend_per_week", "days", "span_days", "latest", "days_within", "change"].includes(aggregate.op), `${where} has an unknown op`);
+          need(aggregate.op !== "change" || aggregate.range === "period", `${where} compares periods, so its range is "period"`);
           if (aggregate.op === "days_within") {
             for (const bound of [aggregate.low, aggregate.high]) {
               if (!bound) continue;
@@ -480,7 +507,11 @@ export function validateManifest(input: unknown): ExtensionManifest {
           }
           need(hasDate(aggregate.collection) && RANGES.has(aggregate.range), `${where} needs a dated collection and a range`);
           checkWhere(aggregate.collection, aggregate.where, where);
-          if (!["days", "span_days", "count"].includes(aggregate.op)) need(["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.field ?? "")?.type ?? ""), `${where} needs a number field`);
+          need(aggregate.minDay === undefined || (["daily_avg", "days", "days_within"].includes(aggregate.op) && typeof aggregate.minDay === "number" && aggregate.minDay > 0 && Boolean(aggregate.field)), `${where} minDay needs a positive number, a field and a per-day op`);
+          need(aggregate.minDayOf === undefined || (aggregate.minDay !== undefined && ["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.minDayOf)?.type ?? "")), `${where} minDayOf needs minDay and a number field`);
+          need(aggregate.maxUnknown === undefined || (["daily_avg", "days", "days_within"].includes(aggregate.op) && Boolean(aggregate.field) && ["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.maxUnknown?.of ?? "")?.type ?? "") && aggregate.maxUnknown.share >= 0 && aggregate.maxUnknown.share < 1), `${where} maxUnknown needs a number field, a share below 1 and a per-day op`);
+          need(aggregate.orUnknown === undefined || (typeof aggregate.orUnknown === "boolean" && aggregate.op === "daily_avg"), `${where} orUnknown is for daily_avg`);
+          if (!["days", "span_days", "count"].includes(aggregate.op) || (aggregate.op === "days" && aggregate.field !== undefined)) need(["number", "integer"].includes(fieldOf(aggregate.collection, aggregate.field ?? "")?.type ?? ""), `${where} needs a number field`);
           known.add(name);
         }
         for (const entry of Array.isArray(t.formulas) ? t.formulas : []) {
@@ -657,6 +688,7 @@ export function validateManifest(input: unknown): ExtensionManifest {
     if ("unit" in block) checkUnit(block.unit, where);
     switch (block.type) {
       case "bills": need(m.id === EXPENSE_BOOK && collections.has("bills"), `${where} needs Expense book`); return 1;
+      case "expenses": need(m.id === EXPENSE_BOOK && EXPENSE_SCREENS.includes(block.screen), `${where} needs Expense book`); return 1;
       case "row":
         need(depth === 0 && Array.isArray(block.blocks) && block.blocks.length <= 6, `${where} rows hold up to 6 blocks and cannot nest`);
         return 1 + (Array.isArray(block.blocks) ? block.blocks.reduce((n, b, i) => n + checkBlock(b, `${where}.${i}`, depth + 1), 0) : 0);
@@ -690,7 +722,6 @@ export function validateManifest(input: unknown): ExtensionManifest {
       case "month":
       case "pixels":
       case "trends":
-      case "timeline":
       case "book":
       case "map":
       case "onthisday":
@@ -852,6 +883,32 @@ function checkCompanion(m: ExtensionManifest, collections: Map<string, Extension
   const prompts = collections.get(c.prompts);
   if (need(prompts && !prompts.single && prompts.dateField, "companion prompts must be a dated list collection")) {
     need(types(c.prompts, { question: "text", answer: "text", state: "enum" }), "companion prompts need question and answer text fields and a state enum");
+  }
+}
+function checkMeasures(collections: Map<string, ExtensionCollection>, need: Need) {
+  const ids = new Set<string>();
+  for (const c of collections.values()) {
+    if (c.measures === undefined) continue;
+    if (!need(Array.isArray(c.measures) && c.measures.length > 0 && c.measures.length <= MAX.measures && c.dateField && !c.single, `collection ${c.id} measures need a dated list collection and 1-${MAX.measures} of them`)) continue;
+    const fieldOf = (name: unknown, collection = c) => (Array.isArray(collection.fields) ? collection.fields.find((f) => f?.name === name) : undefined);
+    for (const measure of c.measures) {
+      const where = `measure ${c.id}.${String(measure?.id)}`;
+      if (!need(measure && typeof measure.id === "string" && NAME.test(measure.id) && !ids.has(measure.id), `${where} needs a name of its own`)) continue;
+      ids.add(measure.id);
+      need(Array.isArray(measure.fields) && measure.fields.length > 0 && measure.fields.length <= 2 && new Set(measure.fields).size === measure.fields.length
+        && measure.fields.every((f) => ["number", "integer"].includes(fieldOf(f)?.type ?? "")), `${where} needs one or two number fields`);
+      if (measure.descending !== undefined) need(measure.descending === true && measure.fields?.length === 2, `${where} descending must be true, for two number fields`);
+      if (measure.label !== undefined) need(localized(measure.label), `${where} label needs English text`);
+      if (measure.unit !== undefined) {
+        const { field, values, usual } = measure.unit ?? {}, options = fieldOf(field)?.options;
+        need(fieldOf(field)?.type === "enum" && values && options?.every((o) => typeof values[o] === "number" && values[o] > 0) && Object.keys(values).every((o) => options.includes(o))
+          && Object.entries(usual ?? {}).every(([locale, o]) => (EXTENSION_LOCALES as readonly string[]).includes(locale) && options.includes(String(o))), `${where} unit must give a number for every option of an enum field`);
+      }
+      if (measure.share !== undefined) {
+        const settings = collections.get(measure.share?.collection), { field, also = [] } = measure.share ?? {};
+        need(settings?.single && Array.isArray(also) && [field, ...also].every((f) => fieldOf(f, settings)?.type === "boolean"), `${where} share must name yes/no fields of a single-record collection`);
+      }
+    }
   }
 }
 function checkFunding(funding: ExtensionManifest["funding"], problems: string[]) {

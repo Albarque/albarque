@@ -27,7 +27,7 @@ export function useManagerDeskWorkflows({ userId, initialWorkspace, beforeCached
   const email = useEmailWorkflow(core, userId);
   const chatSession = useChatSessionWorkflow(core);
   const agent = useAgentWorkflow(core);
-  const bootstrap = useBootstrapWorkflow(core, agent);
+  const bootstrap = useBootstrapWorkflow(core);
   const folder = useFolderWorkflow(core);
   const contacts = useContactWorkflow(core);
   const opportunities = useOpportunityWorkflow(core);
@@ -111,7 +111,7 @@ export function useManagerDeskWorkflows({ userId, initialWorkspace, beforeCached
     generateDraftForEmailMessage: email.generateDraftForEmailMessage,
     handleInlineMemoryAction: agent.handleInlineMemoryAction,
     handleInlineProposalAction: agent.handleInlineProposalAction,
-    completeBootstrap: bootstrap.completeBootstrap,
+    saveDisplayName: bootstrap.saveDisplayName,
     useBasicSetup: bootstrap.useBasicSetup,
     addFolder: folder.addFolder,
     createContact: contacts.createContact,

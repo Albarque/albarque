@@ -463,7 +463,7 @@
     "route": "/extensions",
     "availability": "all",
     "source": "src/lib/extensions/bundled/expenses.ts",
-    "test": "src/lib/server/extensions/view-dates.test.ts"
+    "test": "src/lib/server/extensions/expense-screens.integration.test.ts"
   },
   {
     "id": "workout",
@@ -481,7 +481,15 @@
     "route": "/extensions",
     "availability": "all",
     "source": "src/lib/extensions/bundled/nutrition.ts",
-    "test": "src/lib/server/extensions/view-dates.test.ts"
+    "test": "src/components/extensions/nutrition/nutrition.test.tsx"
+  },
+  {
+    "id": "extension-guide",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/walkthrough/Walkthrough.tsx",
+    "test": "src/components/extensions/walkthrough/walkthrough.test.tsx"
   },
   {
     "id": "diary",
@@ -524,7 +532,7 @@
     "status": "active",
     "route": "/today",
     "availability": "all",
-    "source": "src/components/manager-desk/use-bootstrap-workflow.ts",
+    "source": "src/components/setup/SetupFlow.tsx",
     "test": "tests/desktop/manual.mjs"
   },
   {
@@ -640,11 +648,27 @@
     "reason": "Outside the documented manual workflows in this source edition."
   },
   {
+    "id": "diary-writing",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/journal/Today.tsx",
+    "test": "src/components/extensions/journal/Journal.test.tsx"
+  },
+  {
+    "id": "diary-entries",
+    "status": "active",
+    "route": "/extensions",
+    "availability": "all",
+    "source": "src/components/extensions/journal/Entries.tsx",
+    "test": "src/components/extensions/journal/Entries.test.tsx"
+  },
+  {
     "id": "diary-media",
     "status": "active",
     "route": "/extensions",
     "availability": "all",
-    "source": "src/components/extensions/journal/Journal.tsx",
+    "source": "src/components/extensions/journal/Editor.tsx",
     "test": "src/components/extensions/journal/Journal.test.tsx"
   },
   {

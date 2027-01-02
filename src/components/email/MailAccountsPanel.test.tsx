@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, it, vi } from "vitest";
 import type { MailAccount } from "@/lib/email-accounts";
 import messages from "../../../messages/en.json";
+import { MailAccountConnectForm } from "./MailAccountConnectForm";
 import { MailAccountsPanel } from "./MailAccountsPanel";
 
 const account: MailAccount = {
@@ -147,4 +148,31 @@ it("keeps inline help open for a delayed scroll and dismisses it when its anchor
   fireEvent.scroll(window);
   expect(panel.queryByRole("dialog")).toBeNull();
   expect(writes).toEqual([]);
+});
+
+function connect(initialProvider: "gmail" | "yahoo" | "imap") {
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <MailAccountConnectForm additional providers={{ [initialProvider]: { available: true } }} initialProvider={initialProvider}
+        ai={{ permitted: true, available: true, reason: "ready" }} onConnected={async () => {}} />
+    </NextIntlClientProvider>,
+  );
+}
+
+it.each(["gmail", "yahoo"] as const)("says that sorting a first %s mailbox goes on with new mail", provider => {
+  connect(provider);
+  expect(screen.getByText(/your last 7 days of mail and (on )?new mail/)).toBeVisible();
+});
+
+it("opens the server settings again when a closed one still needs an answer", () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  connect("imap");
+  fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "sam@example.com" } });
+  fireEvent.change(screen.getByLabelText("Authorization code / app password"), { target: { value: "abcd" } });
+  const servers = screen.getByLabelText("IMAP server").closest("details")!;
+  servers.open = false;
+  fireEvent.click(screen.getByRole("button", { name: "Just connect" }));
+  expect(servers).toHaveAttribute("open");
+  expect(fetch).not.toHaveBeenCalled();
 });

@@ -17,7 +17,7 @@ export function OnboardingChecklist({
   onShowConnections
 }: OnboardingChecklistProps) {
   const t = useTranslations("setupGuide.card");
-  const tConnections = useTranslations("bootstrap.connections");
+  const tConnections = useTranslations("setup.mail");
   const remaining = items.filter((item) => !item.done).length;
   const total = items.length;
   const allDone = remaining === 0;

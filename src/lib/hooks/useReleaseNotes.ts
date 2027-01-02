@@ -11,6 +11,16 @@ export type ReleaseNotesState = {
   hasNew: boolean;
   markSeen: () => void;
 };
+/**
+ * Someone who has just set the app up has no earlier version to compare with, so
+ * the notes start with the next update instead of opening over their first screen.
+ */
+export function startReleaseNotes(installedVersion: string = INSTALLED_VERSION) {
+  const key = releaseNotesKey(visibleReleaseNotes(installedVersion));
+  try {
+    if (key && window.localStorage.getItem(RELEASE_NOTES_SEEN_KEY) === null) window.localStorage.setItem(RELEASE_NOTES_SEEN_KEY, key);
+  } catch { /* storage off: the notes open once */ }
+}
 export function useReleaseNotes(installedVersion: string = INSTALLED_VERSION): ReleaseNotesState {
   const notes = useMemo(() => visibleReleaseNotes(installedVersion), [installedVersion]);
   const latestKey = releaseNotesKey(notes);

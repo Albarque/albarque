@@ -360,14 +360,6 @@ h3 {
 /* The page itself never scrolls (html and body hide overflow), so the setup
    and sign-in screens scroll on their own. "safe" centring keeps the top reachable when
    the card is taller than the window. */
-.bootstrap-shell {
-  display: grid;
-  height: calc(100dvh - var(--desktop-title-bar-height, 0px));
-  overflow-y: auto;
-  justify-items: center;
-  align-items: safe center;
-  padding: 24px;
-}
 
 .auth-shell {
   display: grid;
@@ -530,39 +522,6 @@ h3 {
   font-size: 0.84rem;
 }
 
-.bootstrap-card {
-  display: grid;
-  gap: 18px;
-  width: min(980px, 100%);
-  border: 1px solid var(--line);
-  background: var(--panel);
-  box-shadow: var(--shadow);
-  padding: 24px;
-}
-
-.bootstrap-card.bootstrap-profile,
-.bootstrap-card.bootstrap-connections {
-  width: min(720px, 100%);
-  border-radius: 16px;
-}
-
-.bootstrap-profile {
-  padding: clamp(16px, 4vw, 36px);
-}
-
-.bootstrap-profile .bootstrap-progress {
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-}
-
-.bootstrap-profile .step-pill,
-.bootstrap-profile .bootstrap-field input {
-  border-radius: 8px;
-}
-
-.bootstrap-future-step {
-  background: var(--panel-soft);
-}
-
 .bootstrap-voice-preview {
   padding: 12px;
   border-radius: 8px;
@@ -575,99 +534,6 @@ h3 {
 
 .bootstrap-voice-preview p {
   margin: 4px 0 0;
-}
-
-.bootstrap-card.bootstrap-connections {
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-}
-
-.bootstrap-connection-intro {
-  padding: clamp(20px, 5vw, 38px);
-}
-
-.bootstrap-ready {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: 20px;
-  background: var(--green-soft);
-  color: var(--green);
-  font-size: 0.85rem;
-  font-weight: 650;
-}
-
-.bootstrap-connection-intro h1 {
-  margin: 12px 0 6px;
-  font-size: clamp(1.8rem, 5vw, 2.55rem);
-  letter-spacing: -0.04em;
-}
-
-.bootstrap-connection-list {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.bootstrap-connection-list li {
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 14px;
-  border-top: 1px solid var(--line);
-  padding: 18px clamp(16px, 5vw, 38px);
-}
-
-.bootstrap-connection-list h2 {
-  margin: 0 0 4px;
-  font-size: 1rem;
-}
-
-.bootstrap-connection-list p,
-.bootstrap-connection-list small {
-  color: var(--muted);
-}
-
-.bootstrap-connection-list p {
-  margin: 0 0 4px;
-}
-
-.bootstrap-connection-icon {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  background: var(--blue-soft);
-  color: var(--blue);
-}
-
-.bootstrap-connection-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-top: 1px solid var(--line);
-  background: var(--panel-soft);
-  padding: 16px clamp(16px, 5vw, 38px);
-}
-
-@media (max-width: 530px) {
-  .bootstrap-connection-list li {
-    grid-template-columns: 42px minmax(0, 1fr);
-  }
-
-  .bootstrap-connection-list button {
-    grid-column: 2;
-    justify-self: start;
-  }
-}
-
-.bootstrap-form {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
 }
 
 .bootstrap-progress {
@@ -1709,10 +1575,6 @@ h3 {
 
   .message {
     max-width: 100%;
-  }
-
-  .bootstrap-form {
-    grid-template-columns: 1fr;
   }
 
   .bootstrap-progress,
@@ -15711,18 +15573,13 @@ html[data-density="compact"] .om-empty { padding: var(--space-5) var(--space-4);
 }
 
 /* Personal onboarding and the optional, example-only product introduction. */
-.bootstrap-card.bootstrap-personal, .bootstrap-card.bootstrap-introduction { width: min(1040px, 100%); }
-.bootstrap-personal-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 40px; }
 .bootstrap-personal-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
-.bootstrap-memory-preview { border-left: 1px solid var(--line); padding-left: 28px; display: flex; flex-direction: column; gap: 18px; overflow-wrap: anywhere; }
-.bootstrap-memory-preview h2 { display: flex; align-items: center; gap: 10px; font-size: var(--text-xl); }
-.bootstrap-memory-preview p { margin: 0; }
 .bootstrap-field textarea, .bootstrap-field select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); padding: 10px 12px; font: inherit; }
 .bootstrap-field textarea { resize: vertical; }
 .bootstrap-birthday { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .bootstrap-teasing { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
 .bootstrap-teasing input { width: 18px; height: 18px; accent-color: var(--green); flex: 0 0 auto; }
-.bootstrap-memory-preview hr, .personalization-panel hr, .introduction-stage hr { width: 100%; border: 0; border-top: 1px solid var(--line); }
+.personalization-panel hr, .introduction-stage hr { width: 100%; border: 0; border-top: 1px solid var(--line); }
 .bootstrap-introduction { border-radius: 16px; padding: clamp(16px, 4vw, 36px); }
 .introduction-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
 .introduction-header h1 { margin: 0; }
@@ -15747,8 +15604,7 @@ html[data-density="compact"] .om-empty { padding: var(--space-5) var(--space-4);
 @keyframes introduction-reveal { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .introduction-stage.is-playing .introduction-reveal { animation: none; } }
 @media (max-width: 650px) {
- .bootstrap-personal-layout, .introduction-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
- .bootstrap-memory-preview { border-left: 0; border-top: 1px solid var(--line); padding: 24px 0 0; }
+ .introduction-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
  .introduction-chapters { border-right: 0; padding-right: 0; flex-direction: row; flex-wrap: wrap; }
  .introduction-stage { min-height: 360px; }
  .bootstrap-field input, .bootstrap-field textarea, .bootstrap-field select { font-size: 16px; }

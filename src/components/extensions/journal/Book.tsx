@@ -9,6 +9,7 @@ import type { ResolvedBlock } from "@/lib/server/extensions/runtime";
 import { text } from "../copy";
 import { EntryPage, type JournalCtx } from "./Journal";
 import { formatDay, journalApi, localToday, type JournalConfig } from "./journal-client";
+import { useRemovals } from "./removals";
 import styles from "./journal.module.css";
 type Block = Extract<ResolvedBlock, { type: "book" }>;
 type Entry = { id: string; date: string; data: RecordData; createdAt: string };
@@ -71,7 +72,17 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
     return () => { live = false; };
   }, [ctx.manifest, block.collection, start, end, author, status]);
 
-  const pages = useMemo(() => (entries ?? []).filter((e) => withAlba || !author || e.data[author] !== "alba"), [entries, withAlba, author]);
+  const { hidden, finished } = useRemovals();
+  const pages = useMemo(() => (entries ?? []).filter((e) => !hidden.has(e.id) && (withAlba || !author || e.data[author] !== "alba")), [entries, hidden, withAlba, author]);
+  // How many entries a year has comes with the view, so that is read again once a deleted one is gone for good.
+  const { reload } = ctx, known = useRef(finished);
+  useEffect(() => {
+    if (known.current === finished) return;
+    known.current = finished;
+    reload(true);
+  }, [finished, reload]);
+  // The chosen year stays in the list when its last entry is deleted.
+  const years = block.years.some((y) => y.year === year) ? block.years : [...block.years, { year, entries: 0 }].sort((a, b) => b.year.localeCompare(a.year));
   const photos = media ? pages.reduce((n, e) => n + mediaIds(e.data[media]).length, 0) : 0;
   const pdf = Boolean(desktop()?.savePdf);
 
@@ -126,7 +137,7 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
           <legend>{c("Which days", "哪些日子", "期間")}</legend>
           <label><input type="radio" name="book-range" checked={range === "year"} onChange={() => setRange("year")} />{c("A year", "一整年", "1年分")}</label>
           <select value={year} disabled={range !== "year"} onChange={(e) => { setYear(e.target.value); setTitle(null); }} aria-label={c("Year", "年份", "年")}>
-            {(block.years.length ? block.years : [{ year: today.slice(0, 4), entries: 0 }]).map((y) => (
+            {years.map((y) => (
               <option key={y.year} value={y.year}>{y.year} · {c(entryCount(y.entries), `${y.entries} 篇`, `${y.entries}件`)}</option>
             ))}
           </select>
@@ -147,7 +158,7 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
             <option value="Letter">Letter</option>
           </select>
         </label>
-        {author ? <label className={styles.bookCheck}><input type="checkbox" checked={withAlba} onChange={(e) => setWithAlba(e.target.checked)} />{c("Include Alba's entries and recaps you kept", "包括你保留的 Alba 日记和回顾", "残した Alba の日記とふりかえりも入れる")}</label> : null}
+        {author && entries?.some((e) => e.data[author] === "alba") ? <label className={styles.bookCheck}><input type="checkbox" checked={withAlba} onChange={(e) => setWithAlba(e.target.checked)} />{c("Include Alba's entries and recaps you kept", "包括你保留的 Alba 日记和回顾", "残した Alba の日記とふりかえりも入れる")}</label> : null}
         <label className={styles.bookCheck}><input type="checkbox" checked={newPage} onChange={(e) => setNewPage(e.target.checked)} />{c("Start each day on a new page", "每天从新的一页开始", "1日ごとに改ページ")}</label>
       </div>
       <div className={styles.bookActions}>
@@ -172,7 +183,7 @@ export function BookBlock({ block, ctx }: { block: Block; ctx: JournalCtx }) {
       {pages.length ? (
         <div className={styles.bookPreview} aria-label={c("Preview", "预览", "プレビュー")}>
           {book(false)}
-          {pages.length > PREVIEW ? <p className={styles.muted}>{c(`The preview shows the first ${PREVIEW} days; the book has all ${pages.length}.`, `预览只显示前 ${PREVIEW} 天，书里有全部 ${pages.length} 篇。`, `プレビューは最初の${PREVIEW}日分です。本には${pages.length}件すべて入ります。`)}</p> : null}
+          {pages.length > PREVIEW ? <p className={styles.muted}>{c(`The preview shows the first ${PREVIEW} entries; the book has all ${pages.length}.`, `预览只显示前 ${PREVIEW} 篇，书里有全部 ${pages.length} 篇。`, `プレビューは最初の${PREVIEW}件です。本には${pages.length}件すべて入ります。`)}</p> : null}
         </div>
       ) : null}
       {printing ? createPortal(

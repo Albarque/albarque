@@ -1,78 +1,17 @@
 "use client";
 import { CircleCheck, CircleMinus, Download, Laptop, RefreshCw } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId } from "react";
 import { useTranslations } from "next-intl";
-import { progressLines, type Inventory } from "@/lib/local-models";
-import { LocalRuntimeGuide, scanDevice } from "./LocalRuntimeGuide";
+import { LocalRuntimeGuide } from "./LocalRuntimeGuide";
+import { useLocalModel } from "./use-local-model";
 import type { LocalAiStatus } from "@/lib/server/local-ai";
-type Step = "scan" | "pull" | "check" | "switch";
 export function LocalModelSetup({ disabled, onSwitch, switching }: {
   disabled: boolean;
   onSwitch: (status: LocalAiStatus) => void;
   switching: (value: boolean) => void;
 }) {
   const t = useTranslations("aiProviderSettings.setup");
-  const [inventory, setInventory] = useState<Inventory>();
-  const [index, setIndex] = useState(0);
-  const [step, setStep] = useState<Step>();
-  const [percent, setPercent] = useState<number>();
-  const [ms, setMs] = useState<number>();
-  const [error, setError] = useState("");
-  const active = useRef<AbortController | null>(null);
-  const choice = inventory?.choices[index];
-  useEffect(() => () => active.current?.abort(), []);
-
-  async function run(action: Step) {
-    const controller = new AbortController();
-    // Once confirmed, allow the switch to finish and broadcast its result across navigation.
-    active.current = action === "switch" ? null : controller;
-    const { signal } = controller;
-    const post = (operation: Step) => fetch("/api/workspace/ai-provider/setup", {
-      method: "POST", signal, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: operation, provider: choice?.provider, model: choice?.model,
-        ...(operation === "pull" ? { consentMB: choice?.mb } : {}) }),
-    });
-    setStep(action); setError(""); setPercent(undefined); setMs(undefined);
-    if (action === "switch") switching(true);
-    let phase = action;
-    try {
-      if (action === "pull") {
-        let complete = false;
-        const download = await post("pull");
-        if (download.status === 409) {
-          setError(t("inProgress"));
-          return;
-        }
-        for await (const line of progressLines(download)) {
-          if (line.error) throw new Error();
-          if (line.done) complete = true;
-          else setPercent(line.percent);
-        }
-        if (!complete) throw new Error();
-        setInventory(old => old && ({ ...old, choices: old.choices.map((m, i) => i === index ? { ...m, installed: true } : m) }));
-        phase = "check";
-        setStep(phase);
-      }
-      const response = phase === "scan" ? await scanDevice(signal) : await post(phase);
-      if (!response.ok) throw new Error();
-      const body = await response.json();
-      signal.throwIfAborted();
-      if (phase === "scan") {
-        setInventory(body); setIndex(0);
-      } else if (phase === "switch") {
-        onSwitch(body); setInventory(undefined);
-      } else {
-        setMs(body.ms);
-      }
-    } catch {
-      setError(signal.aborted ? t("cancelled") : t(`${phase}Error`));
-    } finally {
-      active.current = null;
-      setStep(undefined);
-      if (action === "switch") switching(false);
-    }
-  }
-
+  const { inventory, setInventory, choice, index, choose, step, percent, ms, error, run, cancel } = useLocalModel({ onSwitch, switching });
   const busy = disabled || !!step;
   const group = useId();
   return (
@@ -108,7 +47,7 @@ export function LocalModelSetup({ disabled, onSwitch, switching }: {
               {inventory.choices.map((m, i) => (
                 <label key={i} className="om-local-row">
                   <input type="radio" name={group} checked={index === i}
-                    onChange={() => { setIndex(i); setMs(undefined); setError(""); }} />
+                    onChange={() => choose(i)} />
                   <span>
                     <strong>{m.model}</strong>
                     {m.mb > inventory.budgetMB ? <em>{t("large")}</em> : i === 0 && <em>{t("recommended")}</em>}
@@ -128,7 +67,7 @@ export function LocalModelSetup({ disabled, onSwitch, switching }: {
           <strong>{t(step)} {step === "pull" && percent !== undefined && `${percent}%`}</strong>
           <progress aria-label={t(step)} value={step === "pull" ? percent : undefined} max={100} />
         </div>
-        {step !== "switch" && <button className="om-button om-button-secondary" type="button" onClick={() => active.current?.abort()}>{t("cancel")}</button>}
+        {step !== "switch" && <button className="om-button om-button-secondary" type="button" onClick={cancel}>{t("cancel")}</button>}
       </div> : choice && <div className="om-local-action">
         {ms !== undefined ? <div role="status">
           <strong><CircleCheck size={17} aria-hidden />{t("passed", { seconds: (ms / 1000).toFixed(1) })}</strong>
